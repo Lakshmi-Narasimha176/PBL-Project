@@ -1,0 +1,72 @@
+package com.smartstock;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class FlywayMySqlIntegrationTest {
+    private static final Set<String> EXPECTED_TABLES = Set.of(
+            "flyway_schema_history",
+            "shops",
+            "shop_owners",
+            "products",
+            "suppliers",
+            "purchases",
+            "purchase_items",
+            "sales",
+            "sale_items",
+            "stock_movements");
+
+    @Autowired
+    private Flyway flyway;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
+        MigrationInfo currentMigration = flyway.info().current();
+        assertNotNull(currentMigration);
+        assertEquals("3", currentMigration.getVersion().getVersion());
+
+        List<String> tableNames = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables "
+                        + "WHERE table_schema = DATABASE() AND table_name IN "
+                        + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
+                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements')",
+                String.class);
+
+        Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
+        missingTables.removeAll(tableNames);
+        assertTrue(missingTables.isEmpty(), () -> "Missing migrated tables: " + missingTables);
+
+        List<String> inventoryColumns = jdbcTemplate.queryForList(
+                "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND "
+                        + "((table_name = 'products' AND column_name IN "
+                        + "('category', 'purchase_price', 'low_stock_threshold', 'active')) "
+                        + "OR (table_name = 'stock_movements' AND column_name = 'reason'))",
+                String.class);
+        Set<String> missingColumns = new HashSet<>(Set.of(
+                "products.category",
+                "products.purchase_price",
+                "products.low_stock_threshold",
+                "products.active",
+                "stock_movements.reason"));
+        missingColumns.removeAll(inventoryColumns);
+        assertTrue(missingColumns.isEmpty(), () -> "Missing migrated columns: " + missingColumns);
+    }
+}

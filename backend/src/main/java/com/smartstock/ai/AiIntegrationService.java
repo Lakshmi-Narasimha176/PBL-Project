@@ -1,0 +1,175 @@
+package com.smartstock.ai;
+
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.SaleItem;
+import com.smartstock.products.ProductCatalogService;
+import com.smartstock.products.ProductResponse;
+import com.smartstock.repositories.SaleItemRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AiIntegrationService {
+    private final AiClient aiClient;
+    private final ProductCatalogService productCatalogService;
+    private final SaleItemRepository saleItemRepository;
+
+    public AiIntegrationService(
+            AiClient aiClient,
+            ProductCatalogService productCatalogService,
+            SaleItemRepository saleItemRepository) {
+        this.aiClient = aiClient;
+        this.productCatalogService = productCatalogService;
+        this.saleItemRepository = saleItemRepository;
+    }
+
+    public AiDtos.StatusResponse status() {
+        return aiClient.get("/api/v1/ai/status", AiDtos.StatusResponse.class);
+    }
+
+    public AiDtos.InventoryInsightsResponse inventoryInsights(ShopOwnerPrincipal principal) {
+        List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        List<Map<String, Object>> contexts = products.stream()
+                .map(this::productContext)
+                .map(context -> asProductContextMap(context))
+                .toList();
+        return aiClient.post(
+                "/api/v1/ai/inventory-insights",
+                Map.of("products", contexts),
+                AiDtos.InventoryInsightsResponse.class);
+    }
+
+    public AiDtos.DemandForecastResponse demandForecast(
+            ShopOwnerPrincipal principal,
+            AiDtos.DemandForecastRequest request) {
+        if (request == null || request.productId() == null) {
+            throw new IllegalArgumentException("A product id is required.");
+        }
+        int horizonDays = request.horizonDays() == null ? 30 : request.horizonDays();
+        if (horizonDays < 1 || horizonDays > 365) {
+            throw new IllegalArgumentException("Forecast horizon must be between 1 and 365 days.");
+        }
+
+        ProductResponse product = productCatalogService.getProduct(principal, request.productId());
+        Map<String, Object> productContext = asProductContextMap(productContext(product));
+        List<Map<String, Object>> observations = dailyObservations(
+                saleItemRepository.findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(
+                        principal.shopId(), request.productId()));
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("product", productContext);
+        payload.put("horizon_days", horizonDays);
+        payload.put("observations", observations);
+        return aiClient.post("/api/v1/ai/demand-forecast", payload, AiDtos.DemandForecastResponse.class);
+    }
+
+    public AiDtos.ProcurementRecommendationsResponse procurementRecommendations(
+            ShopOwnerPrincipal principal,
+            AiDtos.ProcurementRecommendationsRequest request) {
+        int horizonDays = request == null || request.horizonDays() == null
+                ? 30
+                : request.horizonDays();
+        if (horizonDays < 1 || horizonDays > 365) {
+            throw new IllegalArgumentException("Recommendation horizon must be between 1 and 365 days.");
+        }
+
+        List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        List<Map<String, Object>> contexts = new ArrayList<>();
+        for (ProductResponse product : products) {
+            AiDtos.ProductContext context = productContext(product);
+            Map<String, Object> map = asProductContextMap(context);
+            if (request != null && request.leadTimeDays() != null) {
+                map.put("lead_time_days", request.leadTimeDays());
+            }
+            if (request != null && request.availableBudget() != null) {
+                map.put("budget", decimalText(request.availableBudget()));
+            }
+            contexts.add(map);
+        }
+
+        Map<String, Object> observationsByProduct = new LinkedHashMap<>();
+        for (SaleItem item : saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(principal.shopId())) {
+            String productKey = item.getProduct().getId().toString();
+            observationsByProduct.computeIfAbsent(productKey, ignored -> new ArrayList<Map<String, Object>>());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> observations = (List<Map<String, Object>>) observationsByProduct.get(productKey);
+            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC)
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE);
+            mergeObservation(observations, day, item.getQuantity());
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("products", contexts);
+        payload.put("horizon_days", horizonDays);
+        payload.put("observations", observationsByProduct);
+        return aiClient.post(
+                "/api/v1/ai/procurement-recommendations",
+                payload,
+                AiDtos.ProcurementRecommendationsResponse.class);
+    }
+
+    private AiDtos.ProductContext productContext(ProductResponse product) {
+        return new AiDtos.ProductContext(
+                product.id(),
+                product.name(),
+                product.sku(),
+                product.unit(),
+                product.currentStock(),
+                product.lowStockThreshold(),
+                product.purchasePrice(),
+                null,
+                null);
+    }
+
+    private Map<String, Object> asProductContextMap(AiDtos.ProductContext context) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("product_id", context.productId());
+        map.put("product_name", context.productName());
+        map.put("sku", context.sku());
+        map.put("unit", context.unit());
+        map.put("current_stock", decimalText(context.currentStock()));
+        map.put("low_stock_threshold", decimalText(context.lowStockThreshold()));
+        map.put("purchase_price", context.purchasePrice() == null ? null : decimalText(context.purchasePrice()));
+        map.put("lead_time_days", context.leadTimeDays());
+        map.put("budget", context.budget() == null ? null : decimalText(context.budget()));
+        return map;
+    }
+
+    private List<Map<String, Object>> dailyObservations(List<SaleItem> items) {
+        List<Map<String, Object>> observations = new ArrayList<>();
+        for (SaleItem item : items) {
+            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC)
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE);
+            mergeObservation(observations, day, item.getQuantity());
+        }
+        return observations;
+    }
+
+    private void mergeObservation(List<Map<String, Object>> observations, String day, BigDecimal quantity) {
+        for (Map<String, Object> observation : observations) {
+            if (day.equals(observation.get("date"))) {
+                BigDecimal existing = new BigDecimal(observation.get("quantity").toString());
+                observation.put("quantity", decimalText(existing.add(quantity)));
+                return;
+            }
+        }
+        Map<String, Object> observation = new LinkedHashMap<>();
+        observation.put("date", day);
+        observation.put("quantity", decimalText(quantity));
+        observations.add(observation);
+    }
+
+    private static String decimalText(BigDecimal value) {
+        return value == null
+                ? null
+                : value.setScale(4, RoundingMode.HALF_UP).toPlainString();
+    }
+}

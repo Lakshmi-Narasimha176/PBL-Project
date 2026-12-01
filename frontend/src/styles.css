@@ -1,0 +1,31 @@
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #1d2b25;
+  background: #f4f6f3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+a { color: inherit; text-decoration: none; }
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar { height: 72px; padding: 0 clamp(20px, 6vw, 88px); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e1e7e0; background: #fbfcfa; }
+.brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 750; letter-spacing: -0.03em; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: white; background: #26714c; }
+.brand-version { margin-left: 4px; color: #75827a; font-size: 0.78rem; font-weight: 600; }
+.foundation-label, .note { color: #748078; font-size: 0.88rem; }
+main { flex: 1; display: grid; place-items: center; padding: 32px 20px; }
+.welcome-card { width: min(100%, 640px); padding: clamp(28px, 6vw, 56px); border: 1px solid #e2e8e1; border-radius: 22px; background: #fff; box-shadow: 0 18px 50px rgb(31 54 40 / 6%); }
+.eyebrow { color: #26714c; font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.12em; }
+h1 { max-width: 480px; margin: 14px 0; font-size: clamp(2.2rem, 7vw, 3.5rem); line-height: 1.03; letter-spacing: -0.055em; }
+.intro { max-width: 470px; color: #5e6b62; font-size: 1.05rem; line-height: 1.65; }
+.status-row { display: inline-flex; align-items: center; gap: 9px; margin-top: 22px; padding: 10px 13px; border-radius: 999px; background: #f3f6f2; font-size: 0.9rem; font-weight: 650; }
+.status-dot { width: 9px; height: 9px; border-radius: 50%; background: #d69b36; }
+.status-dot.is-online { background: #278454; }
+.note { margin: 26px 0 0; font-size: 0.85rem; }
+footer { padding: 20px; color: #7a867e; text-align: center; font-size: 0.82rem; }
+@media (max-width: 480px) { .topbar { height: 62px; } .foundation-label { font-size: 0.76rem; } }

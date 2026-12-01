@@ -1,0 +1,131 @@
+package com.smartstock.common;
+
+import com.smartstock.auth.DuplicateOwnerEmailException;
+import com.smartstock.ai.AiIntegrationException;
+import com.smartstock.auth.InvalidCredentialsException;
+import com.smartstock.auth.RegistrationException;
+import com.smartstock.inventory.InsufficientStockException;
+import com.smartstock.inventory.InvalidStockAdjustmentException;
+import com.smartstock.products.DuplicateProductSkuException;
+import com.smartstock.products.ProductNotFoundException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+
+@RestControllerAdvice
+public class ApiExceptionHandler {
+    @ExceptionHandler(AiIntegrationException.class)
+    ResponseEntity<ProblemDetail> handleAiUnavailable(AiIntegrationException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "AI service unavailable",
+                "The analytical service could not complete the request.",
+                "AI_SERVICE_UNAVAILABLE"));
+    }
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException exception) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        exception.getBindingResult().getFieldErrors().stream()
+                .sorted((first, second) -> first.getField().compareTo(second.getField()))
+                .forEach(error -> fields.putIfAbsent(error.getField(), safeMessage(error)));
+        ProblemDetail problem = problem(
+                HttpStatus.BAD_REQUEST, "Invalid request", "One or more fields are invalid.", "VALIDATION_ERROR");
+        problem.setProperty("fieldErrors", fields);
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(RegistrationException.class)
+    ResponseEntity<ProblemDetail> handleRegistration(RegistrationException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid registration", exception.getMessage(), "INVALID_REGISTRATION"));
+    }
+
+    @ExceptionHandler(DuplicateOwnerEmailException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateEmail() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT,
+                "Email already registered",
+                "An owner account already exists for this email.",
+                "DUPLICATE_EMAIL"));
+    }
+
+    @ExceptionHandler(DuplicateProductSkuException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateProductSku() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT,
+                "SKU already in use",
+                "A product with this SKU already exists in this shop.",
+                "DUPLICATE_SKU"));
+    }
+
+    @ExceptionHandler(ProductNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleProductNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Product not found", "The requested product was not found.", "PRODUCT_NOT_FOUND"));
+    }
+
+    @ExceptionHandler(InsufficientStockException.class)
+    ResponseEntity<ProblemDetail> handleInsufficientStock(InsufficientStockException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT, "Insufficient stock", exception.getMessage(), "INSUFFICIENT_STOCK"));
+    }
+
+    @ExceptionHandler(InvalidStockAdjustmentException.class)
+    ResponseEntity<ProblemDetail> handleInvalidStockAdjustment(InvalidStockAdjustmentException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid stock adjustment", exception.getMessage(), "INVALID_STOCK_ADJUSTMENT"));
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ProblemDetail> handleInvalidCredentials() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem(
+                HttpStatus.UNAUTHORIZED,
+                "Authentication failed",
+                "Email or password is incorrect.",
+                "INVALID_CREDENTIALS"));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ProblemDetail> handleConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT,
+                "Data conflict",
+                "The request conflicts with existing data.",
+                "DATA_CONFLICT"));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ProblemDetail> handleUnreadableRequest() {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid request", "The request body is malformed.", "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemDetail> handleUnexpected(Exception exception) {
+        return ResponseEntity.internalServerError().body(problem(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Internal server error",
+                "The request could not be completed.",
+                "INTERNAL_ERROR"));
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String title, String detail, String code) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(title);
+        problem.setProperty("code", code);
+        return problem;
+    }
+
+    private static String safeMessage(FieldError error) {
+        String message = error.getDefaultMessage();
+        return message == null || message.isBlank() ? "Invalid value." : message;
+    }
+}

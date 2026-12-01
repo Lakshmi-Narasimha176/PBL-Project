@@ -1,0 +1,19 @@
+[package]
+name = "smartstock-desktop"
+version = "0.1.0"
+description = "SmartStock Windows desktop application"
+authors = ["SmartStock"]
+edition = "2024"
+rust-version = "1.90"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "smartstock_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.5" }
+
+[dependencies]
+tauri = { version = "2.12.6" }

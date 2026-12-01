@@ -1,0 +1,156 @@
+package com.smartstock.ai;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.Product;
+import com.smartstock.entities.Sale;
+import com.smartstock.entities.SaleItem;
+import com.smartstock.entities.Shop;
+import com.smartstock.products.ProductCatalogService;
+import com.smartstock.products.ProductResponse;
+import com.smartstock.repositories.SaleItemRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class AiIntegrationServiceTest {
+    private static final ShopOwnerPrincipal OWNER = new ShopOwnerPrincipal(10L, 100L);
+    private static final Shop SHOP = new Shop("Corner Shop", "Main Street");
+
+    @Mock
+    private AiClient aiClient;
+
+    @Mock
+    private ProductCatalogService productCatalogService;
+
+    @Mock
+    private SaleItemRepository saleItemRepository;
+
+    @Captor
+    private ArgumentCaptor<Object> payloadCaptor;
+
+    private AiIntegrationService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository);
+    }
+
+    @Test
+    void statusDelegatesToAiClient() {
+        AiDtos.StatusResponse expected = new AiDtos.StatusResponse("ok", List.of("inventory-insights"));
+        when(aiClient.get("/api/v1/ai/status", AiDtos.StatusResponse.class)).thenReturn(expected);
+
+        AiDtos.StatusResponse result = service.status();
+        assertEquals("ok", result.status());
+        verify(aiClient).get("/api/v1/ai/status", AiDtos.StatusResponse.class);
+    }
+
+    @Test
+    void inventoryInsightsQueriesOnlyAuthenticatedShopProducts() {
+        ProductResponse product = new ProductResponse(
+                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"),
+                new BigDecimal("3.00"), new BigDecimal("5.00"), true, new BigDecimal("12.00"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(aiClient.post(eq("/api/v1/ai/inventory-insights"), any(), eq(AiDtos.InventoryInsightsResponse.class)))
+                .thenReturn(new AiDtos.InventoryInsightsResponse("2026-11-25T12:00:00Z", 1, 0, 0, List.of()));
+
+        AiDtos.InventoryInsightsResponse response = service.inventoryInsights(OWNER);
+        assertNotNull(response);
+
+        verify(productCatalogService).listProducts(OWNER, null);
+        verify(aiClient).post(eq("/api/v1/ai/inventory-insights"), payloadCaptor.capture(), eq(AiDtos.InventoryInsightsResponse.class));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> products = (List<Map<String, Object>>) payload.get("products");
+        assertEquals(1, products.size());
+        assertEquals(7L, products.get(0).get("product_id"));
+        assertEquals("Rice", products.get(0).get("product_name"));
+    }
+
+    @Test
+    void demandForecastQueriesAuthenticatedShopAndAggregatesSales() {
+        ProductResponse product = new ProductResponse(
+                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"),
+                new BigDecimal("3.00"), new BigDecimal("5.00"), true, new BigDecimal("12.00"), false);
+        when(productCatalogService.getProduct(OWNER, 7L)).thenReturn(product);
+
+        Product p = new Product(SHOP, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"), new BigDecimal("3.00"), new BigDecimal("5.00"));
+        Sale s1 = new Sale(SHOP, Instant.parse("2026-01-01T10:00:00Z"), new BigDecimal("5.00"));
+        SaleItem item1 = new SaleItem(SHOP, s1, p, 1, new BigDecimal("2.00"), "kg", new BigDecimal("2.50"), new BigDecimal("5.00"));
+
+        Sale s2 = new Sale(SHOP, Instant.parse("2026-01-01T15:00:00Z"), new BigDecimal("7.50"));
+        SaleItem item2 = new SaleItem(SHOP, s2, p, 1, new BigDecimal("3.00"), "kg", new BigDecimal("2.50"), new BigDecimal("7.50"));
+
+        when(saleItemRepository.findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(100L, 7L))
+                .thenReturn(List.of(item1, item2));
+
+        when(aiClient.post(eq("/api/v1/ai/demand-forecast"), any(), eq(AiDtos.DemandForecastResponse.class)))
+                .thenReturn(new AiDtos.DemandForecastResponse(
+                        7L, 30, List.of(new BigDecimal("5.00")), new BigDecimal("150.00"),
+                        "low", "medium", "sufficient", "linear_regression", Map.of(), "Verified history"));
+
+        AiDtos.DemandForecastResponse response = service.demandForecast(
+                OWNER, new AiDtos.DemandForecastRequest(7L, 30));
+        assertNotNull(response);
+
+        verify(productCatalogService).getProduct(OWNER, 7L);
+        verify(saleItemRepository).findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(100L, 7L);
+        verify(aiClient).post(eq("/api/v1/ai/demand-forecast"), payloadCaptor.capture(), eq(AiDtos.DemandForecastResponse.class));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> observations = (List<Map<String, Object>>) payload.get("observations");
+        assertEquals(1, observations.size(), "Observations for the same date must be merged");
+        assertEquals("2026-01-01", observations.get(0).get("date"));
+        assertEquals("5.0000", observations.get(0).get("quantity"));
+    }
+
+    @Test
+    void demandForecastRejectsInvalidHorizonOrMissingProduct() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.demandForecast(OWNER, new AiDtos.DemandForecastRequest(null, 30)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.demandForecast(OWNER, new AiDtos.DemandForecastRequest(7L, 0)));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.demandForecast(OWNER, new AiDtos.DemandForecastRequest(7L, 400)));
+    }
+
+    @Test
+    void procurementRecommendationsScopesToShopAndAcceptsBudget() {
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(Collections.emptyList());
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(), eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", Collections.emptyList()));
+
+        AiDtos.ProcurementRecommendationsResponse response = service.procurementRecommendations(
+                OWNER, new AiDtos.ProcurementRecommendationsRequest(7, 30, new BigDecimal("500.00")));
+        assertNotNull(response);
+
+        verify(productCatalogService).listProducts(OWNER, null);
+        verify(saleItemRepository).findAllByShop_IdOrderBySale_SoldAtAsc(100L);
+    }
+}
