@@ -1,0 +1,347 @@
+.root {
+    -fx-font-family: "Segoe UI", "Arial", sans-serif;
+    -fx-background-color: #f3f6f7;
+    -fx-font-smoothing-type: gray;
+}
+
+.analytics-root,
+.analytics-main {
+    -fx-background-color: #f3f6f7;
+}
+
+.analytics-sidebar {
+    -fx-background-color: #112231;
+    -fx-padding: 24 15 20 15;
+}
+
+.analytics-sidebar .separator {
+    -fx-opacity: 0.28;
+}
+
+.analytics-brand-mark {
+    -fx-alignment: center;
+    -fx-background-color: #0c9b73;
+    -fx-background-radius: 10;
+    -fx-text-fill: white;
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-min-width: 39px;
+    -fx-min-height: 39px;
+}
+
+.analytics-brand-name {
+    -fx-text-fill: #f3f7f7;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}
+
+.analytics-brand-caption,
+.analytics-nav-caption {
+    -fx-text-fill: #8d9bac;
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+    -fx-letter-spacing: 1.1px;
+}
+
+.analytics-nav-caption {
+    -fx-padding: 10 5 4 5;
+}
+
+.analytics-nav-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-text-fill: #d3dce4;
+    -fx-font-size: 11px;
+    -fx-padding: 10 9;
+    -fx-cursor: hand;
+}
+
+.analytics-nav-button:hover,
+.analytics-nav-button:focused {
+    -fx-background-color: #1b3440;
+    -fx-text-fill: #ffffff;
+}
+
+.analytics-shop-name {
+    -fx-text-fill: #e7eef1;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.analytics-sample-badge {
+    -fx-background-color: #1b3440;
+    -fx-background-radius: 12;
+    -fx-text-fill: #67d3aa;
+    -fx-font-size: 8px;
+    -fx-font-weight: bold;
+    -fx-padding: 5 8;
+}
+
+.analytics-header {
+    -fx-background-color: #ffffff;
+    -fx-border-color: transparent transparent #e5ebed transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 15 23;
+}
+
+.analytics-page-title {
+    -fx-text-fill: #192d3b;
+    -fx-font-size: 21px;
+    -fx-font-weight: bold;
+}
+
+.analytics-muted,
+.analytics-header-date,
+.analytics-section-description,
+.analytics-kpi-description,
+.analytics-footnote {
+    -fx-text-fill: #78868d;
+    -fx-font-size: 10px;
+}
+
+.analytics-header-date {
+    -fx-font-size: 10px;
+}
+
+.analytics-filter,
+.analytics-search {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 7;
+    -fx-border-color: #dce5e6;
+    -fx-border-radius: 7;
+    -fx-font-size: 10px;
+    -fx-padding: 7 9;
+}
+
+.analytics-search:focused,
+.analytics-filter:focused {
+    -fx-border-color: #159a75;
+}
+
+.analytics-primary-button {
+    -fx-background-color: #0c9b73;
+    -fx-background-radius: 7;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 9 11;
+    -fx-cursor: hand;
+}
+
+.analytics-primary-button:hover {
+    -fx-background-color: #087c5d;
+}
+
+.analytics-scroll {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+    -fx-border-color: transparent;
+}
+
+.analytics-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.analytics-content {
+    -fx-background-color: transparent;
+}
+
+.analytics-section {
+    -fx-background-color: transparent;
+}
+
+.analytics-section-title {
+    -fx-text-fill: #203443;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+}
+
+.analytics-section-description {
+    -fx-font-size: 10px;
+}
+
+.analytics-kpi-card,
+.analytics-card {
+    -fx-background-color: #ffffff;
+    -fx-background-radius: 10;
+    -fx-border-color: #e5ebed;
+    -fx-border-radius: 10;
+    -fx-padding: 15;
+}
+
+.analytics-kpi-card {
+    -fx-min-width: 195px;
+    -fx-min-height: 112px;
+}
+
+.analytics-kpi-title {
+    -fx-text-fill: #7f8e94;
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+    -fx-letter-spacing: 0.8px;
+}
+
+.analytics-kpi-value {
+    -fx-text-fill: #203443;
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+}
+
+.analytics-kpi-comparison {
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+}
+
+.analytics-kpi-positive {
+    -fx-text-fill: #0b916d;
+}
+
+.analytics-kpi-negative {
+    -fx-text-fill: #bd5a4b;
+}
+
+.analytics-kpi-neutral {
+    -fx-text-fill: #77868d;
+}
+
+.analytics-kpi-description {
+    -fx-font-size: 9px;
+}
+
+.analytics-card-title {
+    -fx-text-fill: #2b3d48;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.analytics-line-chart,
+.analytics-profit-chart,
+.analytics-inventory-chart {
+    -fx-background-color: #ffffff;
+    -fx-padding: 8;
+}
+
+.chart-plot-background {
+    -fx-background-color: #ffffff;
+}
+
+.chart-vertical-grid-lines,
+.chart-horizontal-grid-lines {
+    -fx-stroke: #edf1f2;
+}
+
+.default-color0.chart-series-line {
+    -fx-stroke: #0c9b73;
+    -fx-stroke-width: 2px;
+}
+
+.default-color1.chart-series-line {
+    -fx-stroke: #e99945;
+    -fx-stroke-width: 2px;
+}
+
+.default-color0.chart-bar {
+    -fx-bar-fill: #0c9b73;
+}
+
+.analytics-line-chart .chart-legend {
+    -fx-background-color: transparent;
+}
+
+.analytics-card .table-view {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #e8edef;
+    -fx-border-radius: 7;
+    -fx-font-size: 10px;
+}
+
+.analytics-card .table-view .column-header-background {
+    -fx-background-color: #f7f9f9;
+}
+
+.analytics-card .table-view .column-header,
+.analytics-card .table-view .filler {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent transparent #e8edef transparent;
+    -fx-size: 34px;
+}
+
+.analytics-card .table-view .column-header .label {
+    -fx-text-fill: #64737b;
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+}
+
+.analytics-card .table-view .table-row-cell {
+    -fx-cell-size: 37px;
+    -fx-border-color: transparent transparent #f0f3f3 transparent;
+}
+
+.analytics-card .table-view .table-row-cell:selected {
+    -fx-background-color: #edf8f3;
+}
+
+.analytics-card .table-view .analytics-profit-loss-row {
+    -fx-background-color: #fff0ef;
+}
+
+.analytics-card .table-view .analytics-profit-loss-row:selected {
+    -fx-background-color: #f9deda;
+}
+
+.analytics-card .table-view .table-cell {
+    -fx-text-fill: #344852;
+    -fx-padding: 0 7;
+}
+
+.analytics-risk-critical {
+    -fx-background-color: #fff0ef;
+}
+
+.analytics-risk-high {
+    -fx-background-color: #fff5eb;
+}
+
+.analytics-risk-medium {
+    -fx-background-color: #fffbed;
+}
+
+.analytics-risk-low {
+    -fx-background-color: #f0f8f2;
+}
+
+.analytics-detail {
+    -fx-background-color: #f5f8f7;
+    -fx-background-radius: 7;
+    -fx-text-fill: #4a6068;
+    -fx-font-size: 10px;
+    -fx-padding: 9 10;
+}
+
+.analytics-tabs > .tab-header-area > .tab-header-background {
+    -fx-background-color: #ffffff;
+}
+
+.analytics-tabs .tab {
+    -fx-background-color: #f3f6f7;
+}
+
+.analytics-tabs .tab:selected {
+    -fx-background-color: #ffffff;
+}
+
+.analytics-footnote {
+    -fx-line-spacing: 3px;
+}
+
+.analytics-valuation-metrics {
+    -fx-background-color: #f5f8f7;
+    -fx-background-radius: 8;
+    -fx-padding: 12;
+}
+
+.analytics-valuation-value {
+    -fx-text-fill: #203443;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}

@@ -141,6 +141,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showOverview();
         } else if ("Products & inventory".equals(selected.getTitle())) {
             showProductInventory();
+        } else if ("Sales".equals(selected.getTitle())) {
+            showBilling();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
         } else {
@@ -163,6 +165,14 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         VBox.setVgrow(aiView, Priority.ALWAYS);
         pageContent.getChildren().add(aiView);
         aiView.start();
+    }
+
+    private void showBilling() {
+        pageContent.getChildren().clear();
+        pageContent.setPadding(Insets.EMPTY);
+        BillingView billingView = new BillingView();
+        VBox.setVgrow(billingView, Priority.ALWAYS);
+        pageContent.getChildren().add(billingView);
     }
 
     private void showOverview() {

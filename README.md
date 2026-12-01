@@ -61,7 +61,7 @@ Backend health: `http://localhost:8080/api/v1/health`.
 cd desktop
 mvn javafx:run
 ```
-Sign in with an existing shop owner account or register a new one to access the interactive **AI Insights** dashboard.
+Sign in with an existing shop owner account or register a new one to access the interactive **AI Insights** dashboard. The **Sales** workspace includes a local-only JavaFX billing prototype with sample products; it does not persist or send sales or payment details. An independent mock-data **Analytics Dashboard** can be launched with `-Djavafx.mainClass=com.smartstock.desktop.analytics.AnalyticsDashboardApplication`; it does not connect to the backend.
 
 ## Running Tests
 
