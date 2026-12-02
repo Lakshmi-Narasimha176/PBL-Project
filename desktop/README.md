@@ -1,6 +1,6 @@
 # SmartStock Desktop
 
-The Windows desktop client is a standalone JavaFX Maven project. It uses Java 17 source compatibility and JavaFX 26; run it with JDK 26.
+The Windows desktop client is a standalone JavaFX Maven project. It uses Java 25 source compatibility and JavaFX 26; run it with JDK 25.
 
 From the repository root, build and test with:
 

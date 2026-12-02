@@ -4,14 +4,14 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 
 ## Architecture
 
-- **Desktop Application**: Java 17 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
-- **Main Backend**: Java 17 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
+- **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
+- **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
 - **Database**: MySQL 8.x with Flyway versioned migrations (V1, V2, V3 applied; no destructive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
 
-- **Java**: JDK 17+ (JDK 26 recommended) and Maven 3.6.3+
+- **Java**: JDK 25 and Maven 3.9+
 - **Python**: Python 3.12 with pip
 - **MySQL**: MySQL 8.x with application user and database created
 
