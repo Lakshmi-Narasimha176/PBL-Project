@@ -3,10 +3,15 @@ package com.smartstock.desktop.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.smartstock.desktop.config.ApplicationConfig;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.io.IOException;
 import java.time.format.DateTimeParseException;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +41,14 @@ public final class BackendApiClient implements BackendApi {
         this.httpClient = httpClient;
         this.config = config;
         this.objectMapper = objectMapper;
+        SimpleModule timeModule = new SimpleModule();
+        timeModule.addDeserializer(Instant.class, new StdDeserializer<>(Instant.class) {
+            @Override
+            public Instant deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+                return Instant.parse(parser.getValueAsString());
+            }
+        });
+        this.objectMapper.registerModule(timeModule);
     }
 
     @Override
@@ -95,6 +108,48 @@ public final class BackendApiClient implements BackendApi {
         }
         return sendJson("GET", path, null, ProductInfo[].class, true)
                 .thenApply(Arrays::asList);
+    }
+
+    @Override
+    public CompletableFuture<SaleResponse> createSale(CreateSaleRequest request) {
+        return sendJson("POST", "/api/v1/sales", request, SaleResponse.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SalesPageResponse> listSales(int page, int size, Instant from, Instant to) {
+        StringBuilder path = new StringBuilder("/api/v1/sales?page=")
+                .append(page)
+                .append("&size=")
+                .append(size);
+        if (from != null) {
+            path.append("&from=").append(encodeQueryParameter(from.toString()));
+        }
+        if (to != null) {
+            path.append("&to=").append(encodeQueryParameter(to.toString()));
+        }
+        return sendJson("GET", path.toString(), null, SalesPageResponse.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SaleResponse> getSale(Long saleId) {
+        return sendJson("GET", "/api/v1/sales/" + saleId, null, SaleResponse.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SalesSummaryResponse> getSalesSummary(Instant from, Instant to) {
+        if (from == null || to == null) {
+            return CompletableFuture.failedFuture(new ApiException(
+                    400,
+                    "INVALID_DATE_RANGE",
+                    "Both 'from' and 'to' dates are required for a sales summary."));
+        }
+        String path = "/api/v1/sales/summary?from=" + encodeQueryParameter(from.toString())
+                + "&to=" + encodeQueryParameter(to.toString());
+        return sendJson("GET", path, null, SalesSummaryResponse.class, true);
+    }
+
+    private static String encodeQueryParameter(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     @Override

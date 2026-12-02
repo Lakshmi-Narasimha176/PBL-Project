@@ -2,6 +2,7 @@ package com.smartstock.desktop.api;
 
 import java.util.Optional;
 import java.util.List;
+import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 
 public interface BackendApi {
@@ -14,6 +15,14 @@ public interface BackendApi {
     CompletableFuture<ShopProfile> currentUser();
 
     CompletableFuture<List<ProductInfo>> listProducts(String search);
+
+    CompletableFuture<SaleResponse> createSale(CreateSaleRequest request);
+
+    CompletableFuture<SalesPageResponse> listSales(int page, int size, Instant from, Instant to);
+
+    CompletableFuture<SaleResponse> getSale(Long saleId);
+
+    CompletableFuture<SalesSummaryResponse> getSalesSummary(Instant from, Instant to);
 
     CompletableFuture<ProductInfo> getProduct(Long productId);
 
