@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 class FlywayMySqlIntegrationTest {
     private static final Set<String> EXPECTED_TABLES = Set.of(
             "flyway_schema_history",
@@ -40,7 +40,7 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("3", currentMigration.getVersion().getVersion());
+        assertEquals("4", currentMigration.getVersion().getVersion());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
@@ -68,5 +68,13 @@ class FlywayMySqlIntegrationTest {
                 "stock_movements.reason"));
         missingColumns.removeAll(inventoryColumns);
         assertTrue(missingColumns.isEmpty(), () -> "Missing migrated columns: " + missingColumns);
+
+        List<String> salesColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'sales' AND column_name IN "
+                        + "('subtotal', 'discount_amount', 'tax_rate', 'tax_amount', 'payment_method')",
+                String.class);
+        assertEquals(Set.of("subtotal", "discount_amount", "tax_rate", "tax_amount", "payment_method"),
+                Set.copyOf(salesColumns));
     }
 }

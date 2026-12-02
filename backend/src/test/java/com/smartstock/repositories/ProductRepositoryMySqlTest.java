@@ -16,7 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @Transactional
 class ProductRepositoryMySqlTest {
     @Autowired
@@ -51,11 +51,15 @@ class ProductRepositoryMySqlTest {
                         .toList());
         assertTrue(productRepository.findByShop_IdAndId(secondShop.getId(), firstProduct.getId()).isEmpty());
         assertEquals(
-                new BigDecimal("12.5"),
-                stockMovementRepository.sumQuantityByShopAndProduct(firstShop.getId(), firstProduct.getId()));
+                0,
+                new BigDecimal("12.5").compareTo(
+                        stockMovementRepository.sumQuantityByShopAndProduct(firstShop.getId(), firstProduct.getId())),
+                "stock quantities should be numerically equal regardless of database scale");
         assertEquals(
-                BigDecimal.ZERO,
-                stockMovementRepository.sumQuantityByShopAndProduct(secondShop.getId(), secondProduct.getId()));
+                0,
+                BigDecimal.ZERO.compareTo(
+                        stockMovementRepository.sumQuantityByShopAndProduct(secondShop.getId(), secondProduct.getId())),
+                "empty stock should be numerically zero regardless of database scale");
         assertEquals(
                 1,
                 stockMovementRepository.findAllByShop_IdAndProduct_IdOrderByCreatedAtDescIdDesc(

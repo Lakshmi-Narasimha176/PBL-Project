@@ -1,0 +1,204 @@
+package com.smartstock.sales;
+
+import static org.junit.jupiter.api.Assertions.*;
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.*;
+import com.smartstock.inventory.InsufficientStockException;
+import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.repositories.*;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@Import(SalesMySqlIntegrationTest.MovementFailureHookConfig.class)
+class SalesMySqlIntegrationTest {
+    @Autowired ShopRepository shops;
+    @Autowired ProductRepository products;
+    @Autowired StockMovementRepository movements;
+    @Autowired SaleRepository sales;
+    @Autowired SaleItemRepository items;
+    @Autowired SalesService salesService;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @TestConfiguration
+    static class MovementFailureHookConfig {
+        static final ThreadLocal<Consumer<StockMovement>> BEFORE_SAVE = new ThreadLocal<>();
+
+        @Bean
+        static BeanPostProcessor stockMovementSaveHookPostProcessor() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (!(bean instanceof StockMovementRepository delegate)) {
+                        return bean;
+                    }
+                    return Proxy.newProxyInstance(
+                            StockMovementRepository.class.getClassLoader(),
+                            new Class<?>[] { StockMovementRepository.class },
+                            (proxy, method, args) -> {
+                                if ("save".equals(method.getName()) && args != null && args.length == 1
+                                        && args[0] instanceof StockMovement movement) {
+                                    Consumer<StockMovement> hook = BEFORE_SAVE.get();
+                                    if (hook != null) {
+                                        hook.accept(movement);
+                                    }
+                                }
+                                try {
+                                    return method.invoke(delegate, args);
+                                } catch (InvocationTargetException ex) {
+                                    throw ex.getTargetException();
+                                }
+                            });
+                }
+            };
+        }
+    }
+
+    private Shop shop;
+    private Shop otherShop;
+    private Product rice;
+    private Product tea;
+    private Product foreignProduct;
+    private ShopOwnerPrincipal owner;
+
+    @BeforeEach
+    void setUp() {
+        String suffix = java.util.UUID.randomUUID().toString().substring(0, 8);
+        shop = shops.save(new Shop("Billing test " + suffix, "Integration test"));
+        otherShop = shops.save(new Shop("Foreign test " + suffix, "Integration test"));
+        rice = product(shop, "Rice " + suffix, "RICE-" + suffix, "kg", "10");
+        tea = product(shop, "Tea " + suffix, "TEA-" + suffix, "box", "6");
+        foreignProduct = product(otherShop, "Foreign " + suffix, "FOREIGN-" + suffix, "ea", "8");
+        opening(rice, "10");
+        opening(tea, "6");
+        opening(foreignProduct, "8");
+        owner = new ShopOwnerPrincipal(100L, shop.getId());
+    }
+
+    @Test
+    void multiProductSalePersistsLinesAndLinkedNegativeMovements() {
+        SaleResponse response = salesService.create(owner, request(
+                line(rice, "2", "3.50"), line(tea, "1.5", "4.00")));
+        assertEquals(2, response.items().size());
+        assertDecimalEquals("13.0000", response.subtotal(), "sale subtotal");
+        assertEquals(2, items.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(shop.getId(), response.id()).size());
+        assertDecimalEquals("8.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()), "rice remaining stock");
+        assertDecimalEquals("4.5000", movements.sumQuantityByShopAndProduct(shop.getId(), tea.getId()), "tea remaining stock");
+
+        TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
+        readTx.executeWithoutResult(status -> {
+            List<StockMovement> recorded = movements.findAllByShop_IdOrderByCreatedAtDesc(shop.getId());
+            List<StockMovement> saleMovements = recorded.stream()
+                    .filter(m -> m.getMovementType() == StockMovementType.SALE).toList();
+            assertEquals(2, saleMovements.size());
+            assertTrue(saleMovements.stream().allMatch(m -> m.getQuantityDelta().signum() < 0
+                    && m.getSaleItem() != null && m.getSaleItem().getSale().getId().equals(response.id())));
+        });
+        SaleResponse fetched = salesService.get(owner, response.id());
+        assertEquals(2, fetched.items().size());
+        assertThrows(SaleNotFoundException.class,
+                () -> salesService.get(new ShopOwnerPrincipal(101L, otherShop.getId()), response.id()));
+        assertTrue(StockMovement.class.isAnnotationPresent(org.hibernate.annotations.Immutable.class));
+    }
+
+    @Test
+    void insufficientStockAndForeignShopProductCreateNoSale() {
+        long before = countSales(shop);
+        assertThrows(InsufficientStockException.class, () -> salesService.create(owner, request(line(rice, "11", "3.50"))));
+        assertThrows(ProductNotFoundException.class, () -> salesService.create(owner, request(line(foreignProduct, "1", "8"))));
+        assertEquals(before, countSales(shop));
+        assertEquals(0, countSaleItems(shop));
+        assertEquals(0, countSaleMovements(shop));
+    }
+
+    @Test
+    void persistenceFailureAfterSaleWritesRollsBackSaleLinesAndMovements() {
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive(),
+                "test must invoke SalesService.create() outside any outer test transaction");
+        long saleCount = countSales(shop);
+        long itemCount = countSaleItems(shop);
+        long movementCount = countSaleMovements(shop);
+        AtomicInteger saleMovementSaves = new AtomicInteger();
+        AtomicBoolean writesObservedInTransaction = new AtomicBoolean();
+        MovementFailureHookConfig.BEFORE_SAVE.set(movement -> {
+            if (movement.getMovementType() == StockMovementType.SALE && saleMovementSaves.incrementAndGet() == 2) {
+                assertTrue(TransactionSynchronizationManager.isActualTransactionActive(),
+                        "failure must occur inside SalesService.create()'s own active transaction");
+                assertEquals(saleCount + 1, countSales(shop));
+                assertEquals(itemCount + 2, countSaleItems(shop));
+                assertEquals(movementCount + 1, countSaleMovements(shop));
+                writesObservedInTransaction.set(true);
+                jdbc.update(
+                        "INSERT INTO stock_movements (shop_id, product_id, movement_type, quantity_delta, unit, sale_item_id) "
+                                + "VALUES (?, ?, 'SALE', -1, ?, 0)",
+                        shop.getId(), tea.getId(), tea.getUnit());
+            }
+        });
+        try {
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> salesService.create(owner, request(line(rice, "1", "3.50"), line(tea, "1", "4.00"))));
+        } finally {
+            MovementFailureHookConfig.BEFORE_SAVE.remove();
+        }
+        assertTrue(writesObservedInTransaction.get(),
+                "sale, line items, and first stock movement must have been written before mid-operation failure");
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+        assertEquals(saleCount, countSales(shop));
+        assertEquals(itemCount, countSaleItems(shop));
+        assertEquals(movementCount, countSaleMovements(shop));
+        assertDecimalEquals("10.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()), "rice stock after rollback");
+        assertDecimalEquals("6.0000", movements.sumQuantityByShopAndProduct(shop.getId(), tea.getId()), "tea stock after rollback");
+    }
+
+    private static void assertDecimalEquals(String expected, BigDecimal actual, String label) {
+        assertNotNull(actual, label + " should not be null");
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                label + " expected " + expected + " but was " + actual);
+    }
+
+    private Product product(Shop targetShop, String name, String sku, String unit, String price) {
+        return products.save(new Product(targetShop, name, sku, unit, new BigDecimal(price)));
+    }
+    private void opening(Product product, String quantity) {
+        movements.save(new StockMovement(product.getShop(), product, StockMovementType.OPENING,
+                new BigDecimal(quantity), product.getUnit(), null, null, "Integration test opening"));
+    }
+    private SaleRequest.Item line(Product product, String quantity, String price) {
+        return new SaleRequest.Item(product.getId(), new BigDecimal(quantity), new BigDecimal(price));
+    }
+    private SaleRequest request(SaleRequest.Item... lines) {
+        return new SaleRequest(List.of(lines), BigDecimal.ZERO, BigDecimal.ZERO, "TEST");
+    }
+    private long countSales(Shop targetShop) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM sales WHERE shop_id = ?", Long.class, targetShop.getId());
+    }
+    private long countSaleItems(Shop targetShop) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM sale_items WHERE shop_id = ?", Long.class, targetShop.getId());
+    }
+    private long countSaleMovements(Shop targetShop) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND movement_type = 'SALE'",
+                Long.class, targetShop.getId());
+    }
+}

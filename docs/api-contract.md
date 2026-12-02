@@ -42,6 +42,25 @@ All routes below require a bearer token. The authorized shop is derived from `Sh
 
 Money and quantities are nonnegative where applicable, use up to 15 integer and 4 fractional digits, and are validated server-side. Stock is calculated as the sum of immutable movement deltas; the V3 migration adds product metadata and opening-movement support without changing V1 or V2.
 
+## Sales and billing
+
+All sales routes require a bearer token. The shop scope always comes from the authenticated owner. Billing is anonymous by default; no customer profile or identifying fields are accepted. Prices and totals use decimal values. Tax rate is a percentage (for example, `5` means five percent), applied after the sale discount and rounded to four decimal places. No item discount is supported by the current schema.
+
+- `POST /api/v1/sales` creates a sale, its lines, and linked `SALE` stock movements in one transaction. Quantity must be positive, unit price and discount nonnegative, and the discount cannot exceed the calculated subtotal. The server calculates subtotal, tax, and grand total; clients do not submit totals.
+
+  ```json
+  {"items":[{"productId":7,"quantity":2,"unitPrice":25.00}],"discountAmount":5.00,"taxRate":5.00,"paymentMethod":"CASH"}
+  ```
+  Response (`201`):
+  ```json
+  {"id":41,"soldAt":"2026-12-01T10:00:00Z","subtotal":50.0000,"discountAmount":5.0000,"taxRate":5.0000,"taxAmount":2.2500,"totalAmount":47.2500,"paymentMethod":"CASH","items":[{"productId":7,"productName":"Rice","lineNumber":1,"quantity":2,"unit":"kg","unitPrice":25.00,"lineTotal":50.00}]}
+  ```
+- `GET /api/v1/sales?page=0&size=20&from=<ISO-8601>&to=<ISO-8601>` returns a shop-scoped page. Date bounds are optional but must be supplied together; `from` is inclusive and `to` exclusive. Page size is 1–100.
+- `GET /api/v1/sales/{saleId}` returns one sale with its lines. A sale from another shop is reported as not found.
+- `GET /api/v1/sales/summary?from=<ISO-8601>&to=<ISO-8601>` returns subtotal, discounts, tax, total, and count for the required half-open period.
+
+Invalid request values return `400` (`VALIDATION_ERROR` or `INVALID_SALE`); missing or foreign products return `404` (`PRODUCT_NOT_FOUND`); insufficient stock returns `409` (`INSUFFICIENT_STOCK`). Missing or foreign sale IDs return `404` (`SALE_NOT_FOUND`). Unauthenticated calls return `401`. Transaction failures roll back the sale, lines, and movements together.
+
 ## AI & Procurement Intelligence (CAPI)
 
 All AI endpoints below require an authenticated Bearer token. The authenticated shop scope is obtained directly from `ShopOwnerPrincipal`. Client-supplied shop IDs are never accepted or used.

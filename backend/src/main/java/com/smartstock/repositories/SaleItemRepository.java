@@ -10,4 +10,5 @@ public interface SaleItemRepository extends Repository<SaleItem, Long> {
     List<SaleItem> findAllByShop_IdOrderBySale_SoldAtAsc(Long shopId);
 
     SaleItem save(SaleItem saleItem);
+    List<SaleItem> saveAll(Iterable<SaleItem> items);
 }

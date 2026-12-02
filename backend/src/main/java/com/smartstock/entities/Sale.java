@@ -39,6 +39,33 @@ public class Sale {
     @Column(name = "total_amount", nullable = false, precision = 19, scale = 4)
     private BigDecimal totalAmount;
 
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "subtotal", nullable = false, precision = 19, scale = 4)
+    private BigDecimal subtotal;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "discount_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal discountAmount;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 5, fraction = 4)
+    @Column(name = "tax_rate", nullable = false, precision = 9, scale = 4)
+    private BigDecimal taxRate;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "tax_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal taxAmount;
+
+    @Column(name = "payment_method", length = 32)
+    private String paymentMethod;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt;
@@ -54,6 +81,17 @@ public class Sale {
         this.shop = shop;
         this.soldAt = soldAt;
         this.totalAmount = totalAmount;
+        this.subtotal = totalAmount;
+        this.discountAmount = BigDecimal.ZERO;
+        this.taxRate = BigDecimal.ZERO;
+        this.taxAmount = BigDecimal.ZERO;
+    }
+
+    public Sale(Shop shop, Instant soldAt, BigDecimal subtotal, BigDecimal discountAmount,
+            BigDecimal taxRate, BigDecimal taxAmount, BigDecimal totalAmount, String paymentMethod) {
+        this.shop = shop; this.soldAt = soldAt; this.subtotal = subtotal;
+        this.discountAmount = discountAmount; this.taxRate = taxRate; this.taxAmount = taxAmount;
+        this.totalAmount = totalAmount; this.paymentMethod = paymentMethod;
     }
 
     public Long getId() {
@@ -71,6 +109,11 @@ public class Sale {
     public BigDecimal getTotalAmount() {
         return totalAmount;
     }
+    public BigDecimal getSubtotal() { return subtotal; }
+    public BigDecimal getDiscountAmount() { return discountAmount; }
+    public BigDecimal getTaxRate() { return taxRate; }
+    public BigDecimal getTaxAmount() { return taxAmount; }
+    public String getPaymentMethod() { return paymentMethod; }
 
     public Instant getCreatedAt() {
         return createdAt;

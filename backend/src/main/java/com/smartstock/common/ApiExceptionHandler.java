@@ -8,6 +8,8 @@ import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.inventory.InvalidStockAdjustmentException;
 import com.smartstock.products.DuplicateProductSkuException;
 import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.SaleNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -16,12 +18,22 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidSaleException.class)
+    ResponseEntity<ProblemDetail> handleInvalidSale(InvalidSaleException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,"Invalid sale",exception.getMessage(),"INVALID_SALE"));
+    }
+    @ExceptionHandler(SaleNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleSaleNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,"Sale not found","The requested sale was not found.","SALE_NOT_FOUND"));
+    }
     @ExceptionHandler(AiIntegrationException.class)
     ResponseEntity<ProblemDetail> handleAiUnavailable(AiIntegrationException exception) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(
@@ -106,6 +118,24 @@ public class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> handleUnreadableRequest() {
         return ResponseEntity.badRequest().body(problem(
                 HttpStatus.BAD_REQUEST, "Invalid request", "The request body is malformed.", "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ProblemDetail> handleMissingParameter(MissingServletRequestParameterException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST,
+                "Invalid request",
+                "Missing required parameter: " + exception.getParameterName() + ".",
+                "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ProblemDetail> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST,
+                "Invalid request",
+                "Invalid value for parameter: " + exception.getName() + ".",
+                "INVALID_REQUEST"));
     }
 
     @ExceptionHandler(Exception.class)
