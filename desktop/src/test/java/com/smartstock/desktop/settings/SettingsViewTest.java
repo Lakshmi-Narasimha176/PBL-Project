@@ -12,6 +12,7 @@ import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
 import com.smartstock.desktop.settings.model.ApplicationSettings.TimeFormat;
 import com.smartstock.desktop.settings.service.SettingsService;
 import com.smartstock.desktop.settings.ui.SettingsView;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -130,7 +131,8 @@ class SettingsViewTest {
                 assertEquals("Northside Grocer", service.profile().getShopName());
 
                 ((Button) findNode(view, "settings-nav-appearance")).fire();
-                captureScreenshot(scene, Path.of("settings-appearance.png"));
+                assertEquals("Appearance",
+                        ((Label) findNode(view, "settings-page-heading-appearance")).getText());
                 ((RadioButton) findNode(view, "settings-theme-light")).fire();
                 assertEquals(Theme.LIGHT, service.settings().getTheme());
                 assertTrue(view.getStyleClass().contains("settings-theme-light"));
@@ -191,6 +193,41 @@ class SettingsViewTest {
                 stage.close();
             }
         });
+    }
+
+    @Test
+    void capturesAppearanceAfterJavaFxRendersTheSelectedSection() throws Exception {
+        CountDownLatch captured = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        runOnFxThread(() -> {
+            SettingsView view = new SettingsView(new SettingsService());
+            Stage stage = new Stage();
+            Scene scene = new Scene(view, 1480, 960);
+            scene.getStylesheets().add(SettingsView.class
+                    .getResource("/com/smartstock/desktop/settings/settings.css").toExternalForm());
+            stage.setScene(scene);
+            stage.show();
+            ((Button) findNode(view, "settings-nav-appearance")).fire();
+            assertEquals("Appearance",
+                    ((Label) findNode(view, "settings-page-heading-appearance")).getText());
+
+            PauseTransition renderDelay = new PauseTransition(javafx.util.Duration.millis(120));
+            renderDelay.setOnFinished(event -> {
+                try {
+                    captureScreenshot(scene, Path.of("settings-appearance.png"));
+                } catch (Throwable exception) {
+                    failure.set(exception);
+                } finally {
+                    stage.close();
+                    captured.countDown();
+                }
+            });
+            renderDelay.play();
+        });
+        assertTrue(captured.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw new AssertionError("Unable to capture the rendered Appearance section", failure.get());
+        }
     }
 
     private static void select(ComboBox<?> combo, Object value) {

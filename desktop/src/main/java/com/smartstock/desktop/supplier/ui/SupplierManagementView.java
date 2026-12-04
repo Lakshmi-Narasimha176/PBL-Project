@@ -107,7 +107,21 @@ public final class SupplierManagementView extends BorderPane {
         addButton.getStyleClass().add("supplier-primary-button");
         addButton.setId("supplier-add-button");
         addButton.setOnAction(event -> openSupplierForm(null));
-        topBar.getChildren().addAll(breadcrumb, spacer, badge, addButton);
+        if (getStyleClass().contains("supplier-embedded")) {
+            Button overviewButton = new Button("Dashboard");
+            overviewButton.setId("supplier-nav-dashboard");
+            overviewButton.getStyleClass().add("supplier-secondary-button");
+            overviewButton.setOnAction(event -> showDashboard());
+            Button suppliersButton = new Button("Suppliers");
+            suppliersButton.setId("supplier-nav-list");
+            suppliersButton.getStyleClass().add("supplier-secondary-button");
+            suppliersButton.setOnAction(event -> showSuppliers());
+            HBox sectionNavigation = new HBox(7, overviewButton, suppliersButton);
+            sectionNavigation.setAlignment(Pos.CENTER_LEFT);
+            topBar.getChildren().addAll(breadcrumb, sectionNavigation, spacer, badge, addButton);
+        } else {
+            topBar.getChildren().addAll(breadcrumb, spacer, badge, addButton);
+        }
         return topBar;
     }
 

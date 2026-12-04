@@ -224,6 +224,7 @@ public final class SettingsView extends BorderPane {
         Label overline = new Label(eyebrow);
         overline.getStyleClass().add("settings-eyebrow");
         Label title = new Label(section.title);
+        title.setId("settings-page-heading-" + section.name().toLowerCase().replace('_', '-'));
         title.getStyleClass().add("settings-page-heading");
         Label description = new Label(section.description);
         description.getStyleClass().add("settings-page-description");

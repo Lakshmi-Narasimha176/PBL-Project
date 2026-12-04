@@ -1,6 +1,7 @@
 package com.smartstock.desktop.supplier;
 
 import com.smartstock.desktop.supplier.data.MockSupplierRepository;
+import com.smartstock.desktop.supplier.model.Supplier;
 import com.smartstock.desktop.supplier.service.SupplierService;
 import com.smartstock.desktop.supplier.ui.SupplierManagementView;
 import javafx.application.Platform;
@@ -81,7 +82,7 @@ class SupplierManagementViewTest {
                 scene.getRoot().layout();
                 captureScreenshot(scene, Path.of("supplier-listing.png"));
 
-                TableView<?> table = (TableView<?>) findNode(view, "supplier-table");
+                TableView<Supplier> table = (TableView<Supplier>) findNode(view, "supplier-table");
                 assertNotNull(table);
                 assertTrue(table.getItems().size() >= 5);
 

@@ -66,15 +66,21 @@ class DashboardViewTest {
                 }
 
                 ((Button) findNode(dashboard, "workspace-nav-suppliers")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "supplier-root"));
                 assertNotNull(findNode(dashboard, "supplier-add-button"));
                 ((Button) findNode(dashboard, "supplier-nav-list")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "supplier-table"));
                 ((TextField) findNode(dashboard, "supplier-search")).setText("Aarav");
                 assertEquals(1, ((javafx.scene.control.TableView<?>)
                         findNode(dashboard, "supplier-table")).getItems().size());
 
                 ((Button) findNode(dashboard, "workspace-nav-notifications")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "notifications-root"));
                 TextField notificationSearch = (TextField) findNode(dashboard, "notifications-search");
                 notificationSearch.setText("milk");
@@ -82,6 +88,8 @@ class DashboardViewTest {
                         ((javafx.scene.control.Label) findNode(dashboard, "notifications-result-count")).getText());
 
                 ((Button) findNode(dashboard, "workspace-nav-settings")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "settings-root"));
                 ((Button) findNode(dashboard, "settings-nav-appearance")).fire();
                 ((RadioButton) findNode(dashboard, "settings-theme-light")).fire();
@@ -89,8 +97,12 @@ class DashboardViewTest {
                 assertEquals(Theme.LIGHT, ((com.smartstock.desktop.settings.ui.SettingsView)
                         findNode(dashboard, "settings-root")).settingsService().settings().getTheme());
                 ((Button) findNode(dashboard, "workspace-nav-overview")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "workspace-nav-settings"));
                 ((Button) findNode(dashboard, "workspace-nav-settings")).fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
                 assertTrue(dashboard.getStyleClass().contains("app-shell"));
                 assertNotNull(findNode(dashboard, "settings-root"));
 

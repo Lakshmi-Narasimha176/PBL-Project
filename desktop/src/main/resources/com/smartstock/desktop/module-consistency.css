@@ -283,6 +283,34 @@
     -fx-background-color: #151f2c;
 }
 
+.dialog-pane .scroll-pane,
+.dialog-pane .scroll-pane > .viewport {
+    -fx-background-color: #151f2c;
+    -fx-background: #151f2c;
+}
+
+.dialog-pane .supplier-detail-grid {
+    -fx-background-color: #111a26;
+    -fx-background-radius: 8;
+}
+
+.dialog-pane .supplier-form-section-heading {
+    -fx-text-fill: #e7edf0;
+}
+
+.dialog-pane .supplier-form-label,
+.dialog-pane .supplier-detail-label {
+    -fx-text-fill: #bdc8cf;
+}
+
+.dialog-pane .supplier-detail-value {
+    -fx-text-fill: #e2eaee;
+}
+
+.dialog-pane .supplier-table {
+    -fx-background-color: #121b27;
+}
+
 .dialog-pane .label {
     -fx-text-fill: #e2eaee;
 }
