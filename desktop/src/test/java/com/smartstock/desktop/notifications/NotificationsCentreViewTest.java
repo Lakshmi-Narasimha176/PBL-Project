@@ -12,6 +12,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.image.PixelReader;
 import javafx.scene.image.WritableImage;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,8 @@ class NotificationsCentreViewTest {
             Scene scene = new Scene(view, 1480, 960);
             scene.getStylesheets().add(NotificationsCentreView.class
                     .getResource("/com/smartstock/desktop/notifications/notifications.css").toExternalForm());
+            scene.getStylesheets().add(NotificationsCentreView.class
+                    .getResource("/com/smartstock/desktop/module-consistency.css").toExternalForm());
             stage.setScene(scene);
             stage.show();
             scene.getRoot().applyCss();
@@ -65,7 +69,8 @@ class NotificationsCentreViewTest {
                 assertEquals("6", ((Label) findNode(view, "notifications-unread")).getText());
                 assertNotNull(findNode(view, "notifications-detail-title"));
                 assertNotNull(findNode(view, "notifications-detail-action"));
-                captureScreenshot(scene, Path.of("notifications-centre.png"));
+                captureScreenshot(scene, Path.of("notifications-dashboard.png"));
+                captureScreenshot(scene, Path.of("notifications-details.png"));
 
                 TextField search = (TextField) findNode(view, "notifications-search");
                 search.setText("milk");
@@ -90,6 +95,18 @@ class NotificationsCentreViewTest {
                 category.getSelectionModel().select(0);
                 severity.getSelectionModel().select(0);
                 readStatus.getSelectionModel().select(0);
+                Node secondCard = findNode(view, "notifications-card-demo-002");
+                assertNotNull(secondCard);
+                secondCard.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED,
+                        1, 1, 1, 1, MouseButton.PRIMARY, 1,
+                        false, false, false, false,
+                        true, false, false,
+                        false, false, true, null));
+                assertEquals(service.notifications().stream()
+                                .filter(notification -> notification.id().equals("demo-002"))
+                                .findFirst().orElseThrow().title(),
+                        ((Label) findNode(view, "notifications-detail-title")).getText());
+                captureScreenshot(scene, Path.of("notifications-details.png"));
                 ((Button) findNode(view, "notification-mark-read-demo-001")).fire();
                 assertEquals("5", ((Label) findNode(view, "notifications-unread")).getText());
                 assertEquals("7", ((Label) findNode(view, "notifications-resolved")).getText());
@@ -132,6 +149,8 @@ class NotificationsCentreViewTest {
     }
 
     private static void captureScreenshot(Scene scene, Path path) {
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         WritableImage snapshot = scene.getRoot().snapshot(null, null);
         PixelReader reader = snapshot.getPixelReader();
         int width = (int) snapshot.getWidth();

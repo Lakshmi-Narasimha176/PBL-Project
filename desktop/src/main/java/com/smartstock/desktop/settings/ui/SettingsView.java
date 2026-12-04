@@ -79,17 +79,29 @@ public final class SettingsView extends BorderPane {
     private final Button profileSaveButton = new Button("Save Changes");
     private final Button profileCancelButton = new Button("Cancel Changes");
     private final Label profileFeedback = new Label();
+    private final boolean embedded;
     private boolean editingProfile;
 
     public SettingsView() {
-        this(new SettingsService());
+        this(new SettingsService(), false);
+    }
+
+    public SettingsView(boolean embedded) {
+        this(new SettingsService(), embedded);
     }
 
     public SettingsView(SettingsService settingsService) {
+        this(settingsService, false);
+    }
+
+    public SettingsView(SettingsService settingsService, boolean embedded) {
         this.settingsService = Objects.requireNonNull(settingsService);
+        this.embedded = embedded;
         settings = settingsService.settings();
-        getStyleClass().addAll("settings-shell", "settings-theme-dark",
+        getStyleClass().addAll("settings-shell", embedded ? "settings-embedded" : "settings-standalone",
+                "settings-theme-dark",
                 "settings-accent-emerald-green", "settings-font-medium");
+        setId("settings-root");
         setLeft(createSidebar());
         setCenter(createWorkspace());
         applyAppearance();
@@ -122,7 +134,7 @@ public final class SettingsView extends BorderPane {
         brandCopy.getChildren().addAll(name, descriptor);
         brand.getChildren().addAll(mark, brandCopy);
 
-        Label sectionTitle = new Label("SETTINGS");
+        Label sectionTitle = new Label(embedded ? "PREFERENCES" : "SETTINGS");
         sectionTitle.getStyleClass().add("settings-sidebar-caption");
         VBox navigationList = new VBox(6);
         for (Section section : Section.values()) {
@@ -146,7 +158,13 @@ public final class SettingsView extends BorderPane {
         prototypeCopy.getStyleClass().add("settings-sidebar-note-copy");
         prototypeCopy.setWrapText(true);
         prototypeNote.getChildren().addAll(prototypeTitle, prototypeCopy);
-        sidebar.getChildren().addAll(brand, sectionTitle, navigationList, spacer, prototypeNote);
+        if (embedded) {
+            sidebar.setPrefWidth(218);
+            sidebar.setMinWidth(196);
+            sidebar.getChildren().addAll(sectionTitle, navigationList, spacer, prototypeNote);
+        } else {
+            sidebar.getChildren().addAll(brand, sectionTitle, navigationList, spacer, prototypeNote);
+        }
         return sidebar;
     }
 

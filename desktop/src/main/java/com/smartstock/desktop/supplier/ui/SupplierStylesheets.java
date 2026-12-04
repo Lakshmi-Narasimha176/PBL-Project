@@ -8,7 +8,8 @@ import java.util.Objects;
 final class SupplierStylesheets {
     private static final String[] STYLESHEETS = {
             "/com/smartstock/desktop/application.css",
-            "/com/smartstock/desktop/supplier/supplier.css"
+            "/com/smartstock/desktop/supplier/supplier.css",
+            "/com/smartstock/desktop/module-consistency.css"
     };
 
     private SupplierStylesheets() {

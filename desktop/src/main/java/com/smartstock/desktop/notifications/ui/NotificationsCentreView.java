@@ -52,18 +52,35 @@ public final class NotificationsCentreView extends BorderPane {
     private Notification selectedNotification;
 
     public NotificationsCentreView() {
-        this(new NotificationService());
+        this(new NotificationService(), false);
+    }
+
+    public NotificationsCentreView(boolean embedded) {
+        this(new NotificationService(), embedded);
     }
 
     public NotificationsCentreView(NotificationService notificationService) {
-        this(notificationService, null);
+        this(notificationService, false);
+    }
+
+    public NotificationsCentreView(NotificationService notificationService, boolean embedded) {
+        this(notificationService, embedded, null);
     }
 
     NotificationsCentreView(NotificationService notificationService, BooleanSupplier clearConfirmation) {
+        this(notificationService, false, clearConfirmation);
+    }
+
+    NotificationsCentreView(NotificationService notificationService, boolean embedded,
+                            BooleanSupplier clearConfirmation) {
         this.notificationService = Objects.requireNonNull(notificationService);
         this.clearConfirmation = clearConfirmation == null ? this::confirmClearAll : clearConfirmation;
-        getStyleClass().add("notifications-shell");
-        setLeft(createSidebar());
+        getStyleClass().addAll("notifications-shell",
+                embedded ? "notifications-embedded" : "notifications-standalone");
+        setId("notifications-root");
+        if (!embedded) {
+            setLeft(createSidebar());
+        }
         setCenter(createWorkspace());
         configureFilters();
         refresh();
@@ -326,6 +343,7 @@ public final class NotificationsCentreView extends BorderPane {
 
     private Node notificationCard(Notification notification) {
         HBox card = new HBox(12);
+        card.setId("notifications-card-" + notification.id());
         card.getStyleClass().add("notifications-item-card");
         if (notification.id().equals(selectedNotification.id())) {
             card.getStyleClass().add("notifications-item-selected");
@@ -475,6 +493,12 @@ public final class NotificationsCentreView extends BorderPane {
                 ButtonType.CANCEL, ButtonType.OK);
         confirmation.setTitle("Clear notifications");
         confirmation.setHeaderText("Clear all notifications?");
+        confirmation.getDialogPane().getStylesheets().add(
+                NotificationsCentreView.class.getResource(
+                        "/com/smartstock/desktop/notifications/notifications.css").toExternalForm());
+        confirmation.getDialogPane().getStylesheets().add(
+                NotificationsCentreView.class.getResource(
+                        "/com/smartstock/desktop/module-consistency.css").toExternalForm());
         Window owner = getScene() == null ? null : getScene().getWindow();
         if (owner != null) {
             confirmation.initOwner(owner);

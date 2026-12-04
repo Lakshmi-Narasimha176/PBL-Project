@@ -23,6 +23,8 @@ public final class NotificationsCentreApplication extends Application {
         Scene scene = new Scene(new NotificationsCentreView(), width, height);
         scene.getStylesheets().add(NotificationsCentreApplication.class
                 .getResource("/com/smartstock/desktop/notifications/notifications.css").toExternalForm());
+        scene.getStylesheets().add(NotificationsCentreApplication.class
+                .getResource("/com/smartstock/desktop/module-consistency.css").toExternalForm());
         stage.setScene(scene);
         stage.show();
         stage.centerOnScreen();

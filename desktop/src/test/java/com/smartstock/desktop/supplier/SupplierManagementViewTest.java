@@ -8,7 +8,10 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.TableView;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.TextField;
+import javafx.scene.image.PixelReader;
+import javafx.scene.image.WritableImage;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,11 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
+
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -50,6 +58,9 @@ class SupplierManagementViewTest {
             scene.getStylesheets().add(
                     SupplierManagementView.class
                             .getResource("/com/smartstock/desktop/supplier/supplier.css").toExternalForm());
+            scene.getStylesheets().add(
+                    SupplierManagementView.class
+                            .getResource("/com/smartstock/desktop/module-consistency.css").toExternalForm());
             stage.setScene(scene);
             stage.show();
             stage.getScene().getRoot().applyCss();
@@ -58,6 +69,7 @@ class SupplierManagementViewTest {
             try {
                 assertTrue(view.getStyleClass().contains("supplier-app-shell"));
                 assertNotNull(findNode(view, "supplier-add-button"));
+                captureScreenshot(scene, Path.of("supplier-dashboard.png"));
 
                 ButtonNode dashboardNav = findButton(view, "01     Dashboard");
                 assertNotNull(dashboardNav);
@@ -65,6 +77,9 @@ class SupplierManagementViewTest {
 
                 ButtonNode suppliersNav = findButton(view, "02     Suppliers");
                 suppliersNav.button().fire();
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                captureScreenshot(scene, Path.of("supplier-listing.png"));
 
                 TableView<?> table = (TableView<?>) findNode(view, "supplier-table");
                 assertNotNull(table);
@@ -73,6 +88,13 @@ class SupplierManagementViewTest {
                 TextField search = (TextField) findNode(view, "supplier-search");
                 search.setText("Aarav");
                 assertEquals(1, table.getItems().size());
+                search.clear();
+                ComboBox<?> statusFilter = (ComboBox<?>) findNode(view, "supplier-status-filter");
+                statusFilter.getSelectionModel().select(1);
+                assertTrue(table.getItems().stream()
+                        .allMatch(supplier -> supplier.status()
+                                == com.smartstock.desktop.supplier.model.SupplierStatus.ACTIVE));
+                assertTrue(table.getItems().size() < service.suppliers().size());
             } finally {
                 stage.close();
             }
@@ -137,6 +159,26 @@ class SupplierManagementViewTest {
                 throw error;
             }
             throw new RuntimeException(failure.get());
+        }
+    }
+
+    private static void captureScreenshot(Scene scene, Path path) {
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
+        WritableImage snapshot = scene.getRoot().snapshot(null, null);
+        PixelReader reader = snapshot.getPixelReader();
+        int width = (int) snapshot.getWidth();
+        int height = (int) snapshot.getHeight();
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, reader.getArgb(x, y));
+            }
+        }
+        try {
+            ImageIO.write(image, "png", path.toFile());
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to write Supplier Management screenshot", exception);
         }
     }
 }

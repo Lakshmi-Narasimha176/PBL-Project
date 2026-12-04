@@ -78,6 +78,8 @@ class SettingsViewTest {
                 assertEquals("Address detection using Maps will be available when Location Intelligence is integrated.",
                         ((Label) findNode(view, "settings-location-placeholder")).getText());
                 captureScreenshot(scene, Path.of("settings-screenshot.png"));
+                captureScreenshot(scene, Path.of("settings-overview.png"));
+                captureScreenshot(scene, Path.of("settings-shop-profile.png"));
 
                 ((Button) findNode(view, "settings-profile-edit")).fire();
                 TextField shopName = (TextField) findNode(view, "settings-profile-shopName");
@@ -128,6 +130,7 @@ class SettingsViewTest {
                 assertEquals("Northside Grocer", service.profile().getShopName());
 
                 ((Button) findNode(view, "settings-nav-appearance")).fire();
+                captureScreenshot(scene, Path.of("settings-appearance.png"));
                 ((RadioButton) findNode(view, "settings-theme-light")).fire();
                 assertEquals(Theme.LIGHT, service.settings().getTheme());
                 assertTrue(view.getStyleClass().contains("settings-theme-light"));
@@ -214,6 +217,8 @@ class SettingsViewTest {
     }
 
     private static void captureScreenshot(Scene scene, Path path) {
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         WritableImage snapshot = scene.getRoot().snapshot(null, null);
         PixelReader reader = snapshot.getPixelReader();
         int width = (int) snapshot.getWidth();

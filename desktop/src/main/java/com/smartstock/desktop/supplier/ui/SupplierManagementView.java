@@ -23,13 +23,19 @@ public final class SupplierManagementView extends BorderPane {
     private final Button suppliersNavigation = navigationButton("02", "Suppliers");
 
     public SupplierManagementView() {
-        this(new SupplierService());
+        this(new SupplierService(), false);
     }
 
     public SupplierManagementView(SupplierService supplierService) {
+        this(supplierService, false);
+    }
+
+    public SupplierManagementView(SupplierService supplierService, boolean embedded) {
         this.supplierService = supplierService;
-        getStyleClass().add("supplier-app-shell");
-        setLeft(createSidebar());
+        getStyleClass().addAll("supplier-app-shell", embedded ? "supplier-embedded" : "supplier-standalone");
+        if (!embedded) {
+            setLeft(createSidebar());
+        }
         setCenter(createWorkspace());
         showDashboard();
     }
@@ -61,6 +67,8 @@ public final class SupplierManagementView extends BorderPane {
         VBox navigation = new VBox(7, dashboardNavigation, suppliersNavigation);
         dashboardNavigation.setOnAction(event -> showDashboard());
         suppliersNavigation.setOnAction(event -> showSuppliers());
+        dashboardNavigation.setId("supplier-nav-dashboard");
+        suppliersNavigation.setId("supplier-nav-list");
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);

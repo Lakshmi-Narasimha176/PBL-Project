@@ -27,6 +27,9 @@ public final class SupplierManagementApplication extends Application {
         scene.getStylesheets().add(
                 SupplierManagementApplication.class
                         .getResource("/com/smartstock/desktop/supplier/supplier.css").toExternalForm());
+        scene.getStylesheets().add(
+                SupplierManagementApplication.class
+                        .getResource("/com/smartstock/desktop/module-consistency.css").toExternalForm());
         stage.setScene(scene);
         stage.show();
         stage.centerOnScreen();
