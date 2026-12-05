@@ -8,6 +8,9 @@ import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.inventory.InvalidStockAdjustmentException;
 import com.smartstock.products.DuplicateProductSkuException;
 import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.dashboard.InvalidDashboardRequestException;
+import com.smartstock.purchases.InvalidPurchaseException;
+import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.sales.InvalidSaleException;
 import com.smartstock.sales.SaleNotFoundException;
 import java.util.LinkedHashMap;
@@ -26,6 +29,24 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidDashboardRequestException.class)
+    ResponseEntity<ProblemDetail> handleInvalidDashboardRequest(InvalidDashboardRequestException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid dashboard request", exception.getMessage(), "INVALID_DASHBOARD_REQUEST"));
+    }
+
+    @ExceptionHandler(InvalidPurchaseException.class)
+    ResponseEntity<ProblemDetail> handleInvalidPurchase(InvalidPurchaseException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid purchase", exception.getMessage(), "INVALID_PURCHASE"));
+    }
+
+    @ExceptionHandler(PurchaseNotFoundException.class)
+    ResponseEntity<ProblemDetail> handlePurchaseNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Purchase not found", "The requested purchase was not found.", "PURCHASE_NOT_FOUND"));
+    }
+
     @ExceptionHandler(InvalidSaleException.class)
     ResponseEntity<ProblemDetail> handleInvalidSale(InvalidSaleException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,"Invalid sale",exception.getMessage(),"INVALID_SALE"));

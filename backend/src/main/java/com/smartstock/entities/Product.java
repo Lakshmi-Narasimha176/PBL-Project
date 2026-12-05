@@ -124,6 +124,10 @@ public class Product {
         active = false;
     }
 
+    public void updatePurchasePrice(BigDecimal purchasePrice) {
+        this.purchasePrice = purchasePrice;
+    }
+
     public Long getId() {
         return id;
     }

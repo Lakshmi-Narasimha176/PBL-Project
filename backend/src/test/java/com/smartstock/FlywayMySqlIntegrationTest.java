@@ -40,7 +40,7 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("4", currentMigration.getVersion().getVersion());
+        assertEquals("5", currentMigration.getVersion().getVersion());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
@@ -76,5 +76,31 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertEquals(Set.of("subtotal", "discount_amount", "tax_rate", "tax_amount", "payment_method"),
                 Set.copyOf(salesColumns));
+
+        List<String> purchaseColumns = jdbcTemplate.queryForList(
+                "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND "
+                        + "((table_name = 'purchases' AND column_name IN "
+                        + "('status', 'invoice_number', 'invoice_date', 'payment_status', 'payment_method', "
+                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges')) "
+                        + "OR (table_name = 'purchase_items' AND column_name IN "
+                        + "('received_quantity', 'discount_amount', 'tax_rate', 'tax_amount')))",
+                String.class);
+        assertEquals(Set.of(
+                        "purchases.status",
+                        "purchases.invoice_number",
+                        "purchases.invoice_date",
+                        "purchases.payment_status",
+                        "purchases.payment_method",
+                        "purchases.notes",
+                        "purchases.subtotal",
+                        "purchases.discount_amount",
+                        "purchases.tax_amount",
+                        "purchases.additional_charges",
+                        "purchase_items.received_quantity",
+                        "purchase_items.discount_amount",
+                        "purchase_items.tax_rate",
+                        "purchase_items.tax_amount"),
+                Set.copyOf(purchaseColumns));
     }
 }
