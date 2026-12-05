@@ -1,6 +1,6 @@
 # SmartStock Desktop
 
-The Windows desktop client is a standalone JavaFX Maven project. It uses Java 17 source compatibility and JavaFX 26; run it with JDK 26.
+The Windows desktop client is a standalone JavaFX Maven project. It uses Java 25 source compatibility and JavaFX 26; run it with JDK 25.
 
 From the repository root, build and test with:
 
@@ -51,3 +51,23 @@ The standalone analytics launcher uses deterministic mock products and 90 days o
 Metric formulas, date-window behavior, movement thresholds, inventory valuation, and sample-risk rules are documented in [ANALYTICS-METRICS.md](./ANALYTICS-METRICS.md).
 
 The desktop client never connects directly to MySQL. Backend sales, purchases, supplier workflows, AI functionality, backend process management, and installers remain outside this frontend prototype.
+
+## Supplier management prototype
+
+Run the independent supplier management UI without signing in or starting the backend:
+
+```powershell
+mvn -f desktop/pom.xml -Djavafx.mainClass=com.smartstock.desktop.supplier.ui.SupplierManagementApplication javafx:run
+```
+
+The supplier prototype contains mock suppliers and purchase records in memory. It supports searching and filtering, sorted listing, add/edit forms, field validation, deactivation/reactivation, confirmation dialogs, safe deletion of eligible inactive demo entries, and supplier detail/purchase-history dialogs. Refreshing or closing the application resets all changes. No supplier or purchase data is persisted or sent to the backend or database.
+
+## Notifications Centre prototype
+
+Run the independent Notifications Centre without signing in or starting the backend:
+
+```powershell
+mvn -f desktop/pom.xml -Djavafx.mainClass=com.smartstock.desktop.notifications.ui.NotificationsCentreApplication javafx:run
+```
+
+The Notifications Centre uses illustrative notifications held in memory. It supports combined text/category/severity/read-status filters, newest-first ordering, notification details, summary metrics, marking notifications read, and clearing all sample notifications after confirmation. The examples are demonstration data only and are not generated from actual inventory, supplier activity, AI analysis, or backend services. Changes reset when the application is closed. This prototype is not connected to shared application navigation.

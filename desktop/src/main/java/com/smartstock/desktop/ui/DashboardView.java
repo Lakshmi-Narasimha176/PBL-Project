@@ -2,6 +2,10 @@ package com.smartstock.desktop.ui;
 
 import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.api.ShopProfile;
+import com.smartstock.desktop.notifications.ui.NotificationsCentreView;
+import com.smartstock.desktop.settings.ui.SettingsView;
+import com.smartstock.desktop.supplier.service.SupplierService;
+import com.smartstock.desktop.supplier.ui.SupplierManagementView;
 import com.smartstock.desktop.ui.component.BackendConnectionIndicator;
 import com.smartstock.desktop.ui.component.NavigationButton;
 import javafx.geometry.Insets;
@@ -16,6 +20,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
 
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,12 +31,20 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private final Runnable onLogout;
     private final VBox pageContent = new VBox(26);
     private final List<NavigationButton> navigationButtons = new ArrayList<>();
+    private final Label workspaceTitle = new Label("SMARTSTOCK  /  WORKSPACE");
+    private SupplierManagementView supplierManagementView;
+    private NotificationsCentreView notificationsCentreView;
+    private SettingsView settingsView;
 
     public DashboardView(BackendApi backendApi, ShopProfile profile, Runnable onLogout) {
         this.backendApi = backendApi;
         this.profile = profile;
         this.onLogout = onLogout;
         getStyleClass().add("app-shell");
+        addModuleStylesheet("/com/smartstock/desktop/supplier/supplier.css");
+        addModuleStylesheet("/com/smartstock/desktop/notifications/notifications.css");
+        addModuleStylesheet("/com/smartstock/desktop/settings/settings.css");
+        addModuleStylesheet("/com/smartstock/desktop/module-consistency.css");
         connectionIndicator = new BackendConnectionIndicator(backendApi);
         setLeft(createSidebar());
         setCenter(createWorkspace());
@@ -81,6 +94,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         addNavigationButton(navigation, "Suppliers", "05", false);
         addNavigationButton(navigation, "Reports", "06", false);
         addNavigationButton(navigation, "AI Insights", "07", false);
+        addNavigationButton(navigation, "Notifications", "08", false);
+        addNavigationButton(navigation, "Settings", "09", false);
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
@@ -99,6 +114,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void addNavigationButton(VBox navigation, String title, String number, boolean selected) {
         NavigationButton button = new NavigationButton(title, number, selected);
+        button.setId("workspace-nav-" + title.toLowerCase().replaceAll("[^a-z0-9]+", "-"));
         navigationButtons.add(button);
         button.setOnAction(event -> selectSection(button));
         navigation.getChildren().add(button);
@@ -124,19 +140,19 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         topBar.setAlignment(Pos.CENTER_LEFT);
         topBar.setPadding(new Insets(0, 42, 0, 42));
 
-        Label section = new Label("SMARTSTOCK  /  WORKSPACE");
-        section.getStyleClass().add("top-bar-caption");
+        workspaceTitle.getStyleClass().add("top-bar-caption");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Button logoutButton = new Button("Log out");
         logoutButton.getStyleClass().add("logout-button");
         logoutButton.setOnAction(event -> onLogout.run());
-        topBar.getChildren().addAll(section, spacer, connectionIndicator, logoutButton);
+        topBar.getChildren().addAll(workspaceTitle, spacer, connectionIndicator, logoutButton);
         return topBar;
     }
 
     private void selectSection(NavigationButton selected) {
         navigationButtons.forEach(button -> button.setSelected(button == selected));
+        workspaceTitle.setText("SMARTSTOCK  /  " + selected.getTitle().toUpperCase());
         if ("Overview".equals(selected.getTitle())) {
             showOverview();
         } else if ("Products & inventory".equals(selected.getTitle())) {
@@ -145,6 +161,12 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showBilling();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
+        } else if ("Suppliers".equals(selected.getTitle())) {
+            showSuppliers();
+        } else if ("Notifications".equals(selected.getTitle())) {
+            showNotifications();
+        } else if ("Settings".equals(selected.getTitle())) {
+            showSettings();
         } else {
             showPlaceholder(selected.getTitle());
         }
@@ -173,6 +195,43 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         BillingView billingView = new BillingView();
         VBox.setVgrow(billingView, Priority.ALWAYS);
         pageContent.getChildren().add(billingView);
+    }
+
+    private void showSuppliers() {
+        if (supplierManagementView == null) {
+            supplierManagementView = new SupplierManagementView(new SupplierService(), true);
+        }
+        supplierManagementView.setId("supplier-root");
+        supplierManagementView.getStyleClass().add("supplier-integrated");
+        showIntegratedModule(supplierManagementView);
+    }
+
+    private void showNotifications() {
+        if (notificationsCentreView == null) {
+            notificationsCentreView = new NotificationsCentreView(true);
+        }
+        showIntegratedModule(notificationsCentreView);
+    }
+
+    private void showSettings() {
+        if (settingsView == null) {
+            settingsView = new SettingsView(true);
+        }
+        showIntegratedModule(settingsView);
+    }
+
+    private void showIntegratedModule(javafx.scene.Node module) {
+        pageContent.getChildren().setAll(module);
+        pageContent.setPadding(Insets.EMPTY);
+        VBox.setVgrow(module, Priority.ALWAYS);
+    }
+
+    private void addModuleStylesheet(String resource) {
+        URL stylesheet = DashboardView.class.getResource(resource);
+        if (stylesheet == null) {
+            throw new IllegalStateException("Missing module stylesheet: " + resource);
+        }
+        getStylesheets().add(stylesheet.toExternalForm());
     }
 
     private void showOverview() {
