@@ -102,9 +102,7 @@ public final class BillingService {
         }
 
         BillingTotals totals = summarize(billDiscountRatePercent);
-        if (amountReceived.compareTo(totals.grandTotal()) < 0) {
-            throw new IllegalArgumentException("Amount received must cover the amount due.");
-        }
+        validatePaymentAmount(amountReceived, totals.grandTotal());
 
         return new Invoice(
                 invoiceNumber,
@@ -118,6 +116,18 @@ public final class BillingService {
                 paymentMethod,
                 money(amountReceived),
                 money(amountReceived.subtract(totals.grandTotal())));
+    }
+
+    public static void validatePaymentAmount(BigDecimal amountReceived, BigDecimal amountDue) {
+        Objects.requireNonNull(amountReceived, "Amount received is required.");
+        Objects.requireNonNull(amountDue, "Amount due is required.");
+        if (amountReceived.signum() < 0) throw new IllegalArgumentException("Amount received cannot be negative.");
+        if (amountReceived.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Amount received supports at most two decimal places.");
+        }
+        if (amountReceived.compareTo(amountDue) < 0) {
+            throw new IllegalArgumentException("Amount received must cover the amount due.");
+        }
     }
 
     public BillingTotals summarize(BigDecimal billDiscountRatePercent) {

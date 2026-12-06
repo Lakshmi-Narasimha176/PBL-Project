@@ -76,6 +76,11 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
             @Param("from") Instant from,
             @Param("to") Instant to);
 
+    @Query("select count(p) from Purchase p where p.shop.id = :shopId and p.status <> :cancelled "
+            + "and p.purchasedAt >= :from and p.purchasedAt < :to")
+    long countForReport(@Param("shopId") Long shopId, @Param("cancelled") PurchaseStatus cancelled,
+            @Param("from") Instant from, @Param("to") Instant to);
+
     @Query("select coalesce(sum(p.totalAmount), 0) from Purchase p "
             + "where p.shop.id = :shopId and p.status <> :cancelled")
     java.math.BigDecimal sumAllAmounts(

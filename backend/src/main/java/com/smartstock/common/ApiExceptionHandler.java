@@ -13,6 +13,7 @@ import com.smartstock.purchases.InvalidPurchaseException;
 import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.sales.InvalidSaleException;
 import com.smartstock.sales.SaleNotFoundException;
+import com.smartstock.reports.InvalidReportRequestException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +30,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidReportRequestException.class)
+    ResponseEntity<ProblemDetail> handleInvalidReport(InvalidReportRequestException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid report request", exception.getMessage(), "INVALID_REPORT_REQUEST"));
+    }
     @ExceptionHandler(InvalidDashboardRequestException.class)
     ResponseEntity<ProblemDetail> handleInvalidDashboardRequest(InvalidDashboardRequestException exception) {
         return ResponseEntity.badRequest().body(problem(

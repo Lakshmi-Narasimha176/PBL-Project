@@ -14,6 +14,7 @@ import com.smartstock.desktop.billing.model.PaymentMethod;
 import com.smartstock.desktop.billing.model.Product;
 import com.smartstock.desktop.billing.model.SaleAmounts;
 import com.smartstock.desktop.billing.service.BillingService;
+import com.smartstock.desktop.billing.service.SaleResponseValidator;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -771,9 +772,9 @@ public final class BillingView extends VBox {
             BigDecimal due = backendApi == null ? currentTotals.grandTotal() : currentSaleAmounts.grandTotal();
             BigDecimal received = paymentMethod.getValue() == PaymentMethod.CASH
                     ? new BigDecimal(amountReceivedField.getText().trim())
-                    : due.setScale(2, java.math.RoundingMode.HALF_UP);
-            if (received.signum() < 0 || received.compareTo(due) < 0) {
-                throw new IllegalArgumentException("Amount received must cover the amount due.");
+                    : due;
+            if (paymentMethod.getValue() == PaymentMethod.CASH) {
+                BillingService.validatePaymentAmount(received, due);
             }
             if (backendApi == null) {
                 completedInvoice = billingService.createInvoice(invoiceNumber, invoiceCreatedAt,
@@ -808,6 +809,12 @@ public final class BillingView extends VBox {
                     }
                 } else {
                     try {
+                        if (!matchesPendingSale(sale)) {
+                            saleOutcomeUncertain = true;
+                            setStatus("The backend response does not match the submitted sale. Do not resubmit; inspect Sales history.", true);
+                            updateCart();
+                            return;
+                        }
                         completedInvoice = invoiceFromSale(sale, pendingReceived, paymentMethod.getValue());
                         showPersistedInvoiceIdentity();
                         pendingRequest = null;
@@ -1040,23 +1047,7 @@ public final class BillingView extends VBox {
     }
 
     private boolean matchesPendingSale(SaleInfo sale) {
-        if (pendingRequest == null || sale == null || sale.items() == null
-                || sale.items().size() != pendingRequest.items().size()
-                || sale.discountAmount() == null || sale.taxRate() == null) return false;
-        List<SaleRequest.Item> expected = pendingRequest.items().stream()
-                .sorted(java.util.Comparator.comparing(SaleRequest.Item::productId)).toList();
-        List<SaleInfo.Item> actual = sale.items().stream()
-                .sorted(java.util.Comparator.comparing(SaleInfo.Item::productId)).toList();
-        for (int i = 0; i < expected.size(); i++) {
-            SaleRequest.Item wanted = expected.get(i);
-            SaleInfo.Item found = actual.get(i);
-            if (!wanted.productId().equals(found.productId())
-                    || wanted.quantity().compareTo(found.quantity()) != 0
-                    || wanted.unitPrice().compareTo(found.unitPrice()) != 0) return false;
-        }
-        return pendingRequest.discountAmount().subtract(sale.discountAmount()).abs()
-                .compareTo(new BigDecimal("0.0001")) <= 0
-                && pendingRequest.taxRate().compareTo(sale.taxRate()) == 0;
+        return SaleResponseValidator.matches(pendingRequest, sale);
     }
 
     private void showPersistedInvoiceIdentity() {

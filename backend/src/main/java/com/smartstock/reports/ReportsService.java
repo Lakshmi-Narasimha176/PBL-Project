@@ -1,0 +1,85 @@
+package com.smartstock.reports;
+
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.PurchaseStatus;
+import com.smartstock.repositories.PurchaseRepository;
+import com.smartstock.repositories.SaleItemRepository;
+import com.smartstock.repositories.SaleRepository;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class ReportsService {
+    private static final int MAX_DAYS = 366;
+    private final SaleRepository sales;
+    private final SaleItemRepository saleItems;
+    private final PurchaseRepository purchases;
+    private final EntityManager entityManager;
+
+    public ReportsService(SaleRepository sales, SaleItemRepository saleItems,
+            PurchaseRepository purchases, EntityManager entityManager) {
+        this.sales = sales;
+        this.saleItems = saleItems;
+        this.purchases = purchases;
+        this.entityManager = entityManager;
+    }
+
+    @Transactional(readOnly = true)
+    public ReportsResponse get(ShopOwnerPrincipal owner, Instant from, Instant to) {
+        if (owner == null || owner.shopId() == null) throw new InvalidReportRequestException("An authenticated shop is required.");
+        if (from == null || to == null || !from.isBefore(to)
+                || to.isAfter(from.plusSeconds(MAX_DAYS * 24L * 60 * 60))) {
+            throw new InvalidReportRequestException("Provide a valid date range of at most 366 days.");
+        }
+        Object[] summary = sales.summary(owner.shopId(), from, to).get(0);
+        var dailySales = sales.dailyTotals(owner.shopId(), from, to).stream()
+                .map(row -> new ReportsResponse.Daily(asDate(row[0]), decimal(row[1]), number(row[2]))).toList();
+        List<ReportsResponse.Payment> payments = entityManager.createQuery(
+                "select s.paymentMethod, sum(s.totalAmount), count(s) from Sale s "
+                        + "where s.shop.id = :shop and s.soldAt >= :from and s.soldAt < :to "
+                        + "group by s.paymentMethod order by sum(s.totalAmount) desc", Object[].class)
+                .setParameter("shop", owner.shopId()).setParameter("from", from).setParameter("to", to)
+                .getResultList().stream()
+                .map(row -> new ReportsResponse.Payment(row[0] == null ? "Unspecified" : row[0].toString(),
+                        decimal(row[1]), number(row[2]))).toList();
+        List<ReportsResponse.ProductSales> bestSellers = saleItems.topSelling(owner.shopId(), from, to,
+                        PageRequest.of(0, 20)).stream()
+                .map(row -> new ReportsResponse.ProductSales(((Number) row[0]).longValue(), row[1].toString(),
+                        row[2] == null ? "" : row[2].toString(), decimal(row[3]), decimal(row[4]))).toList();
+
+        BigDecimal expenditure = purchases.sumAmount(owner.shopId(), PurchaseStatus.CANCELLED, from, to);
+        List<ReportsResponse.Daily> dailyPurchases = purchases.dailyTotals(owner.shopId(),
+                        PurchaseStatus.CANCELLED, from, to).stream()
+                .map(row -> new ReportsResponse.Daily(asDate(row[0]), decimal(row[1]), number(row[2]))).toList();
+        List<ReportsResponse.SupplierPurchases> supplierPurchases = entityManager.createQuery(
+                "select coalesce(supplier.name, 'Unassigned'), sum(p.totalAmount), count(p) from Purchase p "
+                        + "left join p.supplier supplier "
+                        + "where p.shop.id = :shop and p.status <> :cancelled and p.purchasedAt >= :from "
+                        + "and p.purchasedAt < :to group by supplier.name order by sum(p.totalAmount) desc",
+                Object[].class).setParameter("shop", owner.shopId()).setParameter("cancelled", PurchaseStatus.CANCELLED)
+                .setParameter("from", from).setParameter("to", to).setMaxResults(20).getResultList().stream()
+                .map(row -> new ReportsResponse.SupplierPurchases(row[0].toString(), decimal(row[1]), number(row[2])))
+                .toList();
+        return new ReportsResponse(from, to,
+                new ReportsResponse.Sales(decimal(summary[3]), number(summary[4]), dailySales, payments, bestSellers),
+                new ReportsResponse.Purchases(expenditure, purchases.countForReport(owner.shopId(),
+                        PurchaseStatus.CANCELLED, from, to), dailyPurchases, supplierPurchases),
+                false, "Sale items do not store purchase cost at sale time; historical cost of goods sold, gross profit, margin, and product profitability are unavailable.");
+    }
+
+    private static BigDecimal decimal(Object value) {
+        return value == null ? BigDecimal.ZERO : value instanceof BigDecimal b ? b : new BigDecimal(value.toString());
+    }
+    private static long number(Object value) { return value == null ? 0 : ((Number) value).longValue(); }
+    private static LocalDate asDate(Object value) {
+        if (value instanceof LocalDate date) return date;
+        if (value instanceof java.sql.Date date) return date.toLocalDate();
+        return LocalDate.parse(value.toString());
+    }
+}

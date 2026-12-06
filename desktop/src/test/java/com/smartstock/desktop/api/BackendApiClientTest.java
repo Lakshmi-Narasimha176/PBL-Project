@@ -329,6 +329,36 @@ class BackendApiClientTest {
     }
 
     @Test
+    void reportsRequestUsesAuthenticatedSessionAndMapsRealReportPayload() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                query.set(exchange.getRequestURI().getRawQuery());
+                respond(exchange, 200, """
+                        {"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z",
+                         "sales":{"revenue":12.3400,"transactionCount":1,"byDay":[],
+                          "byPaymentMethod":[],"bestSellers":[]},
+                         "purchases":{"expenditure":0,"purchaseCount":0,"byDay":[],"bySupplier":[]},
+                         "costOfGoodsSoldAvailable":false,"profitUnavailableReason":"No sale cost snapshot"}
+                        """);
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        ReportsInfo result = client.reports(Instant.parse("2026-12-01T00:00:00Z"),
+                Instant.parse("2026-12-02T00:00:00Z")).get(3, TimeUnit.SECONDS);
+        assertEquals(new java.math.BigDecimal("12.3400"), result.sales().revenue());
+        assertFalse(result.costOfGoodsSoldAvailable());
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertTrue(query.get().contains("from=2026-12-01T00%3A00%3A00Z"));
+        assertTrue(query.get().contains("to=2026-12-02T00%3A00%3A00Z"));
+    }
+
+    @Test
     void billingNetworkFailureIsSurfacedWithoutRetry() throws Exception {
         AtomicInteger saleRequests = new AtomicInteger();
         startServer(exchange -> {

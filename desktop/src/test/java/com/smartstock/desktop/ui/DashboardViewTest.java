@@ -1,6 +1,9 @@
 package com.smartstock.desktop.ui;
 
 import com.smartstock.desktop.api.ShopProfile;
+import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.ProductInfo;
+import com.smartstock.desktop.api.ReportsInfo;
 import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
 import javafx.application.Platform;
 import javafx.scene.Node;
@@ -41,8 +44,19 @@ class DashboardViewTest {
     @Test
     void routesExistingAndIntegratedModulesWithoutReplacingTheApplicationShell() throws Exception {
         runOnFxThread(() -> {
+            BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                    BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("reports")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new ReportsInfo((java.time.Instant) args[0], (java.time.Instant) args[1],
+                                        new ReportsInfo.Sales(java.math.BigDecimal.ZERO, 0, java.util.List.of(),
+                                                java.util.List.of(), java.util.List.of()),
+                                        new ReportsInfo.Purchases(java.math.BigDecimal.ZERO, 0, java.util.List.of(),
+                                                java.util.List.of()), false, "Unavailable"));
+                        if (method.getName().equals("listProducts")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<ProductInfo>of());
+                        return null;
+                    });
             DashboardView dashboard = new DashboardView(
-                    null,
+                    api,
                     new ShopProfile(1L, "Aarav Sharma", "aarav@example.com",
                             1L, "Green Basket Market", "Pune"),
                     () -> {
@@ -109,7 +123,7 @@ class DashboardViewTest {
                 ((Button) findNode(dashboard, "workspace-nav-purchases")).fire();
                 assertTrue(hasText(dashboard, "Purchases workspace"));
                 ((Button) findNode(dashboard, "workspace-nav-reports")).fire();
-                assertTrue(hasText(dashboard, "Reports workspace"));
+                assertTrue(hasText(dashboard, "Reports"));
             } finally {
                 dashboard.close();
                 stage.close();

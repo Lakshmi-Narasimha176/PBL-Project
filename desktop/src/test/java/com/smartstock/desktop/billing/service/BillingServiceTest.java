@@ -120,6 +120,8 @@ class BillingServiceTest {
                 LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("-1")));
         assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
                 LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("24.99")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("25.001")));
     }
 
     @Test

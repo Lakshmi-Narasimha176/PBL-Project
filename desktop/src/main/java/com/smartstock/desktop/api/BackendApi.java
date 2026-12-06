@@ -3,6 +3,7 @@ package com.smartstock.desktop.api;
 import java.util.Optional;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.time.Instant;
 
 public interface BackendApi {
     CompletableFuture<HealthStatus> checkHealth();
@@ -29,6 +30,10 @@ public interface BackendApi {
 
     default CompletableFuture<SalesPage> listSales(int page, int size) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Sales API is unavailable."));
+    }
+
+    default CompletableFuture<ReportsInfo> reports(Instant from, Instant to) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Reports API is unavailable."));
     }
 
     CompletableFuture<List<StockMovementInfo>> listStockMovements(Long productId);

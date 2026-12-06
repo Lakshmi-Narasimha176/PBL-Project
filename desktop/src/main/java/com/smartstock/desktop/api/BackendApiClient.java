@@ -129,6 +129,14 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<ReportsInfo> reports(Instant from, Instant to) {
+        String encodedFrom = URLEncoder.encode(from.toString(), StandardCharsets.UTF_8);
+        String encodedTo = URLEncoder.encode(to.toString(), StandardCharsets.UTF_8);
+        return sendJson("GET", "/api/v1/reports?from=" + encodedFrom + "&to=" + encodedTo,
+                null, ReportsInfo.class, true);
+    }
+
+    @Override
     public CompletableFuture<List<StockMovementInfo>> listStockMovements(Long productId) {
         return sendJson(
                         "GET",
