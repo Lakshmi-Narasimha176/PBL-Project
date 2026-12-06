@@ -5,6 +5,7 @@ import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.StockMovement;
 import com.smartstock.entities.StockMovementType;
+import com.smartstock.notifications.NotificationService;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.ProductStockTotal;
 import com.smartstock.repositories.ShopRepository;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -24,14 +26,25 @@ public class ProductCatalogService {
     private final ShopRepository shopRepository;
     private final ProductRepository productRepository;
     private final StockMovementRepository stockMovementRepository;
+    private final NotificationService notifications;
 
     public ProductCatalogService(
             ShopRepository shopRepository,
             ProductRepository productRepository,
             StockMovementRepository stockMovementRepository) {
+        this(shopRepository, productRepository, stockMovementRepository, null);
+    }
+
+    @Autowired
+    public ProductCatalogService(
+            ShopRepository shopRepository,
+            ProductRepository productRepository,
+            StockMovementRepository stockMovementRepository,
+            NotificationService notifications) {
         this.shopRepository = shopRepository;
         this.productRepository = productRepository;
         this.stockMovementRepository = stockMovementRepository;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -58,6 +71,7 @@ public class ProductCatalogService {
                 null,
                 null,
                 OPENING_STOCK_REASON));
+        if (notifications != null) notifications.stockChanged(product, request.openingStock());
         return toResponse(product, request.openingStock());
     }
 

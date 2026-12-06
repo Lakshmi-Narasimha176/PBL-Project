@@ -410,6 +410,8 @@ export function PurchasesPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [receiveTargets, setReceiveTargets] = useState<Record<number, number>>({});
+  const [receiveBatchNumbers, setReceiveBatchNumbers] = useState<Record<number, string>>({});
+  const [receiveExpiryDates, setReceiveExpiryDates] = useState<Record<number, string>>({});
   const [newPaymentStatus, setNewPaymentStatus] = useState<PaymentStatus>('UNPAID');
   const [newPaymentMethod, setNewPaymentMethod] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
@@ -527,6 +529,8 @@ export function PurchasesPage() {
       () => receivePurchase(purchase.id, purchase.items.map((item) => ({
         purchaseItemId: item.id,
         receivedQuantity: Number(receiveTargets[item.id] ?? item.receivedQuantity),
+        batchNumber: receiveBatchNumbers[item.id] || undefined,
+        expiryDate: receiveExpiryDates[item.id] || undefined,
       }))),
       (result) => `Receipt saved. Purchase status: ${result.status.toLowerCase().replaceAll('_', ' ')}.`,
     );
@@ -606,6 +610,12 @@ export function PurchasesPage() {
                   <input type="number" min={item.receivedQuantity} max={item.quantity} step="0.0001"
                     value={receiveTargets[item.id] ?? item.receivedQuantity}
                     onChange={(event) => setReceiveTargets({ ...receiveTargets, [item.id]: Number(event.target.value) })} />
+                  <input type="text" maxLength={100} placeholder="Batch number (optional)"
+                    value={receiveBatchNumbers[item.id] ?? ''}
+                    onChange={(event) => setReceiveBatchNumbers({ ...receiveBatchNumbers, [item.id]: event.target.value })} />
+                  <input type="date" aria-label={`Expiry date for ${item.productName}`}
+                    value={receiveExpiryDates[item.id] ?? ''}
+                    onChange={(event) => setReceiveExpiryDates({ ...receiveExpiryDates, [item.id]: event.target.value })} />
                 </label>)}
                 <button className="button button-primary" type="submit" disabled={actionBusy}>Confirm received quantities</button>
               </form>

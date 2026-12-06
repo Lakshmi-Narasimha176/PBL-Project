@@ -1,20 +1,18 @@
 package com.smartstock.inventory;
 
-import java.math.BigDecimal;
-import java.util.List;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.notifications.NotificationService;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.StockMovement;
 import com.smartstock.entities.StockMovementType;
-import com.smartstock.notifications.NotificationService;
 import com.smartstock.products.ProductNotFoundException;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.StockMovementRepository;
+import java.math.BigDecimal;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryService {
@@ -22,16 +20,16 @@ public class InventoryService {
     private final StockMovementRepository stockMovementRepository;
     private final NotificationService notifications;
 
+    public InventoryService(ProductRepository productRepository, StockMovementRepository stockMovementRepository) {
+        this(productRepository, stockMovementRepository, null);
+    }
+
     @Autowired
     public InventoryService(ProductRepository productRepository, StockMovementRepository stockMovementRepository,
             NotificationService notifications) {
         this.productRepository = productRepository;
         this.stockMovementRepository = stockMovementRepository;
         this.notifications = notifications;
-    }
-
-    public InventoryService(ProductRepository productRepository, StockMovementRepository stockMovementRepository) {
-        this(productRepository, stockMovementRepository, null);
     }
 
     @Transactional
@@ -60,8 +58,11 @@ public class InventoryService {
                 null,
                 null,
                 request.reason().trim()));
-        BigDecimal available = stockMovementRepository.sumQuantityByShopAndProduct(principal.shopId(), productId);
-        if (notifications != null) notifications.stockChanged(product, available);
+        if (notifications != null) {
+            BigDecimal updatedStock = currentStock.add(delta);
+            notifications.stockChanged(product, updatedStock);
+            notifications.recordStockAdjustment(product, delta, updatedStock);
+        }
         return toResponse(movement);
     }
 

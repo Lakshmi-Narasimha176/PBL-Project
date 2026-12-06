@@ -1,3 +1,3 @@
 package com.smartstock.notifications;
 
-public class NotificationNotFoundException extends RuntimeException {}
+public class NotificationNotFoundException extends RuntimeException { }

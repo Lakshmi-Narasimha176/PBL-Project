@@ -350,7 +350,7 @@ export function orderPurchase(id: number): Promise<Purchase> {
 
 export function receivePurchase(
   id: number,
-  items: { purchaseItemId: number; receivedQuantity: number }[],
+  items: { purchaseItemId: number; receivedQuantity: number; batchNumber?: string; expiryDate?: string }[],
 ): Promise<Purchase> {
   return request(`/purchases/${id}/receive`, { method: 'POST', body: JSON.stringify({ items }) });
 }

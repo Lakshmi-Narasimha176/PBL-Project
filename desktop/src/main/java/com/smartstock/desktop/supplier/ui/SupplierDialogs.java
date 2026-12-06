@@ -13,7 +13,7 @@ final class SupplierDialogs {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Deactivate supplier");
         alert.setHeaderText("Deactivate " + supplier.companyName() + "?");
-        alert.setContentText("This supplier will be marked inactive and kept in the prototype list. "
+        alert.setContentText("This supplier will be marked inactive and retained in the supplier list. "
                 + "Its purchase history will remain available.");
         SupplierStylesheets.applyTo(alert.getDialogPane());
         if (owner != null) {

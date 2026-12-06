@@ -29,4 +29,8 @@ public record Invoice(
         }
         Objects.requireNonNull(paymentMethod, "Payment method is required.");
     }
+
+    public BigDecimal roundingAdjustment() {
+        return grandTotal.subtract(taxableAmount.add(tax)).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
 }

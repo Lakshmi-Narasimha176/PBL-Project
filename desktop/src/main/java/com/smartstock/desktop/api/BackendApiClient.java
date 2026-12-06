@@ -27,9 +27,10 @@ public final class BackendApiClient implements BackendApi {
     private final ApplicationConfig config;
     private final ObjectMapper objectMapper;
     private volatile Session session;
+    private volatile Runnable unauthorizedHandler = () -> { };
 
     public BackendApiClient(HttpClient httpClient, ApplicationConfig config) {
-        this(httpClient, config, new ObjectMapper());
+        this(httpClient, config, new ObjectMapper().findAndRegisterModules());
     }
 
     BackendApiClient(HttpClient httpClient, ApplicationConfig config, ObjectMapper objectMapper) {
@@ -88,6 +89,14 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<DashboardInfo> dashboard(int days) {
+        if (days < 7 || days > 90) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Dashboard range must be 7 to 90 days."));
+        }
+        return sendJson("GET", "/api/v1/dashboard?days=" + days, null, DashboardInfo.class, true);
+    }
+
+    @Override
     public CompletableFuture<List<ProductInfo>> listProducts(String search) {
         String path = "/api/v1/products";
         if (search != null && !search.isBlank()) {
@@ -115,6 +124,112 @@ public final class BackendApiClient implements BackendApi {
     @Override
     public CompletableFuture<ProductInfo> deactivateProduct(Long productId) {
         return sendJson("PATCH", "/api/v1/products/" + productId + "/deactivate", null, ProductInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<List<SupplierInfo>> listSuppliers() {
+        return sendJson("GET", "/api/v1/suppliers", null, SupplierInfo[].class, true).thenApply(Arrays::asList);
+    }
+
+    @Override
+    public CompletableFuture<SupplierInfo> getSupplier(Long supplierId) {
+        return sendJson("GET", "/api/v1/suppliers/" + supplierId, null, SupplierInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SupplierInfo> createSupplier(SupplierRequest request) {
+        return sendJson("POST", "/api/v1/suppliers", request, SupplierInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SupplierInfo> updateSupplier(Long supplierId, SupplierRequest request) {
+        return sendJson("PUT", "/api/v1/suppliers/" + supplierId, request, SupplierInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SupplierInfo> setSupplierActive(Long supplierId, boolean active) {
+        return sendJson("PATCH", "/api/v1/suppliers/" + supplierId + "/status",
+                new SupplierStatusRequest(active), SupplierInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SupplierPurchasePage> supplierPurchaseHistory(Long supplierId, int page, int size) {
+        return sendJson("GET", "/api/v1/suppliers/" + supplierId + "/purchases?page=" + page + "&size=" + size,
+                null, SupplierPurchasePage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<NotificationPage> listNotifications(int page, int size, String type,
+            String severity, Boolean read, Boolean resolved, String search) {
+        StringBuilder path = new StringBuilder("/api/v1/notifications?page=").append(page).append("&size=").append(size);
+        appendQuery(path, "type", type);
+        appendQuery(path, "severity", severity);
+        if (read != null) appendQuery(path, "read", read.toString());
+        if (resolved != null) appendQuery(path, "resolved", resolved.toString());
+        appendQuery(path, "search", search);
+        return sendJson("GET", path.toString(), null, NotificationPage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<NotificationInfo> getNotification(Long id) {
+        return sendJson("GET", "/api/v1/notifications/" + id, null, NotificationInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<NotificationSummary> notificationSummary() {
+        return sendJson("GET", "/api/v1/notifications/summary", null, NotificationSummary.class, true);
+    }
+
+    @Override
+    public CompletableFuture<NotificationInfo> markNotificationRead(Long id) {
+        return sendJson("POST", "/api/v1/notifications/" + id + "/read", null, NotificationInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<Integer> markAllNotificationsRead() {
+        return sendJson("POST", "/api/v1/notifications/read-all", null, CountResponse.class, true)
+                .thenApply(CountResponse::updatedCount);
+    }
+
+    @Override
+    public CompletableFuture<NotificationInfo> resolveNotification(Long id) {
+        return sendJson("POST", "/api/v1/notifications/" + id + "/resolve", null, NotificationInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<Integer> resolveAllNotifications() {
+        return sendJson("POST", "/api/v1/notifications/resolve-all", null, ResolveCountResponse.class, true)
+                .thenApply(ResolveCountResponse::resolvedCount);
+    }
+
+    private static void appendQuery(StringBuilder path, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            path.append('&').append(key).append('=').append(URLEncoder.encode(value.trim(), StandardCharsets.UTF_8));
+        }
+    }
+
+    private record CountResponse(int updatedCount) { }
+    private record ResolveCountResponse(int resolvedCount) { }
+
+    private record SupplierStatusRequest(boolean active) { }
+
+    @Override
+    public CompletableFuture<SaleInfo> createSale(SaleRequest request) {
+        return sendJson("POST", "/api/v1/sales", request, SaleInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SalesPage> listSales(int page, int size) {
+        return sendJson("GET", "/api/v1/sales?page=" + page + "&size=" + size,
+                null, SalesPage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<ReportsInfo> reports(Instant from, Instant to) {
+        String encodedFrom = URLEncoder.encode(from.toString(), StandardCharsets.UTF_8);
+        String encodedTo = URLEncoder.encode(to.toString(), StandardCharsets.UTF_8);
+        return sendJson("GET", "/api/v1/reports?from=" + encodedFrom + "&to=" + encodedTo,
+                null, ReportsInfo.class, true);
     }
 
     @Override
@@ -185,6 +300,11 @@ public final class BackendApiClient implements BackendApi {
         session = null;
     }
 
+    @Override
+    public void setUnauthorizedHandler(Runnable handler) {
+        unauthorizedHandler = handler == null ? () -> { } : handler;
+    }
+
     private <T> CompletableFuture<T> sendJson(
             String method,
             String path,
@@ -219,6 +339,7 @@ public final class BackendApiClient implements BackendApi {
                 .thenApply(response -> {
                     if (response.statusCode() == 401) {
                         logout();
+                        unauthorizedHandler.run();
                     }
                     if (response.statusCode() < 200 || response.statusCode() >= 300) {
                         throw new CompletionException(createApiException(response));
@@ -271,6 +392,7 @@ public final class BackendApiClient implements BackendApi {
         }
         if (!active.expiresAt().isAfter(Instant.now())) {
             logout();
+            unauthorizedHandler.run();
             return Optional.empty();
         }
         return Optional.of(active);

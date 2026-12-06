@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V5; no destructive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V7; no destructive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -62,7 +62,7 @@ Backend health: `http://localhost:8080/api/v1/health`.
 cd desktop
 mvn javafx:run
 ```
-Sign in with an existing shop owner account or register a new one to access the interactive **AI Insights** dashboard. The **Sales** workspace includes a local-only JavaFX billing prototype with sample products; it does not persist or send sales or payment details. An independent mock-data **Analytics Dashboard** can be launched with `-Djavafx.mainClass=com.smartstock.desktop.analytics.AnalyticsDashboardApplication`; it does not connect to the backend.
+Sign in with an existing shop owner account or register a new one to access the authenticated **Overview**, **Sales**, **Suppliers**, **Reports**, **Notifications**, and **AI Insights** workspaces. Overview and Sales use shop-scoped backend data; sale invoices are generated from persisted sale responses. Purchase Management is available in the React web application; the desktop Purchases navigation item is still a placeholder. The separate Billing prototype launcher uses sample products only. An independent mock-data **Analytics Dashboard** can be launched with `-Djavafx.mainClass=com.smartstock.desktop.analytics.AnalyticsDashboardApplication`; it does not connect to the backend.
 
 ### 4. React Web Application
 

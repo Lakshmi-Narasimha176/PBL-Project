@@ -45,7 +45,7 @@ final class SupplierFormDialog {
         Dialog<SupplierDraft> dialog = new Dialog<>();
         dialog.setTitle(creating ? "Add supplier" : "Edit supplier");
         dialog.setHeaderText(creating
-                ? "Add a supplier to this in-memory prototype."
+                ? "Add a supplier to this shop."
                 : "Update supplier information. Existing purchase history is retained.");
         SupplierStylesheets.applyTo(dialog.getDialogPane());
         if (owner != null) {

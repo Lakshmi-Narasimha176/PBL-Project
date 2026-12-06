@@ -1,21 +1,18 @@
 package com.smartstock.repositories;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-
+import java.time.Instant;
+import com.smartstock.entities.Purchase;
+import com.smartstock.entities.PurchaseStatus;
+import com.smartstock.entities.PaymentStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
-
-import com.smartstock.entities.PaymentStatus;
-import com.smartstock.entities.Purchase;
-import com.smartstock.entities.PurchaseStatus;
-
-import jakarta.persistence.LockModeType;
+import org.springframework.data.repository.Repository;
 
 public interface PurchaseRepository extends Repository<Purchase, Long> {
     Optional<Purchase> findByShop_IdAndId(Long shopId, Long id);
@@ -23,6 +20,8 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
     List<Purchase> findAllByShop_IdOrderByPurchasedAtDesc(Long shopId);
 
     Page<Purchase> findAllByShop_IdAndSupplier_IdOrderByPurchasedAtDesc(Long shopId, Long supplierId, Pageable pageable);
+
+    long countByShop_IdAndSupplier_IdAndStatusIn(Long shopId, Long supplierId, List<PurchaseStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select purchase from Purchase purchase where purchase.shop.id = :shopId and purchase.id = :purchaseId")
@@ -80,6 +79,11 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
             @Param("cancelled") PurchaseStatus cancelled,
             @Param("from") Instant from,
             @Param("to") Instant to);
+
+    @Query("select count(p) from Purchase p where p.shop.id = :shopId and p.status <> :cancelled "
+            + "and p.purchasedAt >= :from and p.purchasedAt < :to")
+    long countForReport(@Param("shopId") Long shopId, @Param("cancelled") PurchaseStatus cancelled,
+            @Param("from") Instant from, @Param("to") Instant to);
 
     @Query("select coalesce(sum(p.totalAmount), 0) from Purchase p "
             + "where p.shop.id = :shopId and p.status <> :cancelled")

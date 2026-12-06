@@ -1,34 +1,18 @@
 package com.smartstock.sales;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import com.smartstock.auth.ShopOwnerPrincipal;
-import com.smartstock.entities.Product;
-import com.smartstock.entities.Sale;
-import com.smartstock.entities.SaleItem;
-import com.smartstock.entities.Shop;
-import com.smartstock.entities.StockMovement;
-import com.smartstock.entities.StockMovementType;
+import com.smartstock.entities.*;
 import com.smartstock.inventory.InsufficientStockException;
-import com.smartstock.notifications.NotificationService;
 import com.smartstock.products.ProductNotFoundException;
-import com.smartstock.repositories.ProductRepository;
-import com.smartstock.repositories.SaleItemRepository;
-import com.smartstock.repositories.SaleRepository;
-import com.smartstock.repositories.StockMovementRepository;
+import com.smartstock.repositories.*;
+import java.math.*;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.data.domain.*;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.smartstock.notifications.NotificationService;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SalesService {
@@ -37,16 +21,15 @@ public class SalesService {
     private final SaleItemRepository items;
     private final StockMovementRepository movements;
     private final NotificationService notifications;
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements) {
+        this(products, sales, items, movements, null);
+    }
     @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
         this.notifications=notifications;
-    }
-
-    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
-            StockMovementRepository movements) {
-        this(products, sales, items, movements, null);
     }
 
     @Transactional
@@ -79,10 +62,10 @@ public class SalesService {
             BigDecimal lineTotal=lineTotal(input);
             SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
-            BigDecimal available = movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId());
-            if (notifications != null) notifications.stockChanged(product, available);
             responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
+        if (notifications != null) locked.values().forEach(product ->
+                notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
         return response(sale,responseItems);
     }
     @Transactional(readOnly=true)
