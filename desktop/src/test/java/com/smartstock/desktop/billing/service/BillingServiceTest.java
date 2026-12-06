@@ -1,6 +1,5 @@
 package com.smartstock.desktop.billing.service;
 
-import com.smartstock.desktop.billing.data.MockProductRepository;
 import com.smartstock.desktop.billing.model.BillingTotals;
 import com.smartstock.desktop.billing.model.Invoice;
 import com.smartstock.desktop.billing.model.PaymentMethod;
@@ -15,14 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class BillingServiceTest {
     private final BillingService billingService = new BillingService();
-
-    @Test
-    void mockRepositoryProvidesAtLeastTwentyProductsWithDifferentTaxRates() {
-        var products = new MockProductRepository().findAll();
-
-        assertEquals(24, products.size());
-        assertEquals(4, products.stream().map(Product::taxRatePercent).distinct().count());
-    }
 
     @Test
     void addingAndUpdatingProductsKeepsOneCartLineAndHonorsStock() {
@@ -89,6 +80,26 @@ class BillingServiceTest {
 
         billingService.removeProduct(product.id());
         assertEquals(0, billingService.cartItems().size());
+    }
+
+    @Test
+    void calculatesAmountsUsingTheSalesApiFlatDiscountAndTaxRules() {
+        billingService.addProduct(product("19.99", "4", "0", "0"));
+        BillingTotals totals = billingService.summarizeSale(decimal("10"), decimal("5"));
+
+        assertEquals(decimal("19.9900"), totals.subtotal());
+        assertEquals(decimal("1.9990"), totals.discount());
+        assertEquals(decimal("17.9910"), totals.taxableAmount());
+        assertEquals(decimal("0.8996"), totals.tax());
+        assertEquals(decimal("18.8906"), totals.grandTotal());
+    }
+
+    @Test
+    void refusesToBillProductWithoutAnOwnerConfirmedSellingPrice() {
+        Product product = new Product(2, "Unpriced", "Test", "SKU-2", "each",
+                BigDecimal.ZERO, decimal("2"), BigDecimal.ZERO, BigDecimal.ZERO);
+
+        assertThrows(IllegalArgumentException.class, () -> billingService.addProduct(product));
     }
 
     private static Product product(String price, String stock, String tax, String discount) {

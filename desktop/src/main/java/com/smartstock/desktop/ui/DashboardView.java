@@ -35,6 +35,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private SupplierManagementView supplierManagementView;
     private NotificationsCentreView notificationsCentreView;
     private SettingsView settingsView;
+    private BillingView billingView;
 
     public DashboardView(BackendApi backendApi, ShopProfile profile, Runnable onLogout) {
         this.backendApi = backendApi;
@@ -192,7 +193,9 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private void showBilling() {
         pageContent.getChildren().clear();
         pageContent.setPadding(Insets.EMPTY);
-        BillingView billingView = new BillingView();
+        if (billingView == null) {
+            billingView = new BillingView(backendApi, profile);
+        }
         VBox.setVgrow(billingView, Priority.ALWAYS);
         pageContent.getChildren().add(billingView);
     }
