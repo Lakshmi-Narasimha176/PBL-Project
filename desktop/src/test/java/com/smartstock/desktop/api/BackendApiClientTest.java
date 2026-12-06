@@ -192,6 +192,35 @@ class BackendApiClientTest {
     }
 
     @Test
+    void dashboardUsesAuthenticatedShopEndpointAndRequestedDateRange() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                path.set(exchange.getRequestURI().toASCIIString());
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                respond(exchange, 200, """
+                        {"inventory":{"totalProducts":12,"purchaseCostInventoryValue":42.50},
+                         "sales":{"todaySales":10.25},"purchases":{"todayAmount":4.75},
+                         "lowStock":[],"recentTransactions":[],"alerts":[],"summary":{},
+                         "salesTrend":[],"purchaseTrend":[],"topSellingProducts":[],"inventoryByCategory":[]}
+                        """);
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        DashboardInfo data = client.dashboard(30).get(3, TimeUnit.SECONDS);
+
+        assertEquals("/api/v1/dashboard?days=30", path.get());
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertEquals(12, data.inventory().totalProducts());
+        assertEquals(new java.math.BigDecimal("42.50"), data.inventory().purchaseCostInventoryValue());
+    }
+
+    @Test
     void aiEndpointsUseAuthenticatedSessionAndParseResponses() throws Exception {
         startServer(exchange -> {
             String path = exchange.getRequestURI().getPath();

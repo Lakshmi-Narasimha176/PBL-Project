@@ -2,6 +2,7 @@ package com.smartstock.desktop.ui;
 
 import com.smartstock.desktop.api.ShopProfile;
 import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.DashboardInfo;
 import com.smartstock.desktop.api.ProductInfo;
 import com.smartstock.desktop.api.ReportsInfo;
 import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
@@ -42,6 +43,100 @@ class DashboardViewTest {
     }
 
     @Test
+    void overviewRendersLiveSummaryRecentActivityAndAlerts() throws Exception {
+        DashboardInfo data = new DashboardInfo(
+                new DashboardInfo.Inventory(12, new java.math.BigDecimal("25.5"),
+                        new java.math.BigDecimal("18450.75"), new java.math.BigDecimal("27100.00"),
+                        3, 1, 1, java.util.List.of()),
+                new DashboardInfo.Sales(new java.math.BigDecimal("1200.50"), 4,
+                        new java.math.BigDecimal("8200.00"), new java.math.BigDecimal("300.125"),
+                        new java.math.BigDecimal("7000.00")),
+                new DashboardInfo.Purchases(new java.math.BigDecimal("430.25"),
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 0, 0, 0, java.util.List.of()),
+                java.util.List.of(new DashboardInfo.LowStockItem(7L, "Rice", "RICE-1",
+                        java.math.BigDecimal.ONE, new java.math.BigDecimal("5"), false,
+                        new java.math.BigDecimal("4"))),
+                java.util.List.of(new DashboardInfo.RecentTransaction(9L, "SALE", java.time.Instant.now(),
+                        "Rice", java.math.BigDecimal.ONE, new java.math.BigDecimal("120.50"), "COMPLETED")),
+                java.util.List.of(new DashboardInfo.Alert("stock-7", "HIGH", "Low stock: Rice",
+                        "Available 1; minimum threshold 5.", "View product", "/products/7")),
+                new DashboardInfo.BusinessSummary("Sales summary.", "Inventory summary.",
+                        "Purchase summary.", "Best seller summary."),
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
+        BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) ->
+                        method.getName().equals("dashboard")
+                                ? java.util.concurrent.CompletableFuture.completedFuture(data) : null);
+        AtomicReference<DashboardView> view = new AtomicReference<>();
+        AtomicReference<Stage> stage = new AtomicReference<>();
+        runOnFxThread(() -> {
+            DashboardView dashboard = new DashboardView(api,
+                    new ShopProfile(1L, "Owner", "owner@example.com", 1L, "Green Basket", "Pune"), () -> {});
+            view.set(dashboard);
+            Stage window = new Stage();
+            window.setScene(new Scene(dashboard, 1200, 900));
+            window.show();
+            window.getScene().getRoot().applyCss();
+            window.getScene().getRoot().layout();
+            stage.set(window);
+        });
+        try {
+            runOnFxThread(() -> {
+                DashboardView dashboard = view.get();
+                assertEquals("12", ((Label) findNode(dashboard, "dashboard-value-products")).getText());
+                assertEquals("₹18,450.75", ((Label) findNode(dashboard, "dashboard-value-inventory-value")).getText());
+                assertEquals("₹1,200.50", ((Label) findNode(dashboard, "dashboard-value-sales-today")).getText());
+                assertEquals("₹430.25", ((Label) findNode(dashboard, "dashboard-value-purchases-today")).getText());
+                assertEquals("3", ((Label) findNode(dashboard, "dashboard-value-low-stock")).getText());
+                assertEquals("1", ((Label) findNode(dashboard, "dashboard-value-out-of-stock")).getText());
+                assertTrue(hasText(dashboard, "SALE · Rice · ₹120.50 · COMPLETED"));
+                assertTrue(hasText(dashboard, "Low stock: Rice — Available 1; minimum threshold 5."));
+                assertTrue(((Label) findNode(dashboard, "dashboard-status")).getText().contains("Updated"));
+            });
+        } finally {
+            runOnFxThread(() -> {
+                view.get().close();
+                stage.get().close();
+            });
+        }
+    }
+
+    @Test
+    void overviewShowsBackendFailureInsteadOfSampleMetrics() throws Exception {
+        BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) ->
+                        method.getName().equals("dashboard")
+                                ? java.util.concurrent.CompletableFuture.failedFuture(
+                                        new com.smartstock.desktop.api.ApiException(503, "UNAVAILABLE", "Backend unavailable"))
+                                : null);
+        AtomicReference<DashboardView> view = new AtomicReference<>();
+        AtomicReference<Stage> stage = new AtomicReference<>();
+        runOnFxThread(() -> {
+            DashboardView dashboard = new DashboardView(api,
+                    new ShopProfile(1L, "Owner", "owner@example.com", 1L, "Green Basket", "Pune"), () -> {});
+            view.set(dashboard);
+            Stage window = new Stage();
+            window.setScene(new Scene(dashboard, 1200, 900));
+            window.show();
+            window.getScene().getRoot().applyCss();
+            window.getScene().getRoot().layout();
+            stage.set(window);
+        });
+        try {
+            runOnFxThread(() -> {
+                assertEquals("--", ((Label) findNode(view.get(), "dashboard-value-products")).getText());
+                assertTrue(((Label) findNode(view.get(), "dashboard-status")).getText()
+                        .contains("Backend unavailable"));
+            });
+        } finally {
+            runOnFxThread(() -> {
+                view.get().close();
+                stage.get().close();
+            });
+        }
+    }
+
+    @Test
     void routesExistingAndIntegratedModulesWithoutReplacingTheApplicationShell() throws Exception {
         runOnFxThread(() -> {
             BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
@@ -52,6 +147,20 @@ class DashboardViewTest {
                                                 java.util.List.of(), java.util.List.of()),
                                         new ReportsInfo.Purchases(java.math.BigDecimal.ZERO, 0, java.util.List.of(),
                                                 java.util.List.of()), false, "Unavailable"));
+                        if (method.getName().equals("dashboard")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new DashboardInfo(
+                                        new DashboardInfo.Inventory(0, java.math.BigDecimal.ZERO,
+                                                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                                                0, 0, 0, java.util.List.of()),
+                                        new DashboardInfo.Sales(java.math.BigDecimal.ZERO, 0,
+                                                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                                                java.math.BigDecimal.ZERO),
+                                        new DashboardInfo.Purchases(java.math.BigDecimal.ZERO,
+                                                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                                                0, 0, 0, java.util.List.of()),
+                                        java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                                        new DashboardInfo.BusinessSummary("", "", "", ""),
+                                        java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of()));
                         if (method.getName().equals("listProducts")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<ProductInfo>of());
                         if (method.getName().equals("listSuppliers")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of());
                         if (method.getName().equals("listNotifications")) return java.util.concurrent.CompletableFuture.completedFuture(

@@ -14,6 +14,10 @@ public interface BackendApi {
 
     CompletableFuture<ShopProfile> currentUser();
 
+    default CompletableFuture<DashboardInfo> dashboard(int days) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Dashboard API is unavailable."));
+    }
+
     CompletableFuture<List<ProductInfo>> listProducts(String search);
 
     CompletableFuture<ProductInfo> getProduct(Long productId);

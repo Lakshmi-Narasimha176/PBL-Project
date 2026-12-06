@@ -89,6 +89,14 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<DashboardInfo> dashboard(int days) {
+        if (days < 7 || days > 90) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Dashboard range must be 7 to 90 days."));
+        }
+        return sendJson("GET", "/api/v1/dashboard?days=" + days, null, DashboardInfo.class, true);
+    }
+
+    @Override
     public CompletableFuture<List<ProductInfo>> listProducts(String search) {
         String path = "/api/v1/products";
         if (search != null && !search.isBlank()) {
