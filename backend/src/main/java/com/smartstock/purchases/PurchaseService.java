@@ -1,22 +1,5 @@
 package com.smartstock.purchases;
 
-import com.smartstock.auth.ShopOwnerPrincipal;
-import com.smartstock.entities.PaymentStatus;
-import com.smartstock.entities.Product;
-import com.smartstock.entities.Purchase;
-import com.smartstock.entities.PurchaseItem;
-import com.smartstock.entities.PurchaseStatus;
-import com.smartstock.entities.Shop;
-import com.smartstock.entities.StockMovement;
-import com.smartstock.entities.StockMovementType;
-import com.smartstock.entities.Supplier;
-import com.smartstock.products.ProductNotFoundException;
-import com.smartstock.repositories.ProductRepository;
-import com.smartstock.repositories.PurchaseItemRepository;
-import com.smartstock.repositories.PurchaseRepository;
-import com.smartstock.repositories.ShopRepository;
-import com.smartstock.repositories.StockMovementRepository;
-import com.smartstock.repositories.SupplierRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -27,10 +10,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.PaymentStatus;
+import com.smartstock.entities.Product;
+import com.smartstock.entities.Purchase;
+import com.smartstock.entities.PurchaseItem;
+import com.smartstock.entities.PurchaseStatus;
+import com.smartstock.entities.Shop;
+import com.smartstock.entities.StockMovement;
+import com.smartstock.entities.StockMovementType;
+import com.smartstock.entities.Supplier;
+import com.smartstock.notifications.NotificationService;
+import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.repositories.ProductRepository;
+import com.smartstock.repositories.PurchaseItemRepository;
+import com.smartstock.repositories.PurchaseRepository;
+import com.smartstock.repositories.ShopRepository;
+import com.smartstock.repositories.StockMovementRepository;
+import com.smartstock.repositories.SupplierRepository;
 
 @Service
 public class PurchaseService {
@@ -42,20 +46,29 @@ public class PurchaseService {
     private final PurchaseRepository purchases;
     private final PurchaseItemRepository items;
     private final StockMovementRepository movements;
+    private final NotificationService notifications;
 
+    @Autowired
     public PurchaseService(
             ShopRepository shops,
             SupplierRepository suppliers,
             ProductRepository products,
             PurchaseRepository purchases,
             PurchaseItemRepository items,
-            StockMovementRepository movements) {
+            StockMovementRepository movements,
+            NotificationService notifications) {
         this.shops = shops;
         this.suppliers = suppliers;
         this.products = products;
         this.purchases = purchases;
         this.items = items;
         this.movements = movements;
+        this.notifications = notifications;
+    }
+
+    public PurchaseService(ShopRepository shops, SupplierRepository suppliers, ProductRepository products,
+            PurchaseRepository purchases, PurchaseItemRepository items, StockMovementRepository movements) {
+        this(shops, suppliers, products, purchases, items, movements, null);
     }
 
     @Transactional
@@ -79,6 +92,7 @@ public class PurchaseService {
                 request.additionalCharges(),
                 totals.total()));
         saveItems(owner.shopId(), shop, purchase, request.items(), lockedProducts);
+        if (notifications != null) notifications.purchaseCreated(purchase);
         return details(owner.shopId(), purchase);
     }
 
@@ -118,6 +132,7 @@ public class PurchaseService {
             throw new InvalidPurchaseException(exception.getMessage());
         }
         purchases.save(purchase);
+        if (notifications != null) notifications.purchaseStatus(purchase, "ORDERED");
         return details(owner.shopId(), purchase);
     }
 
@@ -183,6 +198,18 @@ public class PurchaseService {
             purchase.markReceived(PurchaseStatus.PARTIALLY_RECEIVED);
         }
         purchases.save(purchase);
+        if (notifications != null) {
+            notifications.purchaseCreated(purchase);
+            notifications.purchaseStatus(purchase, purchase.getStatus().name());
+        }
+        if (anyReceived) {
+            for (PurchaseItem item : purchaseItems) {
+                if (item.getReceivedQuantity().signum() > 0) {
+                    BigDecimal available = movements.sumQuantityByShopAndProduct(owner.shopId(), item.getProduct().getId());
+                    if (notifications != null) notifications.stockChanged(item.getProduct(), available);
+                }
+            }
+        }
         return details(owner.shopId(), purchase);
     }
 
@@ -195,6 +222,7 @@ public class PurchaseService {
             throw new InvalidPurchaseException(exception.getMessage());
         }
         purchases.save(purchase);
+        if (notifications != null) notifications.purchaseStatus(purchase, "CANCELLED");
         return details(owner.shopId(), purchase);
     }
 
@@ -306,6 +334,16 @@ public class PurchaseService {
                 purchase.getUpdatedAt());
     }
 
+    private Supplier findSupplier(Long shopId, Long supplierId) {
+        if (supplierId == null) return null;
+        Supplier supplier = suppliers.findByShop_IdAndId(shopId, supplierId)
+                .orElseThrow(() -> new InvalidPurchaseException("The selected supplier does not exist."));
+        if (!supplier.isActive()) {
+            throw new InvalidPurchaseException("Inactive suppliers cannot be selected for new purchases.");
+        }
+        return supplier;
+    }
+
     private void saveItems(
             Long shopId, Shop shop, Purchase purchase, List<PurchaseRequest.Item> inputs, Map<Long, Product> locked) {
         int lineNumber = 1;
@@ -371,14 +409,6 @@ public class PurchaseService {
             locked.put(id, product);
         });
         return locked;
-    }
-
-    private Supplier findSupplier(Long shopId, Long supplierId) {
-        if (supplierId == null) {
-            return null;
-        }
-        return suppliers.findByShop_IdAndId(shopId, supplierId)
-                .orElseThrow(() -> new InvalidPurchaseException("The selected supplier was not found in this shop."));
     }
 
     private Shop getOwnerShop(ShopOwnerPrincipal owner) {

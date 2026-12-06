@@ -418,7 +418,7 @@ export function PurchasesPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([getProducts(controller.signal), getSuppliers(controller.signal), getDashboard(30, controller.signal)])
+    Promise.all([getProducts(controller.signal), getSuppliers({ active: true }, controller.signal), getDashboard(30, controller.signal)])
       .then(([productList, supplierList, dashboard]) => {
         setProducts(productList.filter((product) => product.active));
         setSuppliers(supplierList);

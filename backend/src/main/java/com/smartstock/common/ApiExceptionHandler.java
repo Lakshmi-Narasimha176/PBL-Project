@@ -1,20 +1,8 @@
 package com.smartstock.common;
 
-import com.smartstock.auth.DuplicateOwnerEmailException;
-import com.smartstock.ai.AiIntegrationException;
-import com.smartstock.auth.InvalidCredentialsException;
-import com.smartstock.auth.RegistrationException;
-import com.smartstock.inventory.InsufficientStockException;
-import com.smartstock.inventory.InvalidStockAdjustmentException;
-import com.smartstock.products.DuplicateProductSkuException;
-import com.smartstock.products.ProductNotFoundException;
-import com.smartstock.dashboard.InvalidDashboardRequestException;
-import com.smartstock.purchases.InvalidPurchaseException;
-import com.smartstock.purchases.PurchaseNotFoundException;
-import com.smartstock.sales.InvalidSaleException;
-import com.smartstock.sales.SaleNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -26,6 +14,21 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import com.smartstock.ai.AiIntegrationException;
+import com.smartstock.auth.DuplicateOwnerEmailException;
+import com.smartstock.auth.InvalidCredentialsException;
+import com.smartstock.auth.RegistrationException;
+import com.smartstock.dashboard.InvalidDashboardRequestException;
+import com.smartstock.inventory.InsufficientStockException;
+import com.smartstock.inventory.InvalidStockAdjustmentException;
+import com.smartstock.notifications.NotificationNotFoundException;
+import com.smartstock.products.DuplicateProductSkuException;
+import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.purchases.InvalidPurchaseException;
+import com.smartstock.purchases.PurchaseNotFoundException;
+import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.SaleNotFoundException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -39,6 +42,12 @@ public class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> handleInvalidPurchase(InvalidPurchaseException exception) {
         return ResponseEntity.badRequest().body(problem(
                 HttpStatus.BAD_REQUEST, "Invalid purchase", exception.getMessage(), "INVALID_PURCHASE"));
+    }
+
+    @ExceptionHandler(NotificationNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleNotificationNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Notification not found", "The requested notification was not found.", "NOTIFICATION_NOT_FOUND"));
     }
 
     @ExceptionHandler(PurchaseNotFoundException.class)

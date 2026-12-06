@@ -1,23 +1,28 @@
 package com.smartstock.repositories;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.time.Instant;
-import com.smartstock.entities.Purchase;
-import com.smartstock.entities.PurchaseStatus;
-import com.smartstock.entities.PaymentStatus;
-import jakarta.persistence.LockModeType;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+import com.smartstock.entities.PaymentStatus;
+import com.smartstock.entities.Purchase;
+import com.smartstock.entities.PurchaseStatus;
+
+import jakarta.persistence.LockModeType;
 
 public interface PurchaseRepository extends Repository<Purchase, Long> {
     Optional<Purchase> findByShop_IdAndId(Long shopId, Long id);
 
     List<Purchase> findAllByShop_IdOrderByPurchasedAtDesc(Long shopId);
+
+    Page<Purchase> findAllByShop_IdAndSupplier_IdOrderByPurchasedAtDesc(Long shopId, Long supplierId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select purchase from Purchase purchase where purchase.shop.id = :shopId and purchase.id = :purchaseId")

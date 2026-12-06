@@ -31,6 +31,47 @@ export interface Product {
 export interface Supplier {
   id: number;
   name: string;
+  contactPerson: string | null;
+  phoneNumber: string | null;
+  emailAddress: string | null;
+  fullAddress: string | null;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+  productsSupplied: string | null;
+  paymentTerms: string | null;
+  additionalNotes: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupplierRequest {
+  name: string;
+  contactPerson?: string;
+  phoneNumber?: string;
+  emailAddress?: string;
+  fullAddress?: string;
+  city?: string;
+  state?: string;
+  pinCode?: string;
+  productsSupplied?: string;
+  paymentTerms?: string;
+  additionalNotes?: string;
+  active: boolean;
+}
+
+export interface Notification {
+  id: number;
+  type: string;
+  title: string;
+  message: string;
+  severity: 'INFO' | 'SUCCESS' | 'WARNING' | 'CRITICAL';
+  relatedEntityType: string | null;
+  relatedEntityId: number | null;
+  createdAt: string;
+  readAt: string | null;
+  resolvedAt: string | null;
 }
 
 export type PurchaseStatus = 'DRAFT' | 'ORDERED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'CANCELLED';
@@ -221,12 +262,64 @@ export function getProducts(signal?: AbortSignal): Promise<Product[]> {
   return request('/products', { signal });
 }
 
-export function getSuppliers(signal?: AbortSignal): Promise<Supplier[]> {
-  return request('/suppliers', { signal });
+export function getSuppliers(filters: { search?: string; active?: boolean } = {}, signal?: AbortSignal): Promise<Supplier[]> {
+  const params = new URLSearchParams();
+  if (filters.search) params.set('search', filters.search);
+  if (filters.active !== undefined) params.set('active', String(filters.active));
+  return request(`/suppliers${params.size ? `?${params.toString()}` : ''}`, { signal });
 }
 
-export function createSupplier(name: string): Promise<Supplier> {
-  return request('/suppliers', { method: 'POST', body: JSON.stringify({ name }) });
+export function getSupplier(id: number, signal?: AbortSignal): Promise<Supplier> {
+  return request(`/suppliers/${id}`, { signal });
+}
+
+export function createSupplier(input: SupplierRequest | string): Promise<Supplier> {
+  const body = typeof input === 'string' ? { name: input, active: true } : input;
+  return request('/suppliers', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function updateSupplier(id: number, input: SupplierRequest): Promise<Supplier> {
+  return request(`/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+}
+
+export function setSupplierActive(id: number, active: boolean): Promise<Supplier> {
+  return request(`/suppliers/${id}/status`, { method: 'PATCH', body: JSON.stringify({ active }) });
+}
+
+export function getSupplierPurchases(id: number, page = 0, signal?: AbortSignal): Promise<Page<PurchaseSummary>> {
+  return request(`/suppliers/${id}/purchases?page=${page}&size=20`, { signal });
+}
+
+export function getNotifications(filters: { type?: string; severity?: string; read?: boolean; search?: string; page?: number } = {}, signal?: AbortSignal): Promise<Page<Notification>> {
+  const params = new URLSearchParams({ page: String(filters.page ?? 0), size: '20' });
+  if (filters.type) params.set('type', filters.type);
+  if (filters.severity) params.set('severity', filters.severity);
+  if (filters.read !== undefined) params.set('read', String(filters.read));
+  if (filters.search) params.set('search', filters.search);
+  return request(`/notifications?${params.toString()}`, { signal });
+}
+
+export function getUnreadNotificationCount(signal?: AbortSignal): Promise<number> {
+  return request<{ unreadCount: number }>('/notifications/unread-count', { signal })
+    .then((result) => result.unreadCount);
+}
+
+export function markNotificationRead(id: number): Promise<Notification> {
+  return request(`/notifications/${id}/read`, { method: 'PATCH' });
+}
+
+export function markAllNotificationsRead(): Promise<number> {
+  return request<{ updatedCount: number }>('/notifications/read-all', { method: 'PATCH' })
+    .then((result) => result.updatedCount);
+}
+
+export function deleteNotification(id: number): Promise<void> {
+  return request(`/notifications/${id}`, { method: 'DELETE' });
+}
+
+export function clearReadNotifications(): Promise<number> {
+  return request<{ deletedCount: number }>('/notifications/read', { method: 'DELETE' })
+    .then((result) => result.deletedCount);
 }
 
 export function getPurchases(

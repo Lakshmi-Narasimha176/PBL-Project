@@ -1,12 +1,26 @@
 package com.smartstock.purchases;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import org.mockito.Mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.entities.PaymentStatus;
@@ -15,24 +29,13 @@ import com.smartstock.entities.Purchase;
 import com.smartstock.entities.PurchaseItem;
 import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.entities.Shop;
+import com.smartstock.entities.Supplier;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.ShopRepository;
 import com.smartstock.repositories.StockMovementRepository;
 import com.smartstock.repositories.SupplierRepository;
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class PurchaseServiceTest {
@@ -71,6 +74,31 @@ class PurchaseServiceTest {
                 BigDecimal.ZERO, new BigDecimal("20.0000"));
         ReflectionTestUtils.setField(item, "id", ITEM_ID);
 
+    }
+
+    @Test
+    void inactiveSupplierCannotBeSelectedForANewPurchase() {
+        Supplier supplier = new Supplier(shop, "Inactive Supplier");
+        supplier.setActive(false);
+        ReflectionTestUtils.setField(supplier, "id", 91L);
+        when(shops.findByIdAndOwner_Id(SHOP_ID, 4L)).thenReturn(Optional.of(shop));
+        when(suppliers.findByShop_IdAndId(SHOP_ID, 91L)).thenReturn(Optional.of(supplier));
+
+        PurchaseRequest request = new PurchaseRequest(
+                91L,
+                Instant.parse("2026-12-05T00:00:00Z"),
+                "INV-INACTIVE",
+                LocalDate.of(2026, 12, 5),
+                PaymentStatus.UNPAID,
+                null,
+                null,
+                BigDecimal.ZERO,
+                List.of(new PurchaseRequest.Item(PRODUCT_ID, BigDecimal.ONE,
+                        new BigDecimal("2.0000"), BigDecimal.ZERO, BigDecimal.ZERO)));
+
+        assertThrows(InvalidPurchaseException.class,
+                () -> service.create(new ShopOwnerPrincipal(4L, SHOP_ID), request));
+        verify(purchases, never()).save(any(Purchase.class));
     }
 
     @Test
