@@ -1,6 +1,7 @@
 package com.smartstock.desktop.api;
 
 import com.smartstock.desktop.config.ApplicationConfig;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -271,7 +272,10 @@ class BackendApiClientTest {
                           "discountAmount":5,"taxRate":7.5,"taxAmount":7.1250,"totalAmount":102.1250,
                           "paymentMethod":"CASH","items":[{"productId":7,"productName":"Rice","lineNumber":1,
                           "quantity":2,"unit":"kg","unitPrice":50,"lineTotal":100}]}],
-                         "number":0,"size":20,"totalElements":1,"totalPages":1}
+                         "number":0,"size":20,"totalElements":1,"totalPages":1,
+                         "pageable":{"pageNumber":0,"pageSize":20,"offset":0,"paged":true,"unpaged":false},
+                         "sort":{"empty":true,"sorted":false,"unsorted":true},"first":true,"last":true,
+                         "numberOfElements":1,"empty":false}
                         """);
             } else respond(exchange, 404, "{}");
         });
@@ -284,10 +288,23 @@ class BackendApiClientTest {
         SalesPage history = client.listSales(0, 20).get(3, TimeUnit.SECONDS);
         assertEquals(91L, created.id());
         assertEquals(91L, history.content().get(0).id());
+        assertEquals(20, history.size());
+        assertEquals(1, history.totalPages());
         assertTrue(saleBody.get().contains("\"discountAmount\":5"));
         assertTrue(saleBody.get().contains("\"taxRate\":7.5"));
         assertTrue(saleBody.get().contains("\"unitPrice\":50"));
         assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void salesPageReadsNestedSpringPaginationMetadata() throws Exception {
+        SalesPage page = new ObjectMapper().findAndRegisterModules().readValue("""
+                {"content":[],"page":{"size":25,"number":2,"totalElements":61,"totalPages":3}}
+                """, SalesPage.class);
+        assertEquals(2, page.number());
+        assertEquals(25, page.size());
+        assertEquals(61, page.totalElements());
+        assertEquals(3, page.totalPages());
     }
 
     @Test
