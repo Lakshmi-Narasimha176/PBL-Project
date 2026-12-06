@@ -1,6 +1,11 @@
 package com.smartstock.desktop.ui;
 
-import com.smartstock.desktop.billing.data.MockProductRepository;
+import com.smartstock.desktop.api.ApiException;
+import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.ProductInfo;
+import com.smartstock.desktop.api.SaleInfo;
+import com.smartstock.desktop.api.SaleRequest;
+import com.smartstock.desktop.api.SalesPage;
 import com.smartstock.desktop.billing.model.BillingTotals;
 import com.smartstock.desktop.billing.model.CartItem;
 import com.smartstock.desktop.billing.model.Invoice;
@@ -56,13 +61,14 @@ public final class BillingView extends VBox {
             DateTimeFormatter.ofPattern("yyMMdd");
     private static final NumberFormat CURRENCY = NumberFormat.getCurrencyInstance(new Locale("en", "IN"));
 
-    private final MockProductRepository productRepository = new MockProductRepository();
+    private final BackendApi backendApi;
     private final BillingService billingService = new BillingService();
-    private final List<Product> products = productRepository.findAll();
+    private List<Product> products = List.of();
     private final ObservableList<CartItem> cartItems = FXCollections.observableArrayList();
     private final TextField searchField = new TextField();
     private final ComboBox<String> categoryFilter = new ComboBox<>();
     private final TilePane productGrid = new TilePane();
+    private final Label catalogCountLabel = new Label();
     private final TableView<CartItem> cartTable = new TableView<>(cartItems);
     private final Label invoiceNumberLabel = new Label();
     private final Label invoiceDateLabel = new Label();
@@ -76,6 +82,7 @@ public final class BillingView extends VBox {
     private final Label statusMessage = new Label();
     private final VBox taxBreakdown = new VBox(5);
     private final TextField billDiscountField = new TextField("0");
+    private final TextField taxRateField = new TextField();
     private final ComboBox<PaymentMethod> paymentMethod =
             new ComboBox<>(FXCollections.observableArrayList(PaymentMethod.values()));
     private final TextField amountReceivedField = new TextField("0.00");
@@ -87,8 +94,23 @@ public final class BillingView extends VBox {
     private LocalDateTime invoiceCreatedAt;
     private Invoice completedInvoice;
     private BillingTotals currentTotals;
+    private SaleRequest pendingRequest;
+    private boolean saleOutcomeUncertain;
+    private boolean saleInFlight;
+    private BigDecimal pendingReceived = ZERO;
+
+    public BillingView(BackendApi backendApi) {
+        this.backendApi = java.util.Objects.requireNonNull(backendApi);
+        initializeView();
+    }
 
     public BillingView() {
+        this.backendApi = null;
+        products = new com.smartstock.desktop.billing.data.MockProductRepository().findAll();
+        initializeView();
+    }
+
+    private void initializeView() {
         getStyleClass().add("billing-view");
         setSpacing(16);
         setPadding(new Insets(28, 30, 34, 30));
@@ -102,6 +124,34 @@ public final class BillingView extends VBox {
         configureCart();
         configureCheckout();
         updateCart();
+        if (backendApi != null) loadProducts();
+    }
+
+    private void loadProducts() {
+        statusMessage.setText("Loading products…");
+        backendApi.listProducts("").whenComplete((loaded, error) -> javafx.application.Platform.runLater(() -> {
+            if (error != null) { showStatus(apiMessage(error), true); return; }
+            products = loaded.stream().filter(ProductInfo::active).map(info -> {
+                BigDecimal price = info.sellingPrice() == null ? BigDecimal.ZERO : info.sellingPrice();
+                return new Product(info.id(), info.name(), info.category() == null ? "Uncategorized" : info.category(),
+                        info.sku() == null || info.sku().isBlank() ? "ID-" + info.id() : info.sku(), info.unit(), price,
+                        info.currentStock() == null ? ZERO : info.currentStock(), ZERO, ZERO);
+            }).toList();
+            categoryFilter.getItems().setAll("All categories");
+            products.stream().map(Product::category).distinct().sorted().forEach(categoryFilter.getItems()::add);
+            categoryFilter.getSelectionModel().selectFirst();
+            catalogCountLabel.setText(products.size() + " products");
+            renderProducts();
+            setStatus(products.size() + " products loaded from your shop.", false);
+        }));
+    }
+
+    private static String apiMessage(Throwable error) {
+        Throwable cause = error;
+        while (cause.getCause() != null && (cause instanceof java.util.concurrent.CompletionException
+                || cause instanceof java.util.concurrent.ExecutionException)) cause = cause.getCause();
+        return cause instanceof ApiException api ? "Billing API error (" + api.statusCode() + "): " + api.getMessage()
+                : "Billing request failed: " + (cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage());
     }
 
     private VBox createHeader() {
@@ -132,6 +182,9 @@ public final class BillingView extends VBox {
         newBillButton.setOnAction(event -> startNewInvoiceWithConfirmation());
         clearCartButton.getStyleClass().add("billing-danger-button");
         clearCartButton.setOnAction(event -> clearCartWithConfirmation());
+        Button historyButton = new Button("Sales history");
+        historyButton.getStyleClass().add("billing-secondary-button");
+        historyButton.setOnAction(event -> showSalesHistory());
         previewButton.getStyleClass().add("billing-secondary-button");
         previewButton.setDisable(true);
         previewButton.setOnAction(event -> {
@@ -146,7 +199,7 @@ public final class BillingView extends VBox {
                 printInvoice(completedInvoice);
             }
         });
-        bar.getChildren().addAll(invoiceDetails, spacer, previewButton, printButton, newBillButton, clearCartButton);
+        bar.getChildren().addAll(invoiceDetails, spacer, historyButton, previewButton, printButton, newBillButton, clearCartButton);
         return bar;
     }
 
@@ -175,9 +228,9 @@ public final class BillingView extends VBox {
         title.getStyleClass().add("billing-panel-title");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label count = new Label(products.size() + " sample products");
-        count.getStyleClass().add("billing-muted");
-        heading.getChildren().addAll(title, spacer, count);
+        catalogCountLabel.setText(products.size() + (backendApi == null ? " sample products" : " products"));
+        catalogCountLabel.getStyleClass().add("billing-muted");
+        heading.getChildren().addAll(title, spacer, catalogCountLabel);
 
         searchField.setPromptText("Search by product name or SKU");
         searchField.getStyleClass().add("billing-input");
@@ -432,6 +485,19 @@ public final class BillingView extends VBox {
         billDiscountField.textProperty().addListener((observable, previous, value) -> updateCart());
         discountRow.getChildren().addAll(discountLabel, spacer, billDiscountField);
 
+        HBox taxRow = new HBox(10);
+        taxRow.setAlignment(Pos.CENTER_LEFT);
+        Label taxLabel = new Label("Tax rate (%)");
+        taxLabel.getStyleClass().add("billing-summary-label");
+        Region taxSpacer = new Region();
+        HBox.setHgrow(taxSpacer, Priority.ALWAYS);
+        taxRateField.setPromptText("Required");
+        taxRateField.getStyleClass().add("billing-input");
+        taxRateField.setPrefWidth(82);
+        taxRateField.setAlignment(Pos.CENTER_RIGHT);
+        taxRateField.textProperty().addListener((observable, previous, value) -> updateCart());
+        taxRow.getChildren().addAll(taxLabel, taxSpacer, taxRateField);
+
         HBox paymentRow = new HBox(10);
         paymentRow.setAlignment(Pos.CENTER_LEFT);
         Label paymentLabel = new Label("Payment");
@@ -460,12 +526,14 @@ public final class BillingView extends VBox {
         completeSaleButton.getStyleClass().add("billing-complete-button");
         completeSaleButton.setMaxWidth(Double.MAX_VALUE);
         completeSaleButton.setOnAction(event -> completeSale());
-        Label prototypeNote = new Label("Prototype only - no payment is processed or saved.");
+        Label prototypeNote = new Label(backendApi == null
+                ? "Prototype only - no payment is processed or saved."
+                : "Sales are saved to your authenticated SmartStock account.");
         prototypeNote.getStyleClass().add("billing-prototype-note");
         prototypeNote.setWrapText(true);
 
         summary.getChildren().addAll(
-                discountRow, paymentRow, receivedRow, changeRow, completeSaleButton, prototypeNote);
+                discountRow, taxRow, paymentRow, receivedRow, changeRow, completeSaleButton, prototypeNote);
         return summary;
     }
 
@@ -500,9 +568,43 @@ public final class BillingView extends VBox {
                 .orElse(ZERO);
     }
 
+    private BigDecimal readTaxRate() {
+        if (taxRateField.getText() == null || taxRateField.getText().isBlank()) {
+            throw new IllegalArgumentException("Enter the tax rate to apply to this sale.");
+        }
+        BigDecimal rate = new BigDecimal(taxRateField.getText().trim());
+        if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new IllegalArgumentException("Tax rate must be between 0 and 100%.");
+        }
+        return rate;
+    }
+
+    private boolean taxRateValid() {
+        try { readTaxRate(); return true; } catch (RuntimeException ignored) { return false; }
+    }
+
     private void addProduct(Product product) {
-        if (completedInvoice != null) {
+        if (completedInvoice != null || saleOutcomeUncertain || saleInFlight) {
             return;
+        }
+        if (backendApi != null && (product.sellingPrice() == null || product.sellingPrice().signum() <= 0)) {
+            TextField priceField = new TextField();
+            priceField.setPromptText("Selling price");
+            Dialog<ButtonType> dialog = new Dialog<>();
+            dialog.setTitle("Confirm selling price");
+            dialog.setHeaderText("No valid selling price is saved for " + product.name());
+            dialog.getDialogPane().setContent(new VBox(8, new Label("Enter the price for this sale:"), priceField));
+            dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+            if (dialog.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+            try {
+                BigDecimal confirmedPrice = new BigDecimal(priceField.getText().trim());
+                if (confirmedPrice.signum() <= 0) throw new IllegalArgumentException();
+                product = new Product(product.id(), product.name(), product.category(), product.sku(), product.unit(),
+                        confirmedPrice, product.availableStock(), ZERO, ZERO);
+            } catch (RuntimeException invalid) {
+                showStatus("Enter a valid selling price greater than zero.", true);
+                return;
+            }
         }
         try {
             billingService.addProduct(product);
@@ -564,7 +666,7 @@ public final class BillingView extends VBox {
         } else {
             try {
                 BigDecimal discount = readBillDiscount();
-                currentTotals = billingService.summarize(discount);
+                currentTotals = billingService.summarize(discount, backendApi == null ? null : readTaxRate());
                 subtotalValue.setText(formatCurrency(currentTotals.subtotal()));
                 discountValue.setText(formatCurrency(currentTotals.discount()));
                 taxableValue.setText(formatCurrency(currentTotals.taxableAmount()));
@@ -579,15 +681,17 @@ public final class BillingView extends VBox {
                 taxableValue.setText("—");
                 taxValue.setText("—");
                 totalValue.setText("—");
-                showStatus("Enter a bill discount between 0 and 100.", true);
+                showStatus(exception.getMessage() == null ? "Enter valid billing rates." : exception.getMessage(), true);
                 taxBreakdown.getChildren().setAll(new Label("Tax by product rate: —"));
             }
-            completeSaleButton.setDisable(!discountValid || completedInvoice != null);
+            completeSaleButton.setDisable(!discountValid || completedInvoice != null || saleOutcomeUncertain
+                    || saleInFlight || (backendApi != null && !taxRateValid()));
         }
         boolean active = completedInvoice == null;
-        billDiscountField.setDisable(!active);
-        cartTable.setDisable(!active);
-        clearCartButton.setDisable(!active);
+        billDiscountField.setDisable(!active || saleOutcomeUncertain || saleInFlight);
+        taxRateField.setDisable(backendApi == null || !active || saleOutcomeUncertain || saleInFlight);
+        cartTable.setDisable(!active || saleOutcomeUncertain || saleInFlight);
+        clearCartButton.setDisable(!active || saleOutcomeUncertain || saleInFlight);
         paymentMethod.setDisable(!active);
         amountReceivedField.setDisable(!active || paymentMethod.getValue() != PaymentMethod.CASH);
         cartTable.refresh();
@@ -643,22 +747,66 @@ public final class BillingView extends VBox {
     }
 
     private void completeSale() {
-        if (completedInvoice != null || currentTotals == null) {
+        if (completedInvoice != null || currentTotals == null || saleOutcomeUncertain || saleInFlight) {
             return;
         }
         try {
             BigDecimal received = paymentMethod.getValue() == PaymentMethod.CASH
                     ? new BigDecimal(amountReceivedField.getText().trim())
                     : currentTotals.grandTotal();
-            completedInvoice = billingService.createInvoice(
-                    invoiceNumber,
-                    invoiceCreatedAt,
-                    readBillDiscount(),
-                    paymentMethod.getValue(),
-                    received);
-            setStatus("Sale completed in prototype mode. The invoice is ready to preview or print.", false);
-            updateCart();
-            showInvoicePreview(completedInvoice);
+            if (received.signum() < 0 || received.compareTo(currentTotals.grandTotal()) < 0) {
+                throw new IllegalArgumentException("Amount received must cover the amount due.");
+            }
+            if (backendApi == null) {
+                completedInvoice = billingService.createInvoice(invoiceNumber, invoiceCreatedAt,
+                        readBillDiscount(), paymentMethod.getValue(), received);
+                previewButton.setDisable(false);
+                printButton.setDisable(false);
+                setStatus("Prototype invoice is ready to preview or print.", false);
+                updateCart();
+                showInvoicePreview(completedInvoice);
+                return;
+            }
+            readBillDiscount();
+            BigDecimal taxRate = readTaxRate();
+            List<SaleRequest.Item> requestItems = billingService.cartItems().stream()
+                    .map(item -> new SaleRequest.Item(item.product().id(), item.quantity(), item.product().sellingPrice()))
+                    .toList();
+            pendingReceived = received;
+            pendingRequest = new SaleRequest(requestItems, currentTotals.discount(), taxRate,
+                    paymentMethod.getValue().name());
+            saleInFlight = true;
+            completeSaleButton.setDisable(true);
+            backendApi.createSale(pendingRequest).whenComplete((sale, error) -> javafx.application.Platform.runLater(() -> {
+                saleInFlight = false;
+                if (error != null) {
+                    if (isDefinitiveRejection(error)) {
+                        pendingRequest = null;
+                        setStatus(apiMessage(error), true);
+                    } else {
+                        saleOutcomeUncertain = true;
+                        setStatus("Sale outcome is uncertain. Do not resubmit; inspect Sales history first. " + apiMessage(error), true);
+                    }
+                } else {
+                    try {
+                        completedInvoice = invoiceFromSale(sale, pendingReceived, paymentMethod.getValue());
+                        showPersistedInvoiceIdentity();
+                        pendingRequest = null;
+                        billingService.clearCart();
+                        previewButton.setDisable(false);
+                        printButton.setDisable(false);
+                        setStatus("Sale saved. Invoice uses the persisted sale record.", false);
+                        updateCart();
+                        loadProducts();
+                        showInvoicePreview(completedInvoice);
+                    } catch (RuntimeException invalidResponse) {
+                        saleOutcomeUncertain = true;
+                        setStatus("The backend response could not verify the sale. Do not resubmit; inspect Sales history.", true);
+                        updateCart();
+                    }
+                }
+                updateCart();
+            }));
         } catch (NumberFormatException exception) {
             showStatus("Enter a valid amount received.", true);
         } catch (IllegalArgumentException | IllegalStateException exception) {
@@ -666,7 +814,62 @@ public final class BillingView extends VBox {
         }
     }
 
+    private static boolean isDefinitiveRejection(Throwable error) {
+        Throwable cause = error;
+        while (cause.getCause() != null && cause instanceof java.util.concurrent.CompletionException) cause = cause.getCause();
+        return cause instanceof ApiException api && api.statusCode() >= 400 && api.statusCode() < 500;
+    }
+
+    private Invoice invoiceFromSale(SaleInfo sale, BigDecimal received, PaymentMethod method) {
+        if (sale == null || sale.id() == null || sale.soldAt() == null || sale.items() == null || sale.items().isEmpty()
+                || sale.subtotal() == null || sale.discountAmount() == null || sale.taxRate() == null
+                || sale.taxAmount() == null || sale.totalAmount() == null || sale.paymentMethod() == null) {
+            throw new IllegalArgumentException("Incomplete sale response.");
+        }
+        PaymentMethod persistedMethod = PaymentMethod.valueOf(sale.paymentMethod().trim().toUpperCase(Locale.ROOT));
+        if (method != persistedMethod) throw new IllegalArgumentException("Persisted payment method does not match.");
+        BigDecimal subtotal = sale.subtotal().setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal discount = sale.discountAmount().setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal tax = sale.taxAmount().setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal total = sale.totalAmount().setScale(2, java.math.RoundingMode.HALF_UP);
+        if (subtotal.subtract(discount).add(tax).subtract(total).abs().compareTo(new BigDecimal("0.01")) > 0) {
+            throw new IllegalArgumentException("Persisted totals do not reconcile.");
+        }
+        BigDecimal lineSubtotalSum = sale.items().stream().map(SaleInfo.Item::lineTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (lineSubtotalSum.subtract(sale.subtotal()).abs().compareTo(new BigDecimal("0.0001")) > 0) {
+            throw new IllegalArgumentException("Persisted lines do not reconcile.");
+        }
+        List<InvoiceItem> lines = new java.util.ArrayList<>();
+        BigDecimal discountAllocated = ZERO, taxAllocated = ZERO;
+        for (int i = 0; i < sale.items().size(); i++) {
+            SaleInfo.Item line = sale.items().get(i);
+            BigDecimal lineAmount = line.lineTotal().setScale(2, java.math.RoundingMode.HALF_UP);
+            BigDecimal lineDiscount = i == sale.items().size() - 1 ? discount.subtract(discountAllocated)
+                    : (sale.subtotal().signum() == 0 ? ZERO : discount.multiply(line.lineTotal())
+                    .divide(sale.subtotal(), 2, java.math.RoundingMode.HALF_UP));
+            BigDecimal taxable = lineAmount.subtract(lineDiscount);
+            BigDecimal lineTax = i == sale.items().size() - 1 ? tax.subtract(taxAllocated)
+                    : (sale.subtotal().subtract(sale.discountAmount()).signum() == 0 ? ZERO
+                    : tax.multiply(taxable).divide(sale.subtotal().subtract(sale.discountAmount()), 2, java.math.RoundingMode.HALF_UP));
+            discountAllocated = discountAllocated.add(lineDiscount); taxAllocated = taxAllocated.add(lineTax);
+            Product product = new Product(line.productId(), line.productName(), "Sales history", "SALE-" + line.productId(),
+                    line.unit(), line.unitPrice(), line.quantity(), sale.taxRate(), ZERO);
+            lines.add(new InvoiceItem(product, line.quantity(), line.unitPrice(), lineAmount, lineDiscount, ZERO,
+                    taxable, sale.taxRate(), lineTax, taxable.add(lineTax)));
+        }
+        BigDecimal change = received == null ? null
+                : received.subtract(total).max(ZERO).setScale(2, java.math.RoundingMode.HALF_UP);
+        return new Invoice("SS-SALE-" + sale.id(), LocalDateTime.ofInstant(sale.soldAt(), java.time.ZoneId.systemDefault()),
+                lines, subtotal, discount, subtotal.subtract(discount), tax, total, persistedMethod, received,
+                change);
+    }
+
     private void startNewInvoiceWithConfirmation() {
+        if (saleOutcomeUncertain || saleInFlight) {
+            showStatus("Verify the previous sale in Sales history before starting another bill.", true);
+            return;
+        }
         if (!cartItems.isEmpty() && completedInvoice == null) {
             Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION);
             confirmation.setTitle("Start a new bill");
@@ -697,6 +900,10 @@ public final class BillingView extends VBox {
     }
 
     private void clearCartWithConfirmation() {
+        if (saleOutcomeUncertain || saleInFlight) {
+            showStatus("Verify the previous sale in Sales history before clearing this cart.", true);
+            return;
+        }
         if (cartItems.isEmpty()) {
             return;
         }
@@ -709,6 +916,135 @@ public final class BillingView extends VBox {
             updateCart();
             setStatus("Cart cleared.", false);
         }
+    }
+
+    private void showSalesHistory() {
+        if (backendApi == null) {
+            showStatus("Sales history requires a signed-in SmartStock session.", true);
+            return;
+        }
+        backendApi.listSales(0, 50).whenComplete((page, error) -> javafx.application.Platform.runLater(() -> {
+            if (error != null) { showStatus(apiMessage(error), true); return; }
+            presentSalesHistory(page);
+        }));
+        setStatus("Loading authenticated sales history…", false);
+    }
+
+    private void presentSalesHistory(SalesPage page) {
+        List<SaleInfo> sales = page == null || page.content() == null ? List.of() : page.content();
+        ComboBox<SaleInfo> selector = new ComboBox<>(FXCollections.observableArrayList(sales));
+        selector.setMaxWidth(Double.MAX_VALUE);
+        selector.setCellFactory(list -> new javafx.scene.control.ListCell<>() {
+            @Override protected void updateItem(SaleInfo sale, boolean empty) {
+                super.updateItem(sale, empty);
+                setText(empty || sale == null ? null : saleSummary(sale));
+            }
+        });
+        selector.setButtonCell(new javafx.scene.control.ListCell<>() {
+            @Override protected void updateItem(SaleInfo sale, boolean empty) {
+                super.updateItem(sale, empty);
+                setText(empty || sale == null ? "Select a persisted sale" : saleSummary(sale));
+            }
+        });
+        if (!sales.isEmpty()) selector.getSelectionModel().selectFirst();
+        Label instruction = new Label(saleOutcomeUncertain
+                ? "Compare the sale time, amount, and items with the pending cart before selecting it. If no matching sale appears, confirm after reviewing this history page."
+                : "Recent persisted sales (page " + (page.number() + 1) + " of " + Math.max(1, page.totalPages()) + ").");
+        instruction.setWrapText(true);
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Sales history");
+        dialog.setHeaderText(saleOutcomeUncertain ? "Verify the uncertain sale" : "Recent sales");
+        dialog.getDialogPane().setContent(new VBox(10, instruction, selector,
+                new Label("Showing " + sales.size() + " of " + page.totalElements() + " sales. Use page controls in follow-up if more history is needed.")));
+        ButtonType selectSale = new ButtonType("Confirm selected sale", ButtonBar.ButtonData.OK_DONE);
+        ButtonType noSale = new ButtonType("No matching sale; allow retry", ButtonBar.ButtonData.OTHER);
+        ButtonType previousPage = new ButtonType("Previous page", ButtonBar.ButtonData.LEFT);
+        ButtonType nextPage = new ButtonType("Next page", ButtonBar.ButtonData.RIGHT);
+        dialog.getDialogPane().getButtonTypes().addAll(selectSale,
+                saleOutcomeUncertain && page.number() + 1 >= page.totalPages() ? noSale : ButtonType.CLOSE);
+        if (page.number() > 0) dialog.getDialogPane().getButtonTypes().add(previousPage);
+        if (page.number() + 1 < page.totalPages()) dialog.getDialogPane().getButtonTypes().add(nextPage);
+        dialog.showAndWait().ifPresent(result -> {
+            if (result == nextPage || result == previousPage) {
+                int targetPage = page.number() + (result == nextPage ? 1 : -1);
+                backendApi.listSales(targetPage, page.size()).whenComplete((loaded, error) ->
+                        javafx.application.Platform.runLater(() -> {
+                            if (error != null) showStatus(apiMessage(error), true);
+                            else presentSalesHistory(loaded);
+                        }));
+            } else if (result == selectSale) {
+                SaleInfo sale = selector.getValue();
+                if (sale == null) { showStatus("Select a sale to confirm.", true); return; }
+                if (saleOutcomeUncertain && !matchesPendingSale(sale)) {
+                    showStatus("That history record does not match the pending cart, discount, and tax. The cart remains locked.", true);
+                    return;
+                }
+                try {
+                    boolean resolvingUncertain = saleOutcomeUncertain;
+                    PaymentMethod method = PaymentMethod.valueOf(sale.paymentMethod().trim().toUpperCase(Locale.ROOT));
+                    BigDecimal received = resolvingUncertain ? pendingReceived : null;
+                    if (resolvingUncertain && pendingRequest != null
+                            && method != PaymentMethod.valueOf(pendingRequest.paymentMethod())) {
+                        showStatus("Persisted payment method does not match the pending sale.", true);
+                        return;
+                    }
+                    completedInvoice = invoiceFromSale(sale, received, method);
+                    showPersistedInvoiceIdentity();
+                    saleOutcomeUncertain = false;
+                    pendingRequest = null;
+                    billingService.clearCart();
+                    previewButton.setDisable(false);
+                    printButton.setDisable(false);
+                    updateCart();
+                    loadProducts();
+                    showStatus("Persisted sale #" + sale.id() + " confirmed from Sales history.", false);
+                    showInvoicePreview(completedInvoice);
+                } catch (RuntimeException invalid) {
+                    showStatus("Selected history record could not be validated as this sale.", true);
+                }
+            } else if (result == noSale && saleOutcomeUncertain) {
+                saleOutcomeUncertain = false;
+                pendingRequest = null;
+                updateCart();
+                showStatus("History reviewed; no matching sale selected. The cart is available for a new attempt.", false);
+            }
+        });
+    }
+
+    private static String saleSummary(SaleInfo sale) {
+        String lines = sale.items() == null ? "" : sale.items().stream()
+                .map(item -> item.productName() + " × " + item.quantity().stripTrailingZeros().toPlainString()
+                        + " @ " + item.unitPrice())
+                .collect(java.util.stream.Collectors.joining(", "));
+        return "Sale #" + sale.id() + " • " + sale.soldAt() + " • " + sale.totalAmount()
+                + " • " + sale.paymentMethod() + " • " + lines;
+    }
+
+    private boolean matchesPendingSale(SaleInfo sale) {
+        if (pendingRequest == null || sale == null || sale.items() == null
+                || sale.items().size() != pendingRequest.items().size()
+                || sale.discountAmount() == null || sale.taxRate() == null) return false;
+        List<SaleRequest.Item> expected = pendingRequest.items().stream()
+                .sorted(java.util.Comparator.comparing(SaleRequest.Item::productId)).toList();
+        List<SaleInfo.Item> actual = sale.items().stream()
+                .sorted(java.util.Comparator.comparing(SaleInfo.Item::productId)).toList();
+        for (int i = 0; i < expected.size(); i++) {
+            SaleRequest.Item wanted = expected.get(i);
+            SaleInfo.Item found = actual.get(i);
+            if (!wanted.productId().equals(found.productId())
+                    || wanted.quantity().compareTo(found.quantity()) != 0
+                    || wanted.unitPrice().compareTo(found.unitPrice()) != 0) return false;
+        }
+        return pendingRequest.discountAmount().subtract(sale.discountAmount()).abs()
+                .compareTo(new BigDecimal("0.0001")) <= 0
+                && pendingRequest.taxRate().compareTo(sale.taxRate()) == 0;
+    }
+
+    private void showPersistedInvoiceIdentity() {
+        invoiceNumber = completedInvoice.invoiceNumber();
+        invoiceCreatedAt = completedInvoice.createdAt();
+        invoiceNumberLabel.setText(invoiceNumber);
+        invoiceDateLabel.setText(invoiceCreatedAt.format(INVOICE_DATE_FORMAT));
     }
 
     private void showInvoicePreview(Invoice invoice) {
@@ -735,16 +1071,22 @@ public final class BillingView extends VBox {
     }
 
     private VBox createInvoiceLayout(Invoice invoice) {
+        return createInvoiceLayout(invoice, 0, invoice.items().size(), true);
+    }
+
+    private VBox createInvoiceLayout(Invoice invoice, int from, int to, boolean includeTotals) {
         VBox invoicePage = new VBox(13);
         invoicePage.getStyleClass().add("billing-invoice-paper");
         invoicePage.setPadding(new Insets(30));
         invoicePage.setPrefWidth(560);
 
-        Label shopName = new Label("SmartStock Grocery");
+        var profile = backendApi == null ? null : backendApi.currentProfile().orElse(null);
+        Label shopName = new Label(profile == null ? "SmartStock Grocery" : profile.shopName());
         shopName.getStyleClass().add("billing-invoice-shop-name");
-        Label address = new Label("12 Market Road, Bengaluru, Karnataka 560001");
+        Label address = new Label(profile == null ? "12 Market Road, Bengaluru, Karnataka 560001"
+                : profile.shopLocation() == null ? "" : profile.shopLocation());
         address.getStyleClass().add("billing-invoice-muted");
-        Label contact = new Label("Sample shop details - prototype invoice");
+        Label contact = new Label(profile == null ? "Sample shop details - prototype invoice" : profile.ownerEmail());
         contact.getStyleClass().add("billing-invoice-muted");
         VBox shopDetails = new VBox(4, shopName, address, contact);
 
@@ -764,7 +1106,7 @@ public final class BillingView extends VBox {
                 invoiceColumn("DISCOUNT", 1.0),
                 invoiceColumn("AMOUNT", 1.2));
         lines.getChildren().add(columns);
-        for (InvoiceItem item : invoice.items()) {
+        for (InvoiceItem item : invoice.items().subList(from, to)) {
             HBox row = new HBox();
             row.getStyleClass().add("billing-invoice-line");
             row.getChildren().addAll(
@@ -774,6 +1116,12 @@ public final class BillingView extends VBox {
                     invoiceColumn(formatCurrency(item.totalDiscount()), 1.0),
                     invoiceColumn(formatCurrency(item.taxableAmount()), 1.2));
             lines.getChildren().add(row);
+        }
+
+        if (!includeTotals) {
+            invoicePage.getChildren().addAll(shopDetails, separator(), invoiceHeading, invoiceMetadata, separator(), lines,
+                    new Label("Continued on next page"));
+            return invoicePage;
         }
 
         VBox totals = new VBox(7);
@@ -792,7 +1140,7 @@ public final class BillingView extends VBox {
         grandTotal.getStyleClass().add("billing-invoice-grand-total");
         totals.getChildren().add(grandTotal);
         totals.getChildren().add(invoiceSummaryRow("Payment method", invoice.paymentMethod().toString()));
-        if (invoice.paymentMethod() == PaymentMethod.CASH) {
+        if (invoice.paymentMethod() == PaymentMethod.CASH && invoice.amountReceived() != null) {
             totals.getChildren().add(invoiceSummaryRow("Amount received", invoice.amountReceived()));
             totals.getChildren().add(invoiceSummaryRow("Change due", invoice.changeDue()));
         }
@@ -847,7 +1195,15 @@ public final class BillingView extends VBox {
         if (owner == null || !job.showPrintDialog(owner)) {
             return;
         }
-        boolean printed = job.printPage(createInvoiceLayout(invoice));
+        job.getJobSettings().setPageLayout(job.getPrinter().createPageLayout(
+                javafx.print.Paper.A4, javafx.print.PageOrientation.PORTRAIT, javafx.print.Printer.MarginType.DEFAULT));
+        boolean printed = true;
+        final int rowsPerPage = 14;
+        for (int start = 0; start < invoice.items().size(); start += rowsPerPage) {
+            int end = Math.min(start + rowsPerPage, invoice.items().size());
+            printed = job.printPage(createInvoiceLayout(invoice, start, end, end == invoice.items().size()));
+            if (!printed) break;
+        }
         if (printed) {
             if (!job.endJob()) {
                 showAlert(Alert.AlertType.ERROR, "Print failed", "The printer could not finish this invoice.");

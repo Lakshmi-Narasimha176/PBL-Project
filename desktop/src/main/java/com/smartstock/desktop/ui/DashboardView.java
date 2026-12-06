@@ -192,7 +192,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private void showBilling() {
         pageContent.getChildren().clear();
         pageContent.setPadding(Insets.EMPTY);
-        BillingView billingView = new BillingView();
+        BillingView billingView = new BillingView(backendApi);
         VBox.setVgrow(billingView, Priority.ALWAYS);
         pageContent.getChildren().add(billingView);
     }

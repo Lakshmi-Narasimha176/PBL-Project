@@ -91,6 +91,37 @@ class BillingServiceTest {
         assertEquals(0, billingService.cartItems().size());
     }
 
+    @Test
+    void rejectsZeroAndNegativeQuantitiesWithoutChangingCart() {
+        Product product = product("25.00", "5", "0", "0");
+        billingService.addProduct(product);
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, decimal("-1")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, decimal("0.00001")));
+        assertEquals(decimal("1"), billingService.cartItems().get(0).quantity());
+    }
+
+    @Test
+    void appliesExplicitSaleTaxRateAndReconcilesRoundedTotals() {
+        Product product = product("0.05", "4", "0", "0");
+        billingService.setQuantity(product, decimal("3"));
+        BillingTotals totals = billingService.summarize(BigDecimal.ZERO, decimal("7.5"));
+        assertEquals(decimal("0.15"), totals.subtotal());
+        assertEquals(decimal("0.01"), totals.tax());
+        assertEquals(decimal("0.16"), totals.grandTotal());
+        assertEquals(decimal("7.5"), totals.taxByRate().keySet().iterator().next());
+    }
+
+    @Test
+    void rejectsInvalidReceivedAmounts() {
+        Product product = product("25.00", "5", "0", "0");
+        billingService.addProduct(product);
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("-1")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("24.99")));
+    }
+
     private static Product product(String price, String stock, String tax, String discount) {
         return new Product(1, "Test product", "Test", "SKU-1", "each",
                 decimal(price), decimal(stock), decimal(tax), decimal(discount));

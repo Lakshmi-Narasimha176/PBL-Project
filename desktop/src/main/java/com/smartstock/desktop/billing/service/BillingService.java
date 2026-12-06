@@ -37,6 +37,9 @@ public final class BillingService {
         if (quantity.signum() <= 0) {
             throw new IllegalArgumentException("Quantity must be greater than zero.");
         }
+        if (quantity.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Quantity supports at most four decimal places.");
+        }
         if (quantity.compareTo(product.availableStock()) > 0) {
             throw new IllegalArgumentException(
                     "Only " + product.availableStock().stripTrailingZeros().toPlainString()
@@ -89,13 +92,27 @@ public final class BillingService {
     }
 
     public BillingTotals summarize(BigDecimal billDiscountRatePercent) {
+        return summarize(billDiscountRatePercent, null);
+    }
+
+    public BillingTotals summarize(BigDecimal billDiscountRatePercent, BigDecimal explicitTaxRatePercent) {
         if (items.isEmpty()) {
             throw new IllegalStateException("Add at least one product before calculating a bill.");
         }
         Objects.requireNonNull(billDiscountRatePercent, "Bill discount is required.");
+        if (explicitTaxRatePercent != null && (explicitTaxRatePercent.signum() < 0
+                || explicitTaxRatePercent.compareTo(ONE_HUNDRED) > 0)) {
+            throw new IllegalArgumentException("Tax rate must be between 0 and 100%.");
+        }
+        if (explicitTaxRatePercent != null && explicitTaxRatePercent.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Tax rate supports at most four decimal places.");
+        }
         if (billDiscountRatePercent.signum() < 0
                 || billDiscountRatePercent.compareTo(ONE_HUNDRED) > 0) {
             throw new IllegalArgumentException("Bill discount must be between 0% and 100%.");
+        }
+        if (billDiscountRatePercent.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Bill discount supports at most four decimal places.");
         }
         List<CartItem> cartItems = cartItems();
         List<BigDecimal> lineSubtotals = cartItems.stream()
@@ -139,7 +156,8 @@ public final class BillingService {
             allocatedBillDiscount = allocatedBillDiscount.add(lineBillDiscount);
 
             BigDecimal lineTaxable = lineAfterProductDiscount.subtract(lineBillDiscount);
-            BigDecimal lineTax = percent(lineTaxable, product.taxRatePercent());
+            BigDecimal taxRate = explicitTaxRatePercent == null ? product.taxRatePercent() : explicitTaxRatePercent;
+            BigDecimal lineTax = percent(lineTaxable, taxRate);
             BigDecimal lineTotal = lineTaxable.add(lineTax);
             invoiceItems.add(new InvoiceItem(
                     product,
@@ -149,13 +167,13 @@ public final class BillingService {
                     productDiscount,
                     lineBillDiscount,
                     lineTaxable,
-                    product.taxRatePercent(),
+                    taxRate,
                     lineTax,
                     lineTotal));
             totalDiscount = totalDiscount.add(productDiscount).add(lineBillDiscount);
             taxableAmount = taxableAmount.add(lineTaxable);
             tax = tax.add(lineTax);
-            taxByRate.merge(product.taxRatePercent(), lineTax, BigDecimal::add);
+            taxByRate.merge(explicitTaxRatePercent == null ? product.taxRatePercent() : explicitTaxRatePercent, lineTax, BigDecimal::add);
         }
 
         totalDiscount = money(totalDiscount);

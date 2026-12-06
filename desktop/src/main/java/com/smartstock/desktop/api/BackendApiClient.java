@@ -29,7 +29,7 @@ public final class BackendApiClient implements BackendApi {
     private volatile Session session;
 
     public BackendApiClient(HttpClient httpClient, ApplicationConfig config) {
-        this(httpClient, config, new ObjectMapper());
+        this(httpClient, config, new ObjectMapper().findAndRegisterModules());
     }
 
     BackendApiClient(HttpClient httpClient, ApplicationConfig config, ObjectMapper objectMapper) {
@@ -115,6 +115,17 @@ public final class BackendApiClient implements BackendApi {
     @Override
     public CompletableFuture<ProductInfo> deactivateProduct(Long productId) {
         return sendJson("PATCH", "/api/v1/products/" + productId + "/deactivate", null, ProductInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SaleInfo> createSale(SaleRequest request) {
+        return sendJson("POST", "/api/v1/sales", request, SaleInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SalesPage> listSales(int page, int size) {
+        return sendJson("GET", "/api/v1/sales?page=" + page + "&size=" + size,
+                null, SalesPage.class, true);
     }
 
     @Override

@@ -247,6 +247,70 @@ class BackendApiClientTest {
         assertEquals("replenish", recs.recommendations().get(0).recommendationType());
     }
 
+    @Test
+    void billingCreateAndHistoryUseAuthenticatedSessionAndFlatDiscountPayload() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> saleBody = new AtomicReference<>();
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/sales".equals(path) && "POST".equals(exchange.getRequestMethod())) {
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                saleBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, """
+                        {"id":91,"soldAt":"2026-12-06T08:30:00Z","subtotal":100,"discountAmount":5,
+                         "taxRate":7.5,"taxAmount":7.1250,"totalAmount":102.1250,"paymentMethod":"CASH",
+                         "items":[{"productId":7,"productName":"Rice","lineNumber":1,"quantity":2,
+                                   "unit":"kg","unitPrice":50,"lineTotal":100}]}
+                        """);
+            } else if ("/api/v1/sales".equals(path)) {
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                respond(exchange, 200, """
+                        {"content":[{"id":91,"soldAt":"2026-12-06T08:30:00Z","subtotal":100,
+                          "discountAmount":5,"taxRate":7.5,"taxAmount":7.1250,"totalAmount":102.1250,
+                          "paymentMethod":"CASH","items":[{"productId":7,"productName":"Rice","lineNumber":1,
+                          "quantity":2,"unit":"kg","unitPrice":50,"lineTotal":100}]}],
+                         "number":0,"size":20,"totalElements":1,"totalPages":1}
+                        """);
+            } else respond(exchange, 404, "{}");
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        SaleInfo created = client.createSale(new SaleRequest(List.of(new SaleRequest.Item(7L,
+                new java.math.BigDecimal("2"), new java.math.BigDecimal("50"))),
+                new java.math.BigDecimal("5"), new java.math.BigDecimal("7.5"), "CASH"))
+                .get(3, TimeUnit.SECONDS);
+        SalesPage history = client.listSales(0, 20).get(3, TimeUnit.SECONDS);
+        assertEquals(91L, created.id());
+        assertEquals(91L, history.content().get(0).id());
+        assertTrue(saleBody.get().contains("\"discountAmount\":5"));
+        assertTrue(saleBody.get().contains("\"taxRate\":7.5"));
+        assertTrue(saleBody.get().contains("\"unitPrice\":50"));
+        assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void billingBackendRejectionIsReturnedOnceWithoutRetry() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                attempts.incrementAndGet();
+                respond(exchange, 422, "{\"detail\":\"Insufficient stock\",\"code\":\"INSUFFICIENT_STOCK\"}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        CompletionException failure = assertThrows(CompletionException.class, () -> client.createSale(
+                new SaleRequest(List.of(new SaleRequest.Item(7L, java.math.BigDecimal.ONE,
+                        java.math.BigDecimal.TEN)), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, "CASH")).join());
+        assertEquals(1, attempts.get());
+        assertEquals("INSUFFICIENT_STOCK", ((ApiException) failure.getCause()).code());
+        assertEquals("Insufficient stock", failure.getCause().getMessage());
+    }
+
     private static String productJson() {
         return """
                 {"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","unit":"kg",

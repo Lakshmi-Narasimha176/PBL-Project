@@ -23,6 +23,14 @@ public interface BackendApi {
 
     CompletableFuture<ProductInfo> deactivateProduct(Long productId);
 
+    default CompletableFuture<SaleInfo> createSale(SaleRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Sales API is unavailable."));
+    }
+
+    default CompletableFuture<SalesPage> listSales(int page, int size) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Sales API is unavailable."));
+    }
+
     CompletableFuture<List<StockMovementInfo>> listStockMovements(Long productId);
 
     CompletableFuture<StockMovementInfo> adjustStock(Long productId, StockAdjustmentRequest request);
