@@ -105,21 +105,21 @@ public final class ReportsView extends VBox {
     }
 
     private void configureTables() {
-        columns(salesDaily, column("Date", ReportsInfo.Daily::date), column("Revenue", r -> r.amount()),
+        columns(salesDaily, column("Date", ReportsInfo.Daily::date), column("Billed total (incl. tax)", r -> r.amount()),
                 column("Transactions", ReportsInfo.Daily::count));
-        columns(payments, column("Payment method", ReportsInfo.Payment::method), column("Revenue", r -> r.amount()),
+        columns(payments, column("Payment method", ReportsInfo.Payment::method), column("Billed total (incl. tax)", r -> r.amount()),
                 column("Transactions", ReportsInfo.Payment::count));
         columns(bestSellers, column("Product", ReportsInfo.ProductSales::name), column("SKU", ReportsInfo.ProductSales::sku),
-                column("Quantity", r -> r.quantity()), column("Revenue", r -> r.revenue()));
-        columns(purchaseDaily, column("Date", ReportsInfo.Daily::date), column("Purchase expenditure", r -> r.amount()),
+                column("Quantity", r -> r.quantity()), column("Line value (before invoice discount/tax)", r -> r.revenue()));
+        columns(purchaseDaily, column("Date", ReportsInfo.Daily::date), column("Recorded purchase value", r -> r.amount()),
                 column("Purchases", ReportsInfo.Daily::count));
-        columns(suppliers, column("Supplier", ReportsInfo.SupplierPurchases::supplier), column("Expenditure", r -> r.amount()),
+        columns(suppliers, column("Supplier", ReportsInfo.SupplierPurchases::supplier), column("Recorded purchase value", r -> r.amount()),
                 column("Purchases", ReportsInfo.SupplierPurchases::count));
         columns(inventory, column("Product", InventoryRow::name), column("Available stock", InventoryRow::stock),
                 column("Purchase cost / unit", r -> r.unitCost() == null ? "Unavailable" : r.unitCost()),
                 column("Stock valuation", r -> r.valuation() == null ? "Unavailable" : r.valuation()),
                 column("Status", InventoryRow::status));
-        columns(profitability, column("Product", ProfitRow::name), column("Sales revenue", ProfitRow::revenue),
+        columns(profitability, column("Product", ProfitRow::name), column("Line value before invoice discount/tax", ProfitRow::revenue),
                 column("Cost of goods sold", ProfitRow::cost), column("Gross profit", ProfitRow::profit));
         for (TableView<?> table : List.of(salesDaily, payments, bestSellers, purchaseDaily, suppliers, inventory, profitability)) {
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -144,13 +144,13 @@ public final class ReportsView extends VBox {
 
     private Node salesTab() {
         VBox box = new VBox(12);
-        box.getChildren().addAll(chart("Daily sales revenue", salesDaily, ReportsInfo.Daily::date,
+        box.getChildren().addAll(chart("Daily billed sales total (including tax)", salesDaily, ReportsInfo.Daily::date,
                 r -> r.amount().doubleValue()), salesDaily, payments, bestSellers);
         return box;
     }
     private Node purchasesTab() {
         VBox box = new VBox(12);
-        box.getChildren().addAll(chart("Daily purchase expenditure", purchaseDaily, ReportsInfo.Daily::date,
+        box.getChildren().addAll(chart("Daily recorded purchase value", purchaseDaily, ReportsInfo.Daily::date,
                 r -> r.amount().doubleValue()), purchaseDaily, suppliers);
         return box;
     }
@@ -205,6 +205,7 @@ public final class ReportsView extends VBox {
             return;
         }
         loading = true;
+        clearDisplayedReport();
         status.setText("Loading reports…");
         Instant startInstant = start.atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant endInstant = end.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
@@ -256,17 +257,32 @@ public final class ReportsView extends VBox {
         long unavailable = inventoryRows.stream().filter(row -> row.valuation() == null).count();
         InventoryValuation.Result valuation = InventoryValuation.calculate(products);
         metrics.getChildren().setAll(
-                card("SALES REVENUE", money(s.revenue()), s.transactionCount() + " transactions"),
+                card("BILLED SALES TOTAL", money(s.revenue()), "Includes tax collected"),
                 card("AVERAGE SALE", money(s.transactionCount() == 0 ? BigDecimal.ZERO
                         : s.revenue().divide(BigDecimal.valueOf(s.transactionCount()), 2, RoundingMode.HALF_UP)), "Per transaction"),
-                card("PURCHASE EXPENDITURE", money(p.expenditure()), p.purchaseCount() + " non-cancelled purchases"),
-                card("PRODUCTS IN STOCK", inventoryRows.stream().filter(row -> row.stock().signum() > 0).count()
+                card("RECORDED PURCHASE VALUE", money(p.expenditure()),
+                        p.purchaseCount() + " non-cancelled records; may include unreceived orders"),
+                card("PRODUCTS WITH STOCK", inventoryRows.stream().filter(row -> row.stock().signum() > 0).count()
                         + " products", "See each product's available quantity below"),
                 card("INVENTORY AT COST", money(valuation.knownStockValue()), valuation.complete()
                         ? "Purchase cost valuation" : valuation.productsMissingCost() + " products missing purchase cost"));
         profitNotice.setText(current.profitUnavailableReason() == null ? "Gross profit is unavailable." : current.profitUnavailableReason());
         status.setText("Showing " + current.from() + " to (exclusive) " + current.to() + " (UTC). "
                 + (unavailable == 0 ? "Inventory valuation complete." : "Inventory valuation is partial because some purchase costs are unavailable."));
+    }
+
+    private void clearDisplayedReport() {
+        current = null;
+        products = List.of();
+        salesDaily.getItems().clear();
+        payments.getItems().clear();
+        bestSellers.getItems().clear();
+        purchaseDaily.getItems().clear();
+        suppliers.getItems().clear();
+        inventory.getItems().clear();
+        profitability.getItems().clear();
+        metrics.getChildren().clear();
+        profitNotice.setText("");
     }
 
     private VBox card(String title, String value, String detail) {

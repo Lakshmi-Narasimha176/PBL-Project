@@ -69,8 +69,8 @@ class NotificationsCentreViewTest {
                 assertEquals("6", ((Label) findNode(view, "notifications-unread")).getText());
                 assertNotNull(findNode(view, "notifications-detail-title"));
                 assertNotNull(findNode(view, "notifications-detail-action"));
-                captureScreenshot(scene, Path.of("notifications-dashboard.png"));
-                captureScreenshot(scene, Path.of("notifications-details.png"));
+                captureScreenshot(scene, Path.of("target", "test-screenshots", "notifications-dashboard.png"));
+                captureScreenshot(scene, Path.of("target", "test-screenshots", "notifications-details.png"));
 
                 TextField search = (TextField) findNode(view, "notifications-search");
                 search.setText("milk");
@@ -106,7 +106,7 @@ class NotificationsCentreViewTest {
                                 .filter(notification -> notification.id().equals("demo-002"))
                                 .findFirst().orElseThrow().title(),
                         ((Label) findNode(view, "notifications-detail-title")).getText());
-                captureScreenshot(scene, Path.of("notifications-details.png"));
+                captureScreenshot(scene, Path.of("target", "test-screenshots", "notifications-details.png"));
                 ((Button) findNode(view, "notification-mark-read-demo-001")).fire();
                 assertEquals("5", ((Label) findNode(view, "notifications-unread")).getText());
                 assertEquals("7", ((Label) findNode(view, "notifications-resolved")).getText());
@@ -162,6 +162,7 @@ class NotificationsCentreViewTest {
             }
         }
         try {
+            java.nio.file.Files.createDirectories(path.getParent());
             ImageIO.write(image, "png", path.toFile());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to write Notifications Centre screenshot", exception);

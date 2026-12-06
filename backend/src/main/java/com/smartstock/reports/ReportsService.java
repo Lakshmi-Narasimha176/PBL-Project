@@ -59,7 +59,7 @@ public class ReportsService {
                 .map(row -> new ReportsResponse.Daily(asDate(row[0]), decimal(row[1]), number(row[2]))).toList();
         List<ReportsResponse.SupplierPurchases> supplierPurchases = entityManager.createQuery(
                 "select coalesce(supplier.name, 'Unassigned'), sum(p.totalAmount), count(p) from Purchase p "
-                        + "left join p.supplier supplier "
+                        + "left join p.supplier supplier on supplier.shop.id = :shop "
                         + "where p.shop.id = :shop and p.status <> :cancelled and p.purchasedAt >= :from "
                         + "and p.purchasedAt < :to group by supplier.name order by sum(p.totalAmount) desc",
                 Object[].class).setParameter("shop", owner.shopId()).setParameter("cancelled", PurchaseStatus.CANCELLED)

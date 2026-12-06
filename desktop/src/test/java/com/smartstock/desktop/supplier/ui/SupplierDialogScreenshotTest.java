@@ -74,7 +74,7 @@ class SupplierDialogScreenshotTest {
                         setField(dialogPane, "state", "Maharashtra");
                         setField(dialogPane, "pinCode", "400001");
                         setField(dialogPane, "productsSupplied", "Fresh produce");
-                        captureScreenshot(dialogPane.getScene(), Path.of("supplier-add-form.png"));
+                        captureScreenshot(dialogPane.getScene(), Path.of("target", "test-screenshots", "supplier-add-form.png"));
                         findButton(dialogPane, "Save supplier").fire();
                     } catch (Throwable exception) {
                         dialogFailure.set(exception);
@@ -90,7 +90,7 @@ class SupplierDialogScreenshotTest {
                     try {
                         DialogPane dialogPane = activeDialogPane();
                         assertNotNull(dialogPane);
-                        captureScreenshot(dialogPane.getScene(), Path.of("supplier-details.png"));
+                        captureScreenshot(dialogPane.getScene(), Path.of("target", "test-screenshots", "supplier-details.png"));
                         findButton(dialogPane, "Close").fire();
                     } catch (Throwable exception) {
                         dialogFailure.set(exception);
@@ -147,6 +147,7 @@ class SupplierDialogScreenshotTest {
             }
         }
         try {
+            java.nio.file.Files.createDirectories(path.getParent());
             ImageIO.write(image, "png", path.toFile());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to write supplier dialog screenshot", exception);

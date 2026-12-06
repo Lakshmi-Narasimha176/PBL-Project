@@ -2,6 +2,7 @@ package com.smartstock.desktop.notifications.model;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.Objects;
 
 public final class Notification {
@@ -12,10 +13,11 @@ public final class Notification {
     private final LocalDateTime timestamp;
     private final NotificationSeverity severity;
     private final String relatedEntity;
-    private final Integer stockQuantity;
+    private final BigDecimal stockQuantity;
     private final LocalDate expiryDate;
     private final String suggestedAction;
     private boolean read;
+    private boolean resolved;
 
     public Notification(
             String id,
@@ -29,6 +31,13 @@ public final class Notification {
             LocalDate expiryDate,
             String suggestedAction,
             boolean read) {
+        this(id, title, description, category, timestamp, severity, relatedEntity,
+                stockQuantity == null ? null : BigDecimal.valueOf(stockQuantity), expiryDate, suggestedAction, read, read);
+    }
+
+    public Notification(String id, String title, String description, NotificationCategory category,
+            LocalDateTime timestamp, NotificationSeverity severity, String relatedEntity,
+            BigDecimal stockQuantity, LocalDate expiryDate, String suggestedAction, boolean read, boolean resolved) {
         this.id = requireText(id, "id");
         this.title = requireText(title, "title");
         this.description = requireText(description, "description");
@@ -36,13 +45,14 @@ public final class Notification {
         this.timestamp = Objects.requireNonNull(timestamp, "timestamp");
         this.severity = Objects.requireNonNull(severity, "severity");
         this.relatedEntity = requireText(relatedEntity, "relatedEntity");
-        if (stockQuantity != null && stockQuantity < 0) {
+        if (stockQuantity != null && stockQuantity.signum() < 0) {
             throw new IllegalArgumentException("Stock quantity cannot be negative");
         }
         this.stockQuantity = stockQuantity;
         this.expiryDate = expiryDate;
         this.suggestedAction = requireText(suggestedAction, "suggestedAction");
         this.read = read;
+        this.resolved = resolved;
     }
 
     public String id() {
@@ -73,7 +83,7 @@ public final class Notification {
         return relatedEntity;
     }
 
-    public Integer stockQuantity() {
+    public BigDecimal stockQuantity() {
         return stockQuantity;
     }
 
@@ -88,6 +98,8 @@ public final class Notification {
     public boolean isRead() {
         return read;
     }
+
+    public boolean isResolved() { return resolved; }
 
     public void markAsRead() {
         read = true;

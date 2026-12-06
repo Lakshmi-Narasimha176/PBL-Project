@@ -16,7 +16,8 @@ public interface SaleItemRepository extends Repository<SaleItem, Long> {
     List<SaleItem> saveAll(Iterable<SaleItem> items);
 
     @Query("select i.product.id, i.product.name, i.product.sku, sum(i.quantity), sum(i.lineTotal) "
-            + "from SaleItem i where i.shop.id = :shopId and i.sale.soldAt >= :from and i.sale.soldAt < :to "
+            + "from SaleItem i where i.shop.id = :shopId and i.sale.shop.id = :shopId "
+            + "and i.sale.soldAt >= :from and i.sale.soldAt < :to "
             + "group by i.product.id, i.product.name, i.product.sku order by sum(i.quantity) desc")
     List<Object[]> topSelling(@Param("shopId") Long shopId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to, org.springframework.data.domain.Pageable pageable);

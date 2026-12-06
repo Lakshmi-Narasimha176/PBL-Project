@@ -7,9 +7,16 @@ import com.smartstock.desktop.notifications.model.NotificationReadFilter;
 import com.smartstock.desktop.notifications.model.NotificationSeverity;
 import com.smartstock.desktop.notifications.model.NotificationStatistics;
 import com.smartstock.desktop.notifications.service.NotificationService;
+import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.NotificationInfo;
+import com.smartstock.desktop.api.NotificationPage;
+import com.smartstock.desktop.api.NotificationSummary;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.concurrent.CompletableFuture;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -171,5 +178,30 @@ class NotificationServiceTest {
         assertTrue(notifications.stream().anyMatch(notification -> !notification.isRead()));
         assertTrue(notifications.stream().anyMatch(notification -> notification.expiryDate() != null));
         assertTrue(notifications.stream().anyMatch(notification -> notification.stockQuantity() != null));
+    }
+
+    @Test
+    void mapsAuthenticatedRowsAndKeepsServerInstantsInTheDesktopLocalZone() {
+        Instant createdAt = Instant.parse("2026-12-06T08:00:00Z");
+        NotificationInfo info = new NotificationInfo(17L, "LOW_STOCK", "Rice low", "Below threshold",
+                "WARNING", "PRODUCT", 7L, createdAt, null, null);
+        BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listNotifications")) return CompletableFuture.completedFuture(
+                            new NotificationPage(List.of(info), 1L, 1, 0, 20, null));
+                    if (method.getName().equals("notificationSummary")) return CompletableFuture.completedFuture(
+                            new NotificationSummary(1, 1, 0, 0));
+                    return CompletableFuture.failedFuture(new UnsupportedOperationException(method.getName()));
+                });
+
+        NotificationService remote = new NotificationService(api);
+        NotificationService.NotificationPageState state = remote.refresh(0, 20, "", null, null,
+                NotificationReadFilter.ALL).join();
+
+        assertEquals(1, state.notifications().size());
+        assertEquals("17", state.notifications().getFirst().id());
+        assertEquals(LocalDateTime.ofInstant(createdAt, ZoneId.systemDefault()),
+                state.notifications().getFirst().timestamp());
+        assertEquals(1, state.statistics().unreadNotifications());
     }
 }

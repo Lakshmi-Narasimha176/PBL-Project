@@ -24,6 +24,47 @@ public interface BackendApi {
 
     CompletableFuture<ProductInfo> deactivateProduct(Long productId);
 
+    default CompletableFuture<List<SupplierInfo>> listSuppliers() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<SupplierInfo> getSupplier(Long supplierId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<SupplierInfo> createSupplier(SupplierRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<SupplierInfo> updateSupplier(Long supplierId, SupplierRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<SupplierInfo> setSupplierActive(Long supplierId, boolean active) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<SupplierPurchasePage> supplierPurchaseHistory(Long supplierId, int page, int size) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<NotificationPage> listNotifications(int page, int size, String type,
+            String severity, Boolean read, Boolean resolved, String search) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<NotificationInfo> getNotification(Long notificationId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<NotificationSummary> notificationSummary() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<NotificationInfo> markNotificationRead(Long notificationId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<Integer> markAllNotificationsRead() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<NotificationInfo> resolveNotification(Long notificationId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+    default CompletableFuture<Integer> resolveAllNotifications() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Notifications API is unavailable."));
+    }
+
     default CompletableFuture<SaleInfo> createSale(SaleRequest request) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Sales API is unavailable."));
     }
@@ -50,6 +91,8 @@ public interface BackendApi {
             AiDtos.ProcurementRecommendationsRequest request);
 
     Optional<ShopProfile> currentProfile();
+
+    default void setUnauthorizedHandler(Runnable handler) { }
 
     void logout();
 }

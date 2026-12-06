@@ -308,6 +308,47 @@ class BackendApiClientTest {
     }
 
     @Test
+    void supplierCrudStatusAndPurchaseHistoryUseAuthenticatedApi() throws Exception {
+        AtomicInteger authenticatedCalls = new AtomicInteger();
+        AtomicReference<String> createBody = new AtomicReference<>();
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+                return;
+            }
+            assertEquals("Bearer test-access-token", exchange.getRequestHeaders().getFirst("Authorization"));
+            authenticatedCalls.incrementAndGet();
+            String supplier = "{\"id\":12,\"name\":\"Aarav Foods\",\"contactPerson\":\"Aarav Mehta\","
+                    + "\"phoneNumber\":\"9876543210\",\"emailAddress\":\"aarav@example.com\",\"fullAddress\":\"12 Main Road\","
+                    + "\"city\":\"Pune\",\"state\":\"Maharashtra\",\"pinCode\":\"411001\",\"productsSupplied\":\"Rice\","
+                    + "\"paymentTerms\":\"30 Days\",\"additionalNotes\":\"\",\"active\":true,\"createdAt\":\"2026-12-01T00:00:00Z\"}";
+            if ("/api/v1/suppliers".equals(path) && "GET".equals(exchange.getRequestMethod())) {
+                respond(exchange, 200, "[" + supplier + "]");
+            } else if (path.equals("/api/v1/suppliers") && "POST".equals(exchange.getRequestMethod())) {
+                createBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, supplier);
+            } else if (path.equals("/api/v1/suppliers/12/purchases")) {
+                respond(exchange, 200, "{\"content\":[],\"page\":{\"size\":20,\"number\":0,\"totalElements\":0,\"totalPages\":0}}");
+            } else {
+                respond(exchange, 200, supplier);
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        var request = new SupplierRequest("Aarav Foods", "Aarav Mehta", "9876543210", "aarav@example.com",
+                "12 Main Road", "Pune", "Maharashtra", "411001", "Rice", "30 Days", "");
+        assertEquals(12L, client.listSuppliers().get(3, TimeUnit.SECONDS).getFirst().id());
+        assertEquals(12L, client.getSupplier(12L).get(3, TimeUnit.SECONDS).id());
+        assertEquals(12L, client.createSupplier(request).get(3, TimeUnit.SECONDS).id());
+        assertEquals(12L, client.updateSupplier(12L, request).get(3, TimeUnit.SECONDS).id());
+        assertEquals(12L, client.setSupplierActive(12L, false).get(3, TimeUnit.SECONDS).id());
+        assertEquals(0L, client.supplierPurchaseHistory(12L, 0, 20).get(3, TimeUnit.SECONDS).totalElements());
+        assertTrue(createBody.get().contains("\"name\":\"Aarav Foods\""));
+        assertEquals(6, authenticatedCalls.get());
+    }
+
+    @Test
     void billingBackendRejectionIsReturnedOnceWithoutRetry() throws Exception {
         AtomicInteger attempts = new AtomicInteger();
         startServer(exchange -> {
@@ -377,6 +418,50 @@ class BackendApiClientTest {
                         java.math.BigDecimal.TEN)), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, "CASH")).join());
         assertTrue(failure.getCause() instanceof java.io.IOException);
         assertEquals(0, saleRequests.get());
+    }
+
+    @Test
+    void notificationsUseAuthenticatedApiAndMapPaginationAndSummary() throws Exception {
+        AtomicReference<String> requestedPath = new AtomicReference<>();
+        AtomicReference<String> notificationPath = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            requestedPath.set(exchange.getRequestURI().toASCIIString());
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/notifications".equals(path)) {
+                notificationPath.set(requestedPath.get());
+                respond(exchange, 200, """
+                        {"content":[{"id":17,"type":"LOW_STOCK","title":"Rice low",
+                          "message":"Rice is below threshold","severity":"WARNING",
+                          "relatedEntityType":"PRODUCT","relatedEntityId":7,
+                          "createdAt":"2026-12-06T08:00:00Z","readAt":null,"resolvedAt":null}],
+                         "totalElements":1,"totalPages":1,"number":0,"size":20}
+                        """);
+            } else if ("/api/v1/notifications/summary".equals(path)) {
+                respond(exchange, 200, """
+                        {"totalNotifications":1,"unreadNotifications":1,
+                         "criticalAlerts":0,"readResolvedNotifications":0}
+                        """);
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        NotificationPage page = client.listNotifications(0, 20, "LOW_STOCK", null, false, null, "rice & milk")
+                .get(3, TimeUnit.SECONDS);
+        NotificationSummary summary = client.notificationSummary().get(3, TimeUnit.SECONDS);
+
+        assertEquals(17L, page.content().getFirst().id());
+        assertEquals("LOW_STOCK", page.content().getFirst().type());
+        assertEquals(1L, page.totalElements());
+        assertTrue(notificationPath.get().contains("search=rice+%26+milk"));
+        assertEquals(1L, summary.unreadNotifications());
+        assertEquals("Bearer test-access-token", authorization.get());
     }
 
     private static String productJson() {

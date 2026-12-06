@@ -53,6 +53,11 @@ class DashboardViewTest {
                                         new ReportsInfo.Purchases(java.math.BigDecimal.ZERO, 0, java.util.List.of(),
                                                 java.util.List.of()), false, "Unavailable"));
                         if (method.getName().equals("listProducts")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<ProductInfo>of());
+                        if (method.getName().equals("listSuppliers")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of());
+                        if (method.getName().equals("listNotifications")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new com.smartstock.desktop.api.NotificationPage(java.util.List.of(), 0L, 0, 0, 20, null));
+                        if (method.getName().equals("notificationSummary")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new com.smartstock.desktop.api.NotificationSummary(0, 0, 0, 0));
                         return null;
                     });
             DashboardView dashboard = new DashboardView(
@@ -89,7 +94,7 @@ class DashboardViewTest {
                 scene.getRoot().layout();
                 assertNotNull(findNode(dashboard, "supplier-table"));
                 ((TextField) findNode(dashboard, "supplier-search")).setText("Aarav");
-                assertEquals(1, ((javafx.scene.control.TableView<?>)
+                assertEquals(0, ((javafx.scene.control.TableView<?>)
                         findNode(dashboard, "supplier-table")).getItems().size());
 
                 ((Button) findNode(dashboard, "workspace-nav-notifications")).fire();
@@ -98,8 +103,8 @@ class DashboardViewTest {
                 assertNotNull(findNode(dashboard, "notifications-root"));
                 TextField notificationSearch = (TextField) findNode(dashboard, "notifications-search");
                 notificationSearch.setText("milk");
-                assertEquals("1 item",
-                        ((javafx.scene.control.Label) findNode(dashboard, "notifications-result-count")).getText());
+                assertTrue(((com.smartstock.desktop.notifications.ui.NotificationsCentreView)
+                        findNode(dashboard, "notifications-root")).notificationService().isRemote());
 
                 ((Button) findNode(dashboard, "workspace-nav-settings")).fire();
                 scene.getRoot().applyCss();

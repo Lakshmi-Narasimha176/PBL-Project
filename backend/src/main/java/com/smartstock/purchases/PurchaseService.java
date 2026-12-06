@@ -10,6 +10,7 @@ import com.smartstock.entities.Shop;
 import com.smartstock.entities.StockMovement;
 import com.smartstock.entities.StockMovementType;
 import com.smartstock.entities.Supplier;
+import com.smartstock.notifications.NotificationService;
 import com.smartstock.products.ProductNotFoundException;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
@@ -30,6 +31,7 @@ import java.util.TreeMap;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -42,6 +44,7 @@ public class PurchaseService {
     private final PurchaseRepository purchases;
     private final PurchaseItemRepository items;
     private final StockMovementRepository movements;
+    private final NotificationService notifications;
 
     public PurchaseService(
             ShopRepository shops,
@@ -50,12 +53,25 @@ public class PurchaseService {
             PurchaseRepository purchases,
             PurchaseItemRepository items,
             StockMovementRepository movements) {
+        this(shops, suppliers, products, purchases, items, movements, null);
+    }
+
+    @Autowired
+    public PurchaseService(
+            ShopRepository shops,
+            SupplierRepository suppliers,
+            ProductRepository products,
+            PurchaseRepository purchases,
+            PurchaseItemRepository items,
+            StockMovementRepository movements,
+            NotificationService notifications) {
         this.shops = shops;
         this.suppliers = suppliers;
         this.products = products;
         this.purchases = purchases;
         this.items = items;
         this.movements = movements;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -79,6 +95,8 @@ public class PurchaseService {
                 request.additionalCharges(),
                 totals.total()));
         saveItems(owner.shopId(), shop, purchase, request.items(), lockedProducts);
+        if (notifications != null) notifications.purchaseCreated(
+                shop, purchase.getId(), supplier == null ? null : supplier.getName());
         return details(owner.shopId(), purchase);
     }
 
@@ -118,12 +136,16 @@ public class PurchaseService {
             throw new InvalidPurchaseException(exception.getMessage());
         }
         purchases.save(purchase);
+        if (notifications != null) {
+            notifications.purchaseStatusChanged(purchase.getShop(), purchaseId, "ordered", "was marked as ordered.");
+        }
         return details(owner.shopId(), purchase);
     }
 
     @Transactional
     public PurchaseResponse receive(ShopOwnerPrincipal owner, Long purchaseId, ReceivePurchaseRequest request) {
         Purchase purchase = lockPurchase(owner.shopId(), purchaseId);
+        PurchaseStatus previousStatus = purchase.getStatus();
         if (purchase.getStatus() == PurchaseStatus.CANCELLED) {
             throw new InvalidPurchaseException("This purchase cannot receive additional stock.");
         }
@@ -155,11 +177,13 @@ public class PurchaseService {
 
         boolean anyReceived = false;
         boolean allReceived = true;
+        boolean stockReceived = false;
         for (PurchaseItem item : purchaseItems) {
             ReceivePurchaseRequest.Item requestItem = receiptByItem.get(item.getId());
             BigDecimal targetReceived = requestItem == null ? item.getReceivedQuantity() : requestItem.receivedQuantity();
             BigDecimal delta = targetReceived.subtract(item.getReceivedQuantity());
             if (delta.signum() > 0) {
+                stockReceived = true;
                 item.receive(delta);
                 Product product = lockedProducts.get(item.getProduct().getId());
                 movements.save(new StockMovement(
@@ -171,6 +195,8 @@ public class PurchaseService {
                         item,
                         null,
                         "Purchase #" + purchaseId + " receipt"));
+                if (notifications != null) notifications.stockChanged(product,
+                        movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId()));
                 product.updatePurchasePrice(item.getUnitCost());
                 products.save(product);
             }
@@ -183,6 +209,12 @@ public class PurchaseService {
             purchase.markReceived(PurchaseStatus.PARTIALLY_RECEIVED);
         }
         purchases.save(purchase);
+        if (notifications != null && (previousStatus != purchase.getStatus() || stockReceived)) {
+            notifications.purchaseStatusChanged(purchase.getShop(), purchaseId,
+                    purchase.getStatus().name().toLowerCase(java.util.Locale.ROOT),
+                    stockReceived ? "stock receipt was recorded; status is " + purchase.getStatus() + "."
+                            : "status changed from " + previousStatus + " to " + purchase.getStatus() + ".");
+        }
         return details(owner.shopId(), purchase);
     }
 
@@ -195,6 +227,8 @@ public class PurchaseService {
             throw new InvalidPurchaseException(exception.getMessage());
         }
         purchases.save(purchase);
+        if (notifications != null) notifications.purchaseStatusChanged(
+                purchase.getShop(), purchaseId, "cancelled", "was cancelled.");
         return details(owner.shopId(), purchase);
     }
 
@@ -208,12 +242,22 @@ public class PurchaseService {
             throw new InvalidPurchaseException(exception.getMessage());
         }
         purchases.save(purchase);
+        if (notifications != null) notifications.purchaseStatusChanged(
+                purchase.getShop(), purchaseId, "payment updated", "payment status was updated to "
+                        + request.paymentStatus() + ".");
         return details(owner.shopId(), purchase);
     }
 
     @Transactional(readOnly = true)
     public PurchaseResponse get(ShopOwnerPrincipal owner, Long purchaseId) {
         return details(owner.shopId(), findPurchase(owner.shopId(), purchaseId));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PurchaseResponse> listSupplierHistory(ShopOwnerPrincipal owner, Long supplierId, Pageable pageable) {
+        suppliers.findByShop_IdAndId(owner.shopId(), supplierId).orElseThrow(SupplierNotFoundException::new);
+        return purchases.findAllByShop_IdAndSupplier_IdOrderByPurchasedAtDesc(owner.shopId(), supplierId, pageable)
+                .map(purchase -> details(owner.shopId(), purchase));
     }
 
     @Transactional(readOnly = true)
@@ -377,8 +421,12 @@ public class PurchaseService {
         if (supplierId == null) {
             return null;
         }
-        return suppliers.findByShop_IdAndId(shopId, supplierId)
+        Supplier supplier = suppliers.findByShop_IdAndId(shopId, supplierId)
                 .orElseThrow(() -> new InvalidPurchaseException("The selected supplier was not found in this shop."));
+        if (!supplier.isActive()) {
+            throw new InvalidPurchaseException("The selected supplier is inactive.");
+        }
+        return supplier;
     }
 
     private Shop getOwnerShop(ShopOwnerPrincipal owner) {

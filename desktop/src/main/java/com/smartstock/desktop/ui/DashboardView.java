@@ -210,7 +210,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void showSuppliers() {
         if (supplierManagementView == null) {
-            supplierManagementView = new SupplierManagementView(new SupplierService(), true);
+            supplierManagementView = new SupplierManagementView(new SupplierService(backendApi), true);
         }
         supplierManagementView.setId("supplier-root");
         supplierManagementView.getStyleClass().add("supplier-integrated");
@@ -219,7 +219,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void showNotifications() {
         if (notificationsCentreView == null) {
-            notificationsCentreView = new NotificationsCentreView(true);
+            notificationsCentreView = new NotificationsCentreView(backendApi, true);
         }
         showIntegratedModule(notificationsCentreView);
     }

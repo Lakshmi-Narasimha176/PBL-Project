@@ -1,5 +1,6 @@
 package com.smartstock.desktop.notifications.ui;
 
+import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.notifications.model.Notification;
 import com.smartstock.desktop.notifications.model.NotificationCategory;
 import com.smartstock.desktop.notifications.model.NotificationReadFilter;
@@ -23,10 +24,15 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
+import javafx.application.Platform;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
 
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 public final class NotificationsCentreView extends BorderPane {
@@ -49,14 +55,21 @@ public final class NotificationsCentreView extends BorderPane {
     private final Label resultCount = new Label();
     private final Button markAllReadButton = new Button("Mark all as read");
     private final Button clearAllButton = new Button("Clear all");
+    private final Button refreshButton = new Button("Refresh");
+    private final Button previousPageButton = new Button("Previous");
+    private final Button nextPageButton = new Button("Next");
+    private final Label pageLabel = new Label();
+    private final Label dataStatus = new Label();
+    private final AtomicLong refreshGeneration = new AtomicLong();
+    private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(300));
+    private List<Notification> displayedNotifications = List.of();
+    private int currentPage;
+    private int totalPages = 1;
+    private long totalElements;
     private Notification selectedNotification;
 
-    public NotificationsCentreView() {
-        this(new NotificationService(), false);
-    }
-
-    public NotificationsCentreView(boolean embedded) {
-        this(new NotificationService(), embedded);
+    public NotificationsCentreView(BackendApi api, boolean embedded) {
+        this(new NotificationService(api), embedded);
     }
 
     public NotificationsCentreView(NotificationService notificationService) {
@@ -75,6 +88,7 @@ public final class NotificationsCentreView extends BorderPane {
                             BooleanSupplier clearConfirmation) {
         this.notificationService = Objects.requireNonNull(notificationService);
         this.clearConfirmation = clearConfirmation == null ? this::confirmClearAll : clearConfirmation;
+        searchDebounce.setOnFinished(event -> resetAndRefresh());
         getStyleClass().addAll("notifications-shell",
                 embedded ? "notifications-embedded" : "notifications-standalone");
         setId("notifications-root");
@@ -117,7 +131,8 @@ public final class NotificationsCentreView extends BorderPane {
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-        Label prototypeNote = new Label("LOCAL PROTOTYPE\nIllustrative data only");
+        Label prototypeNote = new Label(notificationService.isRemote()
+                ? "SAVED BUSINESS\nEVENTS" : "TEST FIXTURE\nIllustrative data only");
         prototypeNote.getStyleClass().add("notifications-sidebar-note");
         sidebar.getChildren().addAll(brand, section, activePage, spacer, prototypeNote);
         return sidebar;
@@ -133,7 +148,7 @@ public final class NotificationsCentreView extends BorderPane {
         content.setPadding(new Insets(24, 30, 34, 30));
         content.getChildren().addAll(
                 createPageHeading(),
-                createDemoNotice(),
+                createDataNotice(),
                 createSummaryCards(),
                 createFilters(),
                 createNotificationWorkspace());
@@ -156,15 +171,23 @@ public final class NotificationsCentreView extends BorderPane {
         breadcrumb.getStyleClass().add("notifications-top-caption");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label badge = new Label("DEMO DATA");
-        badge.getStyleClass().add("notifications-demo-badge");
+        dataStatus.getStyleClass().add("notifications-top-caption");
+        refreshButton.getStyleClass().add("notifications-secondary-button");
+        refreshButton.setId("notifications-refresh");
+        refreshButton.setOnAction(event -> { searchDebounce.stop(); currentPage = 0; refresh(); });
         markAllReadButton.getStyleClass().add("notifications-primary-button");
         markAllReadButton.setId("notifications-mark-all-read");
         markAllReadButton.setOnAction(event -> {
-            notificationService.markAllAsRead();
-            refresh();
+            if (notificationService.isRemote()) {
+                dataStatus.setText("Updating read status…");
+                notificationService.markAllAsReadRemote().whenComplete((count, failure) ->
+                        Platform.runLater(() -> { if (failure != null) showError(failure); else refresh(); }));
+            } else {
+                notificationService.markAllAsRead();
+                refresh();
+            }
         });
-        topBar.getChildren().addAll(breadcrumb, spacer, badge, markAllReadButton);
+        topBar.getChildren().addAll(breadcrumb, spacer, dataStatus, refreshButton, markAllReadButton);
         return topBar;
     }
 
@@ -174,19 +197,21 @@ public final class NotificationsCentreView extends BorderPane {
         eyebrow.getStyleClass().add("notifications-eyebrow");
         Label title = new Label("Notifications Centre");
         title.getStyleClass().add("notifications-page-heading");
-        Label description = new Label("Review illustrative stock, supplier and procurement updates in one place.");
+        Label description = new Label("Review saved stock, supplier and purchase updates in one place.");
         description.getStyleClass().add("notifications-page-description");
         heading.getChildren().addAll(eyebrow, title, description);
         return heading;
     }
 
-    private HBox createDemoNotice() {
+    private HBox createDataNotice() {
         HBox note = new HBox(10);
         note.getStyleClass().add("notifications-demo-note");
         note.setAlignment(Pos.CENTER_LEFT);
         Label icon = new Label("i");
         icon.getStyleClass().add("notifications-demo-note-icon");
-        Label message = new Label("Demonstration data only — not generated from actual inventory, supplier activity or AI analysis.");
+        Label message = new Label(notificationService.isRemote()
+                ? "Notifications are saved from business events and refreshed from the authenticated shop account."
+                : "Demonstration data only — not generated from actual business events.");
         message.getStyleClass().add("notifications-demo-note-text");
         message.setWrapText(true);
         note.getChildren().addAll(icon, message);
@@ -197,7 +222,7 @@ public final class NotificationsCentreView extends BorderPane {
         HBox cards = new HBox(12);
         cards.getStyleClass().add("notifications-summary-grid");
         cards.getChildren().addAll(
-                summaryCard("TOTAL NOTIFICATIONS", totalValue, "All sample updates", "notifications-metric-neutral"),
+                summaryCard("TOTAL NOTIFICATIONS", totalValue, "Saved notification history", "notifications-metric-neutral"),
                 summaryCard("UNREAD", unreadValue, "Awaiting review", "notifications-metric-green"),
                 summaryCard("CRITICAL ALERTS", criticalValue, "Require attention", "notifications-metric-red"),
                 summaryCard("READ / RESOLVED", resolvedValue, "Reviewed notifications", "notifications-metric-blue"));
@@ -253,9 +278,18 @@ public final class NotificationsCentreView extends BorderPane {
         clearAllButton.getStyleClass().add("notifications-secondary-button");
         clearAllButton.setOnAction(event -> {
             if (clearConfirmation.getAsBoolean()) {
-                notificationService.clearAll();
-                selectedNotification = null;
-                refresh();
+                if (notificationService.isRemote()) {
+                    dataStatus.setText("Dismissing notifications…");
+                    notificationService.resolveAllRemote().whenComplete((count, failure) ->
+                            Platform.runLater(() -> {
+                                if (failure != null) showError(failure);
+                                else { selectedNotification = null; currentPage = 0; refresh(); }
+                            }));
+                } else {
+                    notificationService.clearAll();
+                    selectedNotification = null;
+                    refresh();
+                }
             }
         });
         sectionHeader.getChildren().addAll(title, resultCount, spacer, clearAllButton);
@@ -266,7 +300,15 @@ public final class NotificationsCentreView extends BorderPane {
         listPanel.getStyleClass().add("notifications-list-panel");
         notificationCards.setId("notifications-list");
         notificationCards.getStyleClass().add("notifications-card-list");
-        listPanel.getChildren().add(notificationCards);
+        HBox pagination = new HBox(8);
+        pagination.setAlignment(Pos.CENTER_RIGHT);
+        previousPageButton.setId("notifications-previous-page");
+        nextPageButton.setId("notifications-next-page");
+        pageLabel.setId("notifications-page-label");
+        previousPageButton.setOnAction(event -> { if (currentPage > 0) { currentPage--; refresh(); } });
+        nextPageButton.setOnAction(event -> { if (currentPage + 1 < totalPages) { currentPage++; refresh(); } });
+        pagination.getChildren().addAll(previousPageButton, pageLabel, nextPageButton);
+        listPanel.getChildren().addAll(notificationCards, pagination);
         HBox.setHgrow(listPanel, Priority.ALWAYS);
 
         detailPanel.setId("notifications-details");
@@ -297,28 +339,89 @@ public final class NotificationsCentreView extends BorderPane {
                 NotificationReadFilter.READ.label());
         readFilter.getSelectionModel().selectFirst();
 
-        searchField.textProperty().addListener((observable, oldValue, newValue) -> refresh());
-        categoryFilter.valueProperty().addListener((observable, oldValue, newValue) -> refresh());
-        severityFilter.valueProperty().addListener((observable, oldValue, newValue) -> refresh());
-        readFilter.valueProperty().addListener((observable, oldValue, newValue) -> refresh());
+        searchField.textProperty().addListener((observable, oldValue, newValue) -> {
+            if (notificationService.isRemote()) searchDebounce.playFromStart();
+            else resetAndRefresh();
+        });
+        categoryFilter.valueProperty().addListener((observable, oldValue, newValue) -> resetAndRefresh());
+        severityFilter.valueProperty().addListener((observable, oldValue, newValue) -> resetAndRefresh());
+        readFilter.valueProperty().addListener((observable, oldValue, newValue) -> resetAndRefresh());
     }
 
     private void refresh() {
         NotificationCategory category = selectedCategory();
         NotificationSeverity severity = selectedSeverity();
         NotificationReadFilter status = selectedReadFilter();
-        List<Notification> filtered = notificationService.filter(
-                searchField.getText(), category, severity, status);
+        if (notificationService.isRemote()) {
+            long generation = refreshGeneration.incrementAndGet();
+            dataStatus.setText("Loading notifications…");
+            refreshButton.setDisable(true);
+            notificationService.refresh(currentPage, 20, searchField.getText(), category, severity, status)
+                    .whenComplete((state, failure) -> Platform.runLater(() -> {
+                        if (generation != refreshGeneration.get()) return;
+                        refreshButton.setDisable(false);
+                        if (failure != null) {
+                            showError(failure);
+                            renderUnavailable();
+                        } else {
+                            totalPages = Math.max(1, state.totalPages());
+                            currentPage = state.page();
+                            totalElements = state.totalElements();
+                            dataStatus.setText("Saved notifications · refreshed");
+                            renderState(state.notifications(), state.statistics());
+                        }
+                    }));
+            return;
+        }
+        List<Notification> filtered = notificationService.filter(searchField.getText(), category, severity, status);
         NotificationStatistics statistics = notificationService.statistics();
+        totalPages = 1;
+        currentPage = 0;
+        totalElements = filtered.size();
+        renderState(filtered, statistics);
+    }
+
+    private void resetAndRefresh() { currentPage = 0; refresh(); }
+
+    private void renderState(List<Notification> filtered, NotificationStatistics statistics) {
         totalValue.setText(Integer.toString(statistics.totalNotifications()));
         unreadValue.setText(Integer.toString(statistics.unreadNotifications()));
         criticalValue.setText(Integer.toString(statistics.criticalAlerts()));
         resolvedValue.setText(Integer.toString(statistics.readResolvedNotifications()));
-        resultCount.setText(filtered.size() + (filtered.size() == 1 ? " item" : " items"));
+        resultCount.setText(notificationService.isRemote()
+                ? "Showing " + filtered.size() + " of " + totalElements
+                : filtered.size() + (filtered.size() == 1 ? " item" : " items"));
         clearAllButton.setDisable(statistics.totalNotifications() == 0);
         markAllReadButton.setDisable(statistics.unreadNotifications() == 0);
+        pageLabel.setText("Page " + (currentPage + 1) + " of " + totalPages);
+        previousPageButton.setDisable(!notificationService.isRemote() || currentPage == 0);
+        nextPageButton.setDisable(!notificationService.isRemote() || currentPage + 1 >= totalPages);
+        displayedNotifications = List.copyOf(filtered);
         renderCards(filtered);
         renderDetails();
+    }
+
+    private void renderUnavailable() {
+        dataStatus.setText("Could not load notifications");
+        totalValue.setText("—");
+        unreadValue.setText("—");
+        criticalValue.setText("—");
+        resolvedValue.setText("—");
+        displayedNotifications = List.of();
+        selectedNotification = null;
+        notificationCards.getChildren().setAll(new Label("Notifications could not be loaded. Refresh to try again."));
+        resultCount.setText("Unavailable");
+        detailPanel.getChildren().clear();
+        Label detailError = new Label("Notification details are unavailable until the list refresh succeeds.");
+        detailError.setId("notifications-details-unavailable");
+        detailError.setWrapText(true);
+        detailPanel.getChildren().add(detailError);
+    }
+
+    private void showError(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+        dataStatus.setText(cause.getMessage() == null ? "Notification request failed" : cause.getMessage());
     }
 
     private void renderCards(List<Notification> notifications) {
@@ -350,7 +453,8 @@ public final class NotificationsCentreView extends BorderPane {
         }
         card.setOnMouseClicked(event -> {
             selectedNotification = notification;
-            refresh();
+            renderCards(displayedNotifications);
+            renderDetails();
         });
 
         Label categoryIcon = new Label(notification.category().icon());
@@ -383,8 +487,14 @@ public final class NotificationsCentreView extends BorderPane {
         markRead.getStyleClass().add("notifications-card-action");
         markRead.setDisable(notification.isRead());
         markRead.setOnAction(event -> {
-            notificationService.markAsRead(notification.id());
-            refresh();
+            if (notificationService.isRemote()) {
+                markRead.setDisable(true);
+                notificationService.markAsReadRemote(notification.id()).whenComplete((updated, failure) ->
+                        Platform.runLater(() -> { if (failure != null) showError(failure); refresh(); }));
+            } else {
+                notificationService.markAsRead(notification.id());
+                refresh();
+            }
         });
         actions.getChildren().addAll(severity, readStatus, markRead);
         card.getChildren().addAll(categoryIcon, body, actions);
@@ -423,7 +533,7 @@ public final class NotificationsCentreView extends BorderPane {
                 detailField("DATE & TIME", FULL_DATE_TIME.format(notification.timestamp())),
                 detailField("RELATED PRODUCT / SUPPLIER", notification.relatedEntity()),
                 detailField("STOCK QUANTITY", notification.stockQuantity() == null
-                        ? "Not applicable" : notification.stockQuantity() + " (illustrative)"),
+                        ? "Not included" : notification.stockQuantity().stripTrailingZeros().toPlainString()),
                 detailField("EXPIRY DATE", notification.expiryDate() == null
                         ? "Not applicable" : notification.expiryDate().toString()));
         Label actionTitle = new Label("SUGGESTED ACTION");
@@ -432,7 +542,7 @@ public final class NotificationsCentreView extends BorderPane {
         actionText.setId("notifications-detail-action");
         actionText.getStyleClass().add("notifications-suggested-action");
         actionText.setWrapText(true);
-        Label status = new Label(notification.isRead() ? "Read / resolved" : "Unread");
+        Label status = new Label(notification.isResolved() ? "Resolved" : notification.isRead() ? "Read" : "Unread");
         status.setId("notifications-detail-status");
         status.getStyleClass().addAll("notifications-read-status",
                 notification.isRead() ? "notifications-status-read" : "notifications-status-unread");
@@ -488,8 +598,11 @@ public final class NotificationsCentreView extends BorderPane {
     }
 
     private boolean confirmClearAll() {
+        String message = notificationService.isRemote()
+                ? "Dismiss all notifications? They will remain in notification history."
+                : "Clear all demonstration notifications? This only changes this in-memory test fixture.";
         Alert confirmation = new Alert(Alert.AlertType.CONFIRMATION,
-                "Clear all demonstration notifications? This only changes this in-memory prototype.",
+                message,
                 ButtonType.CANCEL, ButtonType.OK);
         confirmation.setTitle("Clear notifications");
         confirmation.setHeaderText("Clear all notifications?");

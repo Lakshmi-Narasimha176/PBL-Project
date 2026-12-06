@@ -71,7 +71,7 @@ final class SupplierDetailsDialog {
         Label historyTitle = new Label("Purchase history");
         historyTitle.getStyleClass().add("supplier-form-section-heading");
         Label historyCaption = new Label(
-                "Illustrative purchase and payment data only; not connected to real transactions.");
+                "Showing the latest purchase-history page (up to 100 saved records). Partial payment balances are not stored.");
         historyCaption.getStyleClass().add("supplier-demo-note");
         historyCaption.setWrapText(true);
         TableView<PurchaseRecord> purchases = createPurchaseTable(supplier.purchaseHistory());
@@ -85,10 +85,10 @@ final class SupplierDetailsDialog {
                 .map(SupplierFormat::date).orElse("—");
 
         HBox metrics = new HBox(12,
-                detailMetric("TOTAL PURCHASE VALUE", "INR " + SupplierFormat.money(totalValue)),
-                detailMetric("PURCHASES", Integer.toString(supplier.purchaseHistory().size())),
+                detailMetric("VALUE SHOWN", "INR " + SupplierFormat.money(totalValue)),
+                detailMetric("PURCHASES SHOWN", Integer.toString(supplier.purchaseHistory().size())),
                 detailMetric("LAST PURCHASE", lastPurchase),
-                detailMetric("PENDING PAYMENT", "INR " + SupplierFormat.money(pendingValue)));
+                detailMetric("UNPAID (EXCL. PARTIAL)", "INR " + SupplierFormat.money(pendingValue)));
         metrics.getChildren().forEach(node -> HBox.setHgrow(node, Priority.ALWAYS));
         content.getChildren().addAll(informationTitle, information, historyTitle,
                 historyCaption, purchases, metrics);
@@ -100,12 +100,12 @@ final class SupplierDetailsDialog {
         table.setId("supplier-purchase-history");
         table.getStyleClass().add("supplier-table");
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPlaceholder(new Label("No mock purchase records for this supplier."));
+        table.setPlaceholder(new Label("No purchase history recorded for this supplier."));
         table.getColumns().setAll(
                 column("Purchase reference", PurchaseRecord::reference, 1.0),
                 column("Purchase date", purchase -> SupplierFormat.date(purchase.purchaseDate()), 1.0),
                 column("Products", PurchaseRecord::products, 1.4),
-                column("Quantity", purchase -> Integer.toString(purchase.quantity()), 0.6),
+                column("Quantity", purchase -> purchase.quantity().stripTrailingZeros().toPlainString(), 0.6),
                 column("Amount", purchase -> "INR " + SupplierFormat.money(purchase.amount()), 0.9),
                 column("Payment status", purchase -> purchase.paymentStatus().label(), 0.9));
         table.getItems().setAll(history);

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
@@ -15,6 +16,7 @@ import com.smartstock.entities.Purchase;
 import com.smartstock.entities.PurchaseItem;
 import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.entities.Shop;
+import com.smartstock.entities.Supplier;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.PurchaseRepository;
@@ -153,6 +155,24 @@ class PurchaseServiceTest {
         assertEquals(new BigDecimal("7.2500"), result.totalAmount());
         assertEquals(0, result.items().getFirst().receivedQuantity().compareTo(BigDecimal.ZERO));
         verify(movements, never()).save(any());
+    }
+
+    @Test
+    void deactivatedSupplierCannotBeSelectedForNewPurchase() {
+        ShopOwnerPrincipal owner = new ShopOwnerPrincipal(4L, SHOP_ID);
+        Supplier inactive = new Supplier(shop, "Seasonal Supplier");
+        inactive.setActive(false);
+        when(shops.findByIdAndOwner_Id(SHOP_ID, 4L)).thenReturn(Optional.of(shop));
+        when(suppliers.findByShop_IdAndId(SHOP_ID, 77L)).thenReturn(Optional.of(inactive));
+
+        org.junit.jupiter.api.Assertions.assertThrows(InvalidPurchaseException.class, () -> service.create(owner,
+                new PurchaseRequest(77L, Instant.parse("2026-12-06T00:00:00Z"), null, null,
+                        PaymentStatus.UNPAID, null, null, BigDecimal.ZERO,
+                        List.of(new PurchaseRequest.Item(PRODUCT_ID, BigDecimal.ONE, BigDecimal.ONE,
+                                BigDecimal.ZERO, BigDecimal.ZERO)))));
+
+        verify(purchases, never()).save(any(Purchase.class));
+        verifyNoInteractions(products);
     }
 
     private void setUpReceiveMocks() {
