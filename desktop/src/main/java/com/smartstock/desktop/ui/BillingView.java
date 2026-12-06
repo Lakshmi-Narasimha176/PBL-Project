@@ -12,6 +12,7 @@ import com.smartstock.desktop.billing.model.Invoice;
 import com.smartstock.desktop.billing.model.InvoiceItem;
 import com.smartstock.desktop.billing.model.PaymentMethod;
 import com.smartstock.desktop.billing.model.Product;
+import com.smartstock.desktop.billing.model.SaleAmounts;
 import com.smartstock.desktop.billing.service.BillingService;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -94,6 +95,7 @@ public final class BillingView extends VBox {
     private LocalDateTime invoiceCreatedAt;
     private Invoice completedInvoice;
     private BillingTotals currentTotals;
+    private SaleAmounts currentSaleAmounts;
     private SaleRequest pendingRequest;
     private boolean saleOutcomeUncertain;
     private boolean saleInFlight;
@@ -656,6 +658,7 @@ public final class BillingView extends VBox {
         boolean discountValid = true;
         if (cartItems.isEmpty()) {
             currentTotals = null;
+            currentSaleAmounts = null;
             subtotalValue.setText(formatCurrency(ZERO));
             discountValue.setText(formatCurrency(ZERO));
             taxableValue.setText(formatCurrency(ZERO));
@@ -667,15 +670,28 @@ public final class BillingView extends VBox {
             try {
                 BigDecimal discount = readBillDiscount();
                 currentTotals = billingService.summarize(discount, backendApi == null ? null : readTaxRate());
-                subtotalValue.setText(formatCurrency(currentTotals.subtotal()));
-                discountValue.setText(formatCurrency(currentTotals.discount()));
-                taxableValue.setText(formatCurrency(currentTotals.taxableAmount()));
-                taxValue.setText(formatCurrency(currentTotals.tax()));
-                totalValue.setText(formatCurrency(currentTotals.grandTotal()));
-                updateTaxBreakdown(currentTotals.taxByRate());
+                if (backendApi == null) {
+                    currentSaleAmounts = null;
+                    subtotalValue.setText(formatCurrency(currentTotals.subtotal()));
+                    discountValue.setText(formatCurrency(currentTotals.discount()));
+                    taxableValue.setText(formatCurrency(currentTotals.taxableAmount()));
+                    taxValue.setText(formatCurrency(currentTotals.tax()));
+                    totalValue.setText(formatCurrency(currentTotals.grandTotal()));
+                    updateTaxBreakdown(currentTotals.taxByRate());
+                } else {
+                    BigDecimal taxRate = readTaxRate();
+                    currentSaleAmounts = billingService.saleAmounts(discount, taxRate);
+                    subtotalValue.setText(formatCurrency(currentSaleAmounts.subtotal()));
+                    discountValue.setText(formatCurrency(currentSaleAmounts.discountAmount()));
+                    taxableValue.setText(formatCurrency(currentSaleAmounts.taxableAmount()));
+                    taxValue.setText(formatCurrency(currentSaleAmounts.taxAmount()));
+                    totalValue.setText(formatCurrency(currentSaleAmounts.grandTotal()));
+                    updateTaxBreakdown(Map.of(taxRate, currentSaleAmounts.taxAmount()));
+                }
             } catch (IllegalArgumentException exception) {
                 discountValid = false;
                 currentTotals = null;
+                currentSaleAmounts = null;
                 subtotalValue.setText("—");
                 discountValue.setText("—");
                 taxableValue.setText("—");
@@ -720,12 +736,13 @@ public final class BillingView extends VBox {
     }
 
     private void updateChange() {
-        if (currentTotals == null) {
+        if (currentTotals == null || (backendApi != null && currentSaleAmounts == null)) {
             changeValue.setText("—");
             return;
         }
+        BigDecimal due = backendApi == null ? currentTotals.grandTotal() : currentSaleAmounts.grandTotal();
         if (paymentMethod.getValue() != PaymentMethod.CASH) {
-            amountReceivedField.setText(currentTotals.grandTotal().toPlainString());
+            amountReceivedField.setText(due.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
             amountReceivedField.setDisable(completedInvoice != null);
             changeValue.setText(formatCurrency(ZERO));
             return;
@@ -737,7 +754,7 @@ public final class BillingView extends VBox {
                 return;
             }
             BigDecimal received = new BigDecimal(input);
-            BigDecimal change = received.subtract(currentTotals.grandTotal());
+            BigDecimal change = received.subtract(due);
             changeValue.setText(change.signum() < 0
                     ? "Amount due " + formatCurrency(change.abs())
                     : formatCurrency(change));
@@ -751,10 +768,11 @@ public final class BillingView extends VBox {
             return;
         }
         try {
+            BigDecimal due = backendApi == null ? currentTotals.grandTotal() : currentSaleAmounts.grandTotal();
             BigDecimal received = paymentMethod.getValue() == PaymentMethod.CASH
                     ? new BigDecimal(amountReceivedField.getText().trim())
-                    : currentTotals.grandTotal();
-            if (received.signum() < 0 || received.compareTo(currentTotals.grandTotal()) < 0) {
+                    : due.setScale(2, java.math.RoundingMode.HALF_UP);
+            if (received.signum() < 0 || received.compareTo(due) < 0) {
                 throw new IllegalArgumentException("Amount received must cover the amount due.");
             }
             if (backendApi == null) {
@@ -767,13 +785,14 @@ public final class BillingView extends VBox {
                 showInvoicePreview(completedInvoice);
                 return;
             }
-            readBillDiscount();
+            BigDecimal discountRate = readBillDiscount();
             BigDecimal taxRate = readTaxRate();
             List<SaleRequest.Item> requestItems = billingService.cartItems().stream()
                     .map(item -> new SaleRequest.Item(item.product().id(), item.quantity(), item.product().sellingPrice()))
                     .toList();
             pendingReceived = received;
-            pendingRequest = new SaleRequest(requestItems, currentTotals.discount(), taxRate,
+            currentSaleAmounts = billingService.saleAmounts(discountRate, taxRate);
+            pendingRequest = new SaleRequest(requestItems, currentSaleAmounts.discountAmount(), taxRate,
                     paymentMethod.getValue().name());
             saleInFlight = true;
             completeSaleButton.setDisable(true);
@@ -1136,6 +1155,9 @@ public final class BillingView extends VBox {
                 totals.getChildren().add(invoiceSummaryRow(
                         "Tax (" + rate.stripTrailingZeros().toPlainString() + "%)", amount)));
         totals.getChildren().add(invoiceSummaryRow("Tax total", invoice.tax()));
+        if (invoice.roundingAdjustment().signum() != 0) {
+            totals.getChildren().add(invoiceSummaryRow("Rounding adjustment", invoice.roundingAdjustment()));
+        }
         HBox grandTotal = invoiceSummaryRow("Grand total", invoice.grandTotal());
         grandTotal.getStyleClass().add("billing-invoice-grand-total");
         totals.getChildren().add(grandTotal);

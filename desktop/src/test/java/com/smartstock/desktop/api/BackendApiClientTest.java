@@ -311,6 +311,27 @@ class BackendApiClientTest {
         assertEquals("Insufficient stock", failure.getCause().getMessage());
     }
 
+    @Test
+    void billingNetworkFailureIsSurfacedWithoutRetry() throws Exception {
+        AtomicInteger saleRequests = new AtomicInteger();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                saleRequests.incrementAndGet();
+                respond(exchange, 201, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        server.stop(0);
+        CompletionException failure = assertThrows(CompletionException.class, () -> client.createSale(
+                new SaleRequest(List.of(new SaleRequest.Item(7L, java.math.BigDecimal.ONE,
+                        java.math.BigDecimal.TEN)), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, "CASH")).join());
+        assertTrue(failure.getCause() instanceof java.io.IOException);
+        assertEquals(0, saleRequests.get());
+    }
+
     private static String productJson() {
         return """
                 {"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","unit":"kg",

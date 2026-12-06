@@ -6,6 +6,7 @@ import com.smartstock.desktop.billing.model.Invoice;
 import com.smartstock.desktop.billing.model.InvoiceItem;
 import com.smartstock.desktop.billing.model.PaymentMethod;
 import com.smartstock.desktop.billing.model.Product;
+import com.smartstock.desktop.billing.model.SaleAmounts;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -58,6 +59,34 @@ public final class BillingService {
 
     public List<CartItem> cartItems() {
         return List.copyOf(items.values());
+    }
+
+    /** Calculates the values using the backend SalesService's four-decimal rules. */
+    public SaleAmounts saleAmounts(BigDecimal billDiscountRatePercent, BigDecimal taxRatePercent) {
+        if (items.isEmpty()) throw new IllegalStateException("Add at least one product before calculating a bill.");
+        validatePercentage(billDiscountRatePercent, "Bill discount");
+        validatePercentage(taxRatePercent, "Tax rate");
+        BigDecimal subtotal = items.values().stream()
+                .map(item -> roundFour(item.product().sellingPrice().multiply(item.quantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal discount = subtotal.multiply(billDiscountRatePercent)
+                .divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP);
+        BigDecimal taxable = subtotal.subtract(discount);
+        BigDecimal tax = taxable.multiply(taxRatePercent)
+                .divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP);
+        BigDecimal total = roundFour(taxable.add(tax));
+        return new SaleAmounts(subtotal, discount, taxable, tax, total);
+    }
+
+    private static void validatePercentage(BigDecimal value, String label) {
+        Objects.requireNonNull(value, label + " is required.");
+        if (value.signum() < 0 || value.compareTo(ONE_HUNDRED) > 0 || value.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException(label + " must be between 0 and 100 with at most four decimals.");
+        }
+    }
+
+    private static BigDecimal roundFour(BigDecimal amount) {
+        return amount.setScale(4, RoundingMode.HALF_UP);
     }
 
     public Invoice createInvoice(
