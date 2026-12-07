@@ -52,6 +52,12 @@ public class PurchaseItem {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 4)
     private BigDecimal quantity;
 
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "received_quantity", nullable = false, precision = 19, scale = 4)
+    private BigDecimal receivedQuantity = BigDecimal.ZERO;
+
     @NotBlank
     @Size(max = 32)
     @Column(name = "unit", nullable = false, length = 32)
@@ -62,6 +68,24 @@ public class PurchaseItem {
     @Digits(integer = 15, fraction = 4)
     @Column(name = "unit_cost", nullable = false, precision = 19, scale = 4)
     private BigDecimal unitCost;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "discount_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 5, fraction = 4)
+    @Column(name = "tax_rate", nullable = false, precision = 9, scale = 4)
+    private BigDecimal taxRate = BigDecimal.ZERO;
+
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "tax_amount", nullable = false, precision = 19, scale = 4)
+    private BigDecimal taxAmount = BigDecimal.ZERO;
 
     @NotNull
     @DecimalMin("0.0000")
@@ -99,6 +123,23 @@ public class PurchaseItem {
         this.lineTotal = lineTotal;
     }
 
+    public PurchaseItem(
+            Shop shop, Purchase purchase, Product product, int lineNumber, BigDecimal quantity,
+            String unit, BigDecimal unitCost, BigDecimal discountAmount, BigDecimal taxRate,
+            BigDecimal taxAmount, BigDecimal lineTotal) {
+        this(shop, purchase, product, lineNumber, quantity, unit, unitCost, lineTotal);
+        this.discountAmount = discountAmount;
+        this.taxRate = taxRate;
+        this.taxAmount = taxAmount;
+    }
+
+    public void receive(BigDecimal quantity) {
+        if (quantity.signum() < 0 || receivedQuantity.add(quantity).compareTo(this.quantity) > 0) {
+            throw new IllegalArgumentException("Received quantity must be between zero and the remaining quantity.");
+        }
+        receivedQuantity = receivedQuantity.add(quantity);
+    }
+
     public Long getId() {
         return id;
     }
@@ -123,6 +164,8 @@ public class PurchaseItem {
         return quantity;
     }
 
+    public BigDecimal getReceivedQuantity() { return receivedQuantity; }
+    public BigDecimal getRemainingQuantity() { return quantity.subtract(receivedQuantity); }
     public String getUnit() {
         return unit;
     }
@@ -130,6 +173,10 @@ public class PurchaseItem {
     public BigDecimal getUnitCost() {
         return unitCost;
     }
+
+    public BigDecimal getDiscountAmount() { return discountAmount; }
+    public BigDecimal getTaxRate() { return taxRate; }
+    public BigDecimal getTaxAmount() { return taxAmount; }
 
     public BigDecimal getLineTotal() {
         return lineTotal;

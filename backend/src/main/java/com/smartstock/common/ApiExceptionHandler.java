@@ -8,8 +8,16 @@ import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.inventory.InvalidStockAdjustmentException;
 import com.smartstock.products.DuplicateProductSkuException;
 import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.dashboard.InvalidDashboardRequestException;
+import com.smartstock.purchases.InvalidPurchaseException;
+import com.smartstock.purchases.PurchaseNotFoundException;
+import com.smartstock.purchases.SupplierNotFoundException;
+import com.smartstock.purchases.DuplicateSupplierException;
 import com.smartstock.sales.InvalidSaleException;
 import com.smartstock.sales.SaleNotFoundException;
+import com.smartstock.reports.InvalidReportRequestException;
+import com.smartstock.notifications.InvalidNotificationRequestException;
+import com.smartstock.notifications.NotificationNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,6 +34,54 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidNotificationRequestException.class)
+    ResponseEntity<ProblemDetail> handleInvalidNotification(InvalidNotificationRequestException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid notification request",
+                exception.getMessage(), "INVALID_NOTIFICATION_REQUEST"));
+    }
+
+    @ExceptionHandler(NotificationNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleNotificationNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND, "Notification not found",
+                "The requested notification was not found in this shop.", "NOTIFICATION_NOT_FOUND"));
+    }
+    @ExceptionHandler(InvalidReportRequestException.class)
+    ResponseEntity<ProblemDetail> handleInvalidReport(InvalidReportRequestException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid report request", exception.getMessage(), "INVALID_REPORT_REQUEST"));
+    }
+    @ExceptionHandler(InvalidDashboardRequestException.class)
+    ResponseEntity<ProblemDetail> handleInvalidDashboardRequest(InvalidDashboardRequestException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid dashboard request", exception.getMessage(), "INVALID_DASHBOARD_REQUEST"));
+    }
+
+    @ExceptionHandler(InvalidPurchaseException.class)
+    ResponseEntity<ProblemDetail> handleInvalidPurchase(InvalidPurchaseException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid purchase", exception.getMessage(), "INVALID_PURCHASE"));
+    }
+
+    @ExceptionHandler(PurchaseNotFoundException.class)
+    ResponseEntity<ProblemDetail> handlePurchaseNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Purchase not found", "The requested purchase was not found.", "PURCHASE_NOT_FOUND"));
+    }
+
+    @ExceptionHandler(SupplierNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleSupplierNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Supplier not found", "The requested supplier was not found in this shop.",
+                "SUPPLIER_NOT_FOUND"));
+    }
+
+    @ExceptionHandler(DuplicateSupplierException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateSupplier() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT, "Supplier already exists", "A supplier with this name already exists in this shop.",
+                "DUPLICATE_SUPPLIER"));
+    }
+
     @ExceptionHandler(InvalidSaleException.class)
     ResponseEntity<ProblemDetail> handleInvalidSale(InvalidSaleException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,"Invalid sale",exception.getMessage(),"INVALID_SALE"));

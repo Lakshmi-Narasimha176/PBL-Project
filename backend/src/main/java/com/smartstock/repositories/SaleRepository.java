@@ -20,4 +20,9 @@ public interface SaleRepository extends Repository<Sale, Long> {
     Page<Sale> findAllByShop_IdOrderBySoldAtDesc(Long shopId, Pageable pageable);
     @Query("select coalesce(sum(s.subtotal),0), coalesce(sum(s.discountAmount),0), coalesce(sum(s.taxAmount),0), coalesce(sum(s.totalAmount),0), count(s) from Sale s where s.shop.id=:shopId and s.soldAt>=:from and s.soldAt<:to")
     java.util.List<Object[]> summary(@Param("shopId") Long shopId, @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query("select function('date', s.soldAt), coalesce(sum(s.totalAmount), 0), count(s) "
+            + "from Sale s where s.shop.id = :shopId and s.soldAt >= :from and s.soldAt < :to "
+            + "group by function('date', s.soldAt) order by function('date', s.soldAt)")
+    List<Object[]> dailyTotals(@Param("shopId") Long shopId, @Param("from") Instant from, @Param("to") Instant to);
 }

@@ -7,6 +7,7 @@ import com.smartstock.desktop.ui.AuthenticationView;
 import com.smartstock.desktop.ui.DashboardView;
 import com.smartstock.desktop.ui.DesktopScreen;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
@@ -31,6 +32,7 @@ public class SmartStockApplication extends Application {
                 .connectTimeout(Duration.ofSeconds(3))
                 .build();
         backendApi = new BackendApiClient(httpClient, config);
+        backendApi.setUnauthorizedHandler(() -> Platform.runLater(this::showAuthentication));
 
         showAuthentication();
         stage.show();
