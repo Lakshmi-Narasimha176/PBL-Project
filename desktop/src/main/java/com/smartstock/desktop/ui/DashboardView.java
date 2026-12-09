@@ -4,7 +4,9 @@ import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.api.DashboardInfo;
 import com.smartstock.desktop.api.ShopProfile;
 import com.smartstock.desktop.notifications.ui.NotificationsCentreView;
+import com.smartstock.desktop.purchases.ui.PurchaseManagementView;
 import com.smartstock.desktop.reports.ui.ReportsView;
+import com.smartstock.desktop.settings.service.BackendSettingsService;
 import com.smartstock.desktop.settings.ui.SettingsView;
 import com.smartstock.desktop.supplier.service.SupplierService;
 import com.smartstock.desktop.supplier.ui.SupplierManagementView;
@@ -53,6 +55,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private NotificationsCentreView notificationsCentreView;
     private SettingsView settingsView;
     private BillingView billingView;
+    private PurchaseManagementView purchaseManagementView;
 
     public DashboardView(BackendApi backendApi, ShopProfile profile, Runnable onLogout) {
         this.backendApi = backendApi;
@@ -187,6 +190,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showReports();
         } else if ("Notifications".equals(selected.getTitle())) {
             showNotifications();
+        } else if ("Purchases".equals(selected.getTitle())) {
+            showPurchases();
         } else if ("Settings".equals(selected.getTitle())) {
             showSettings();
         } else {
@@ -227,6 +232,13 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         pageContent.getChildren().add(reportsView);
     }
 
+    private void showPurchases() {
+        if (purchaseManagementView == null) {
+            purchaseManagementView = new PurchaseManagementView(backendApi);
+        }
+        showIntegratedModule(purchaseManagementView);
+    }
+
     private void showSuppliers() {
         if (supplierManagementView == null) {
             supplierManagementView = new SupplierManagementView(new SupplierService(backendApi), true);
@@ -245,7 +257,15 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void showSettings() {
         if (settingsView == null) {
-            settingsView = new SettingsView(true);
+            BackendSettingsService backendService = new BackendSettingsService(backendApi);
+            settingsView = new SettingsView(backendService, true);
+            // Load profile from backend on first open and refresh UI
+            backendService.refreshProfile()
+                    .whenComplete((loadedProfile, error) -> javafx.application.Platform.runLater(() -> {
+                        if (loadedProfile != null) {
+                            settingsView.reloadProfile(loadedProfile);
+                        }
+                    }));
         }
         showIntegratedModule(settingsView);
     }

@@ -90,6 +90,40 @@ public interface BackendApi {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Reports API is unavailable."));
     }
 
+    default CompletableFuture<PurchaseInfo> createPurchase(PurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchasePage> listPurchases(int page, int size, String search,
+            String status, String paymentStatus, Instant from, Instant to, String sort) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> getPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> updatePurchaseDraft(Long purchaseId, PurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> orderPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> receivePurchase(Long purchaseId, ReceivePurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> cancelPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
+    default CompletableFuture<PurchaseInfo> updatePurchasePayment(Long purchaseId,
+            UpdatePurchasePaymentRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+
     CompletableFuture<List<StockMovementInfo>> listStockMovements(Long productId);
 
     CompletableFuture<StockMovementInfo> adjustStock(Long productId, StockAdjustmentRequest request);
@@ -104,6 +138,14 @@ public interface BackendApi {
             AiDtos.ProcurementRecommendationsRequest request);
 
     Optional<ShopProfile> currentProfile();
+
+    default CompletableFuture<ShopProfileResponse> getShopProfile() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Profile API is unavailable."));
+    }
+
+    default CompletableFuture<ShopProfileResponse> updateShopProfile(UpdateProfileRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Profile API is unavailable."));
+    }
 
     default void setUnauthorizedHandler(Runnable handler) { }
 

@@ -28,8 +28,10 @@ import javafx.print.PageOrientation;
 import javafx.print.PrinterJob;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -107,7 +109,7 @@ public final class BillingView extends VBox {
     private final VBox recoveryPanel = new VBox(8);
     private final Button checkHistoryButton = new Button("Check Sales History");
     private final Button acknowledgeHistoryButton = new Button("I checked Sales History — Start a fresh bill");
-    private final ListView<SaleResponse> salesHistoryList = new ListView<>();
+    private final ListView<SaleInfo> salesHistoryList = new ListView<>();
     private final VBox selectedSaleDetails = new VBox(4);
     private final Label historyStatusLabel = new Label("Sales history has not been loaded.");
     private final Button newerSalesButton = new Button("Newer");
@@ -122,6 +124,16 @@ public final class BillingView extends VBox {
     private boolean saleOutcomeUncertain;
     private boolean saleInFlight;
     private BigDecimal pendingReceived = ZERO;
+    // Fields for sales history recovery workflow and product loading
+    private final AtomicBoolean submittingSale = new AtomicBoolean(false);
+    private boolean saleOutcomeRequiresVerification;
+    private boolean salesHistoryReviewed;
+    private boolean salesHistoryLoading;
+    private boolean productsLoading;
+    private final Set<Integer> viewedHistoryPages = new HashSet<>();
+    private int historyPageIndex;
+    private int historyTotalPages;
+    private static final double pageWidth = INVOICE_PREVIEW_WIDTH;
 
     public BillingView(BackendApi backendApi) {
         this.backendApi = java.util.Objects.requireNonNull(backendApi);
@@ -130,7 +142,6 @@ public final class BillingView extends VBox {
 
     public BillingView() {
         this.backendApi = null;
-        products = new com.smartstock.desktop.billing.data.MockProductRepository().findAll();
         initializeView();
     }
 
@@ -239,6 +250,51 @@ public final class BillingView extends VBox {
             splitPane.setDividerPositions(width.doubleValue() < 900 ? 0.53 : 0.54);
         });
         return splitPane;
+    }
+
+    private VBox createRecoveryPanel() {
+        recoveryPanel.getStyleClass().add("billing-recovery-panel");
+        recoveryPanel.setVisible(false);
+        recoveryPanel.setManaged(false);
+
+        Label recoveryTitle = new Label("Sale outcome could not be confirmed");
+        recoveryTitle.getStyleClass().add("billing-recovery-title");
+        Label recoveryDetail = new Label(
+                "Your sale may or may not have been saved. Do not resubmit without checking Sales History first.");
+        recoveryDetail.getStyleClass().add("billing-recovery-detail");
+        recoveryDetail.setWrapText(true);
+
+        checkHistoryButton.getStyleClass().add("billing-secondary-button");
+        checkHistoryButton.setOnAction(event -> loadSalesHistory());
+
+        acknowledgeHistoryButton.getStyleClass().add("billing-danger-button");
+        acknowledgeHistoryButton.setDisable(true);
+        acknowledgeHistoryButton.setOnAction(event -> acknowledgeHistoryAndStartNewBill());
+
+        HBox historyNav = new HBox(8);
+        historyNav.setAlignment(Pos.CENTER_LEFT);
+        newerSalesButton.getStyleClass().add("billing-secondary-button");
+        newerSalesButton.setOnAction(event -> loadSalesHistory(historyPageIndex - 1));
+        olderSalesButton.getStyleClass().add("billing-secondary-button");
+        olderSalesButton.setOnAction(event -> loadSalesHistory(historyPageIndex + 1));
+        historyPageLabel.getStyleClass().add("billing-muted");
+        historyNav.getChildren().addAll(newerSalesButton, historyPageLabel, olderSalesButton);
+
+        salesHistoryList.getStyleClass().add("billing-history-list");
+        salesHistoryList.setCellFactory(list -> new ListCell<>() {
+            @Override protected void updateItem(SaleInfo sale, boolean empty) {
+                super.updateItem(sale, empty);
+                setText(empty || sale == null ? null : saleSummary(sale));
+            }
+        });
+        salesHistoryList.getSelectionModel().selectedItemProperty().addListener(
+                (observable, previous, selected) -> renderSelectedSaleDetails(selected));
+        salesHistoryList.setPrefHeight(160);
+
+        recoveryPanel.getChildren().addAll(recoveryTitle, recoveryDetail,
+                new HBox(10, checkHistoryButton, acknowledgeHistoryButton),
+                historyStatusLabel, historyNav, salesHistoryList, selectedSaleDetails);
+        return recoveryPanel;
     }
 
     private VBox createCatalog() {
@@ -375,43 +431,6 @@ public final class BillingView extends VBox {
         VBox.setVgrow(addButton, Priority.ALWAYS);
         card.getChildren().addAll(category, name, sku, priceRow, addButton);
         return card;
-    }
-
-    private void loadProducts() {
-        productsLoading = true;
-        productCountLabel.setText("Loading products…");
-        renderProducts();
-        backendApi.listProducts(null).whenComplete((results, error) -> Platform.runLater(() -> {
-            productsLoading = false;
-            if (error != null) {
-                productCountLabel.setText("Products unavailable");
-                productGrid.getChildren().setAll(new Label("Could not load products. " + describeError(error)));
-                setStatus("Product loading failed. Check your connection and refresh.", true);
-                return;
-            }
-            products.clear();
-            results.stream().filter(ProductInfo::active).forEach(info -> {
-                try {
-                    products.add(toBillingProduct(info));
-                } catch (RuntimeException ignored) {
-                    // Invalid catalog rows are excluded from billing rather than assigned invented values.
-                }
-            });
-            categoryFilter.getItems().setAll("All categories");
-            productCountLabel.setText(products.size() + (products.size() == 1 ? " product" : " products"));
-            products.stream().map(Product::category).distinct().sorted().forEach(categoryFilter.getItems()::add);
-            categoryFilter.getSelectionModel().selectFirst();
-            renderProducts();
-            setStatus(products.isEmpty() ? "No active products are available to bill." : "Products loaded.", false);
-        }));
-    }
-
-    private static Product toBillingProduct(ProductInfo info) {
-        return new Product(info.id(), info.name(),
-                info.category() == null || info.category().isBlank() ? "Uncategorized" : info.category(),
-                info.sku() == null || info.sku().isBlank() ? "ID " + info.id() : info.sku(),
-                info.unit(), info.sellingPrice() == null ? ZERO : info.sellingPrice(),
-                info.currentStock() == null ? ZERO : info.currentStock(), ZERO, ZERO);
     }
 
     private void configureCart() {
@@ -595,19 +614,6 @@ public final class BillingView extends VBox {
                 : "Sales are saved to your authenticated SmartStock account.");
         prototypeNote.getStyleClass().add("billing-prototype-note");
         prototypeNote.setWrapText(true);
-
-        HBox taxRow = new HBox(10);
-        taxRow.setAlignment(Pos.CENTER_LEFT);
-        Label taxLabel = new Label("Tax rate (%)");
-        taxLabel.getStyleClass().add("billing-summary-label");
-        Region taxSpacer = new Region();
-        HBox.setHgrow(taxSpacer, Priority.ALWAYS);
-        taxRateField.setPromptText("Required");
-        taxRateField.getStyleClass().add("billing-input");
-        taxRateField.setPrefWidth(82);
-        taxRateField.setAlignment(Pos.CENTER_RIGHT);
-        taxRateField.textProperty().addListener((observable, previous, value) -> updateCart());
-        taxRow.getChildren().addAll(taxLabel, taxSpacer, taxRateField);
 
         summary.getChildren().addAll(
                 discountRow, taxRow, paymentRow, receivedRow, changeRow, completeSaleButton, prototypeNote);
@@ -830,11 +836,11 @@ public final class BillingView extends VBox {
         salesHistoryList.getItems().clear();
         historyStatusLabel.setText("Loading saved sales…");
         try {
-            backendApi.listSales(pageIndex, 100, null, null).whenComplete((page, error) -> Platform.runLater(() -> {
+            backendApi.listSales(pageIndex, 100).whenComplete((page, error) -> Platform.runLater(() -> {
                 salesHistoryLoading = false;
                 checkHistoryButton.setDisable(false);
                 if (error != null) {
-                    historyStatusLabel.setText("Could not load Sales History. " + describeError(error));
+                    historyStatusLabel.setText("Could not load Sales History. " + apiMessage(error));
                     renderHistoryPageNavigation();
                     return;
                 }
@@ -843,8 +849,7 @@ public final class BillingView extends VBox {
                         || (page.totalElements() == 0 && (!page.content().isEmpty() || page.totalPages() != 0))
                         || (page.totalElements() > 0
                                 && (page.totalPages() == 0 || page.content().isEmpty() || pageIndex >= page.totalPages()))
-                        || page.size() <= 0 || page.numberOfElements() != page.content().size()
-                        || page.content().size() > page.size() || page.empty() != page.content().isEmpty()
+                        || page.size() <= 0
                         || (page.totalElements() > 0 && page.totalPages()
                                 != (page.totalElements() + page.size() - 1) / page.size())
                         || page.content().stream().anyMatch(sale -> !isValidHistorySale(sale))) {
@@ -853,7 +858,7 @@ public final class BillingView extends VBox {
                     renderHistoryPageNavigation();
                     return;
                 }
-                List<SaleResponse> sales = page.content();
+                List<SaleInfo> sales = page.content();
                 salesHistoryList.getItems().setAll(sales);
                 if (sales.isEmpty()) {
                     salesHistoryList.getSelectionModel().clearSelection();
@@ -878,7 +883,7 @@ public final class BillingView extends VBox {
         } catch (RuntimeException exception) {
             salesHistoryLoading = false;
             checkHistoryButton.setDisable(false);
-            historyStatusLabel.setText("Could not load Sales History. " + describeError(exception));
+            historyStatusLabel.setText("Could not load Sales History. " + apiMessage(exception));
             renderHistoryPageNavigation();
         }
     }
@@ -891,7 +896,7 @@ public final class BillingView extends VBox {
                         + ". Visit every page before starting a fresh bill.";
     }
 
-    private static boolean isValidHistorySale(SaleResponse sale) {
+    private static boolean isValidHistorySale(SaleInfo sale) {
         if (sale == null || sale.id() == null || sale.id() <= 0 || sale.soldAt() == null
                 || sale.subtotal() == null || sale.discountAmount() == null || sale.taxRate() == null
                 || sale.taxAmount() == null || sale.totalAmount() == null || sale.items() == null
@@ -903,7 +908,7 @@ public final class BillingView extends VBox {
         }
         BigDecimal subtotal = ZERO;
         int expectedLineNumber = 1;
-        for (SaleItemResponse item : sale.items()) {
+        for (SaleInfo.Item item : sale.items()) {
             if (item == null || item.productId() == null || item.productId() <= 0
                     || item.lineNumber() != expectedLineNumber++ || item.productName() == null
                     || item.productName().isBlank() || item.quantity() == null || item.quantity().signum() <= 0
@@ -925,7 +930,7 @@ public final class BillingView extends VBox {
                 && sale.totalAmount().compareTo(expectedTotal) == 0;
     }
 
-    private void renderSelectedSaleDetails(SaleResponse sale) {
+    private void renderSelectedSaleDetails(SaleInfo sale) {
         if (sale == null) {
             selectedSaleDetails.getChildren().setAll(new Label("Select a sale to review its saved details."));
             return;
@@ -1004,16 +1009,6 @@ public final class BillingView extends VBox {
             throw new IllegalArgumentException("Bill discount must be between 0 and 100.");
         }
         return discount;
-    }
-
-    private BigDecimal readTaxRate() {
-        String text = taxRateField.getText() == null ? "" : taxRateField.getText().trim();
-        if (text.isEmpty()) throw new IllegalArgumentException("Enter the tax rate for this sale (use 0 if no tax applies).");
-        BigDecimal rate = new BigDecimal(text);
-        if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) {
-            throw new IllegalArgumentException("Tax rate must be between 0 and 100%.");
-        }
-        return rate;
     }
 
     private void updateTaxBreakdown(Map<BigDecimal, BigDecimal> taxes) {
@@ -1548,12 +1543,12 @@ public final class BillingView extends VBox {
         List<VBox> pages = new java.util.ArrayList<>();
         List<InvoiceItem> items = invoice.items();
         if (items.isEmpty()) {
-            pages.add(createInvoiceLayout(invoice, List.of(), true, 523));
+            pages.add(createInvoiceLayout(invoice, 0, 0, true));
             return pages;
         }
         for (int start = 0; start < items.size(); start += PRINT_LINES_PER_PAGE) {
             int end = Math.min(start + PRINT_LINES_PER_PAGE, items.size());
-            pages.add(createInvoiceLayout(invoice, items.subList(start, end), end == items.size(), 523));
+            pages.add(createInvoiceLayout(invoice, start, end, end == items.size()));
         }
         return pages;
     }

@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -33,5 +34,17 @@ public class AuthController {
     @GetMapping("/me")
     public CurrentUserResponse currentUser(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
         return authService.currentUser(principal);
+    }
+
+    @GetMapping("/profile")
+    public ShopProfileResponse getProfile(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
+        return authService.getProfile(principal);
+    }
+
+    @PutMapping("/profile")
+    public ShopProfileResponse updateProfile(
+            @AuthenticationPrincipal ShopOwnerPrincipal principal,
+            @Valid @RequestBody UpdateProfileRequest request) {
+        return authService.updateProfile(principal, request);
     }
 }
