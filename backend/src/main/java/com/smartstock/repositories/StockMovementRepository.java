@@ -12,6 +12,8 @@ public interface StockMovementRepository extends Repository<StockMovement, Long>
     List<StockMovement> findAllByShop_IdAndProduct_IdOrderByCreatedAtDescIdDesc(Long shopId, Long productId);
 
     List<StockMovement> findAllByShop_IdOrderByCreatedAtDesc(Long shopId);
+    List<StockMovement> findAllByShop_IdAndPurchaseItem_Purchase_IdOrderByCreatedAtDesc(
+            Long shopId, Long purchaseId);
 
     boolean existsByShop_IdAndProduct_IdAndMovementType(Long shopId, Long productId, StockMovementType movementType);
 

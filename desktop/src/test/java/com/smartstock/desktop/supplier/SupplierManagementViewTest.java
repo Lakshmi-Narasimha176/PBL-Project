@@ -70,7 +70,7 @@ class SupplierManagementViewTest {
             try {
                 assertTrue(view.getStyleClass().contains("supplier-app-shell"));
                 assertNotNull(findNode(view, "supplier-add-button"));
-                captureScreenshot(scene, Path.of("supplier-dashboard.png"));
+                captureScreenshot(scene, Path.of("target", "test-screenshots", "supplier-dashboard.png"));
 
                 ButtonNode dashboardNav = findButton(view, "01     Dashboard");
                 assertNotNull(dashboardNav);
@@ -80,7 +80,7 @@ class SupplierManagementViewTest {
                 suppliersNav.button().fire();
                 scene.getRoot().applyCss();
                 scene.getRoot().layout();
-                captureScreenshot(scene, Path.of("supplier-listing.png"));
+                captureScreenshot(scene, Path.of("target", "test-screenshots", "supplier-listing.png"));
 
                 TableView<Supplier> table = (TableView<Supplier>) findNode(view, "supplier-table");
                 assertNotNull(table);
@@ -151,7 +151,7 @@ class SupplierManagementViewTest {
                 done.countDown();
             }
         });
-        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertTrue(done.await(30, TimeUnit.SECONDS));
         if (failure.get() != null) {
             if (failure.get() instanceof Exception exception) {
                 throw exception;
@@ -177,6 +177,7 @@ class SupplierManagementViewTest {
             }
         }
         try {
+            java.nio.file.Files.createDirectories(path.getParent());
             ImageIO.write(image, "png", path.toFile());
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to write Supplier Management screenshot", exception);

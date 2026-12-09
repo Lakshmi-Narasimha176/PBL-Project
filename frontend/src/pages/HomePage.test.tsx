@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { HomePage } from './HomePage';
 
 afterEach(() => {
@@ -7,15 +8,51 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const dashboard = {
+  inventory: {
+    totalProducts: 4,
+    totalAvailableStock: 22,
+    purchaseCostInventoryValue: 120,
+    sellingPricePotentialValue: 180,
+    lowStockProducts: 1,
+    outOfStockProducts: 0,
+    productsWithoutPurchaseCost: 0,
+    stockByUnit: [{ unit: 'each', quantity: 22 }],
+  },
+  sales: { todaySales: 25, todayTransactions: 2, monthlySales: 200, averageTransactionValue: 12.5, previousMonthSales: 150 },
+  purchases: { todayAmount: 10, monthlyAmount: 50, totalAmount: 500, invoiceCount: 3, pendingReceipts: 1, unpaidInvoices: 1, recentlyReceived: [] },
+  lowStock: [],
+  recentTransactions: [],
+  alerts: [],
+  summary: {
+    salesInsight: 'Two transactions recorded.',
+    inventoryInsight: 'Cost is based on recorded product cost.',
+    purchaseInsight: 'One receipt pending.',
+    bestSellerInsight: 'No ranking yet.',
+  },
+  salesTrend: [{ date: '2026-12-05', amount: 25, transactions: 2 }],
+  purchaseTrend: [{ date: '2026-12-05', amount: 10, transactions: 1 }],
+  topSellingProducts: [],
+  inventoryByCategory: [],
+};
+
 describe('HomePage', () => {
-  it('shows the foundation screen and checks the backend through the API client', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ status: 'ok', service: 'backend' }),
+  it('loads shop-scoped dashboard data from the backend', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      return Promise.resolve({
+        ok: true,
+        json: async () => url.includes('/dashboard') ? dashboard : { status: 'ok', service: 'backend' },
+      });
     }));
-    render(<HomePage />);
-    expect(screen.getByRole('heading', { name: /smart stock starts here/i })).toBeInTheDocument();
+
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+    expect(screen.getByText('₹120.00')).toBeInTheDocument();
+    expect(screen.getByText('₹180.00')).toBeInTheDocument();
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard?days=30', expect.any(Object));
     expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.any(Object));
   });
 });

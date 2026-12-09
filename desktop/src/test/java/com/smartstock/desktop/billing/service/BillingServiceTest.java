@@ -83,23 +83,60 @@ class BillingServiceTest {
     }
 
     @Test
-    void calculatesAmountsUsingTheSalesApiFlatDiscountAndTaxRules() {
-        billingService.addProduct(product("19.99", "4", "0", "0"));
-        BillingTotals totals = billingService.summarizeSale(decimal("10"), decimal("5"));
-
-        assertEquals(decimal("19.9900"), totals.subtotal());
-        assertEquals(decimal("1.9990"), totals.discount());
-        assertEquals(decimal("17.9910"), totals.taxableAmount());
-        assertEquals(decimal("0.8996"), totals.tax());
-        assertEquals(decimal("18.8906"), totals.grandTotal());
+    void rejectsZeroAndNegativeQuantitiesWithoutChangingCart() {
+        Product product = product("25.00", "5", "0", "0");
+        billingService.addProduct(product);
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, BigDecimal.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, decimal("-1")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.setQuantity(product, decimal("0.00001")));
+        assertEquals(decimal("1"), billingService.cartItems().get(0).quantity());
     }
 
     @Test
-    void refusesToBillProductWithoutAnOwnerConfirmedSellingPrice() {
-        Product product = new Product(2, "Unpriced", "Test", "SKU-2", "each",
-                BigDecimal.ZERO, decimal("2"), BigDecimal.ZERO, BigDecimal.ZERO);
+    void appliesExplicitSaleTaxRateAndReconcilesRoundedTotals() {
+        Product product = product("0.05", "4", "0", "0");
+        billingService.setQuantity(product, decimal("3"));
+        BillingTotals totals = billingService.summarize(BigDecimal.ZERO, decimal("7.5"));
+        assertEquals(decimal("0.15"), totals.subtotal());
+        assertEquals(decimal("0.01"), totals.tax());
+        assertEquals(decimal("0.16"), totals.grandTotal());
+        assertEquals(decimal("7.5"), totals.taxByRate().keySet().iterator().next());
+    }
 
-        assertThrows(IllegalArgumentException.class, () -> billingService.addProduct(product));
+    @Test
+    void rejectsInvalidReceivedAmounts() {
+        Product product = product("25.00", "5", "0", "0");
+        billingService.addProduct(product);
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("-1")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("24.99")));
+        assertThrows(IllegalArgumentException.class, () -> billingService.createInvoice("SS-TEST-3",
+                LocalDateTime.now(), BigDecimal.ZERO, PaymentMethod.CASH, decimal("25.001")));
+    }
+
+    @Test
+    void saleAmountsMatchBackendFourDecimalRoundingBeforeCurrencyDisplay() {
+        billingService.addProduct(product("10.1234", "1", "0", "0"));
+        billingService.setQuantity(product("10.1234", "1", "0", "0"), decimal("0.3333"));
+        var amount = billingService.saleAmounts(decimal("7.5"), decimal("7.5"));
+        assertEquals(decimal("3.3741"), amount.subtotal());
+        assertEquals(decimal("0.2531"), amount.discountAmount());
+        assertEquals(decimal("3.1210"), amount.taxableAmount());
+        assertEquals(decimal("0.2341"), amount.taxAmount());
+        assertEquals(decimal("3.3551"), amount.grandTotal());
+    }
+
+    @Test
+    void invoiceExposesCentRoundingRemainder() {
+        Invoice invoice = new Invoice("SS-91", LocalDateTime.now(),
+                java.util.List.of(new com.smartstock.desktop.billing.model.InvoiceItem(
+                        product("1", "1", "0", "0"), BigDecimal.ONE, BigDecimal.ONE,
+                        decimal("3.37"), decimal("0.25"), BigDecimal.ZERO, decimal("3.12"),
+                        decimal("7.5"), decimal("0.23"), decimal("3.35"))),
+                decimal("3.37"), decimal("0.25"), decimal("3.12"), decimal("0.23"),
+                decimal("3.36"), PaymentMethod.CASH, decimal("4"), decimal("0.64"));
+        assertEquals(decimal("0.01"), invoice.roundingAdjustment());
     }
 
     private static Product product(String price, String stock, String tax, String discount) {

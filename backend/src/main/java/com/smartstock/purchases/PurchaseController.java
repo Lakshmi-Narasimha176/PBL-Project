@@ -1,0 +1,102 @@
+package com.smartstock.purchases;
+
+import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.PaymentStatus;
+import com.smartstock.entities.PurchaseStatus;
+import jakarta.validation.Valid;
+import java.time.Instant;
+import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/purchases")
+public class PurchaseController {
+    private final PurchaseService service;
+
+    public PurchaseController(PurchaseService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseResponse create(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner, @Valid @RequestBody PurchaseRequest request) {
+        return service.create(owner, request);
+    }
+
+    @GetMapping
+    public Page<PurchaseSummaryResponse> list(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) PurchaseStatus status,
+            @RequestParam(required = false) PaymentStatus paymentStatus,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @RequestParam(defaultValue = "date_desc") String sort,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        if ((from == null) != (to == null) || (from != null && !from.isBefore(to))
+                || page < 0 || size < 1 || size > 100
+                || !Set.of("date_desc", "date_asc", "amount_asc", "amount_desc").contains(sort)) {
+            throw new InvalidPurchaseException("Provide a valid date range and pagination values.");
+        }
+        Pageable pageable = PageRequest.of(page, size);
+        return service.list(owner, search, status, paymentStatus, from, to, sort, pageable);
+    }
+
+    @GetMapping("/{purchaseId}")
+    public PurchaseResponse get(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner, @PathVariable Long purchaseId) {
+        return service.get(owner, purchaseId);
+    }
+
+    @PutMapping("/{purchaseId}")
+    public PurchaseResponse updateDraft(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @PathVariable Long purchaseId,
+            @Valid @RequestBody PurchaseRequest request) {
+        return service.updateDraft(owner, purchaseId, request);
+    }
+
+    @PostMapping("/{purchaseId}/order")
+    public PurchaseResponse order(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner, @PathVariable Long purchaseId) {
+        return service.markOrdered(owner, purchaseId);
+    }
+
+    @PostMapping("/{purchaseId}/receive")
+    public PurchaseResponse receive(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @PathVariable Long purchaseId,
+            @Valid @RequestBody ReceivePurchaseRequest request) {
+        return service.receive(owner, purchaseId, request);
+    }
+
+    @PostMapping("/{purchaseId}/cancel")
+    public PurchaseResponse cancel(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner, @PathVariable Long purchaseId) {
+        return service.cancel(owner, purchaseId);
+    }
+
+    @PatchMapping("/{purchaseId}/payment")
+    public PurchaseResponse updatePayment(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @PathVariable Long purchaseId,
+            @Valid @RequestBody UpdatePurchasePaymentRequest request) {
+        return service.updatePayment(owner, purchaseId, request);
+    }
+}

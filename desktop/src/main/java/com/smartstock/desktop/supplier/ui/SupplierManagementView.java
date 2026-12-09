@@ -15,16 +15,17 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
+import javafx.application.Platform;
+import java.util.concurrent.CompletionException;
 
 public final class SupplierManagementView extends BorderPane {
     private final SupplierService supplierService;
     private final StackPane pageHost = new StackPane();
     private final Button dashboardNavigation = navigationButton("01", "Dashboard");
     private final Button suppliersNavigation = navigationButton("02", "Suppliers");
-
-    public SupplierManagementView() {
-        this(new SupplierService(), false);
-    }
+    private final Label operationStatus = new Label();
+    private final Button refreshButton = new Button("Refresh");
+    private boolean showingSuppliers;
 
     public SupplierManagementView(SupplierService supplierService) {
         this(supplierService, false);
@@ -38,6 +39,8 @@ public final class SupplierManagementView extends BorderPane {
         }
         setCenter(createWorkspace());
         showDashboard();
+        refreshButton.setOnAction(event -> refreshData());
+        refreshData();
     }
 
     public SupplierService supplierService() {
@@ -101,8 +104,7 @@ public final class SupplierManagementView extends BorderPane {
         breadcrumb.getStyleClass().add("supplier-top-caption");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label badge = new Label("DEMO DATA");
-        badge.getStyleClass().add("supplier-demo-badge");
+        operationStatus.getStyleClass().add("supplier-top-caption");
         Button addButton = new Button("+  Add supplier");
         addButton.getStyleClass().add("supplier-primary-button");
         addButton.setId("supplier-add-button");
@@ -118,14 +120,15 @@ public final class SupplierManagementView extends BorderPane {
             suppliersButton.setOnAction(event -> showSuppliers());
             HBox sectionNavigation = new HBox(7, overviewButton, suppliersButton);
             sectionNavigation.setAlignment(Pos.CENTER_LEFT);
-            topBar.getChildren().addAll(breadcrumb, sectionNavigation, spacer, badge, addButton);
+            topBar.getChildren().addAll(breadcrumb, sectionNavigation, spacer, operationStatus, refreshButton, addButton);
         } else {
-            topBar.getChildren().addAll(breadcrumb, spacer, badge, addButton);
+            topBar.getChildren().addAll(breadcrumb, spacer, operationStatus, refreshButton, addButton);
         }
         return topBar;
     }
 
     private void showDashboard() {
+        showingSuppliers = false;
         selectNavigation(dashboardNavigation);
         SupplierDashboardView dashboard = new SupplierDashboardView(supplierService,
                 () -> openSupplierForm(null), this::showSuppliers);
@@ -133,6 +136,7 @@ public final class SupplierManagementView extends BorderPane {
     }
 
     private void showSuppliers() {
+        showingSuppliers = true;
         selectNavigation(suppliersNavigation);
         SupplierListView list = new SupplierListView(
                 supplierService,
@@ -157,29 +161,41 @@ public final class SupplierManagementView extends BorderPane {
     private void openSupplierForm(Supplier supplier) {
         Window owner = getScene() == null ? null : getScene().getWindow();
         SupplierFormDialog.open(owner, supplierService, supplier).ifPresent(draft -> {
-            if (supplier == null) {
-                supplierService.create(draft);
-                showSuppliers();
+            if (supplierService.isRemote()) {
+                operationStatus.setText("Saving supplier…");
+                var future = supplier == null ? supplierService.createRemote(draft)
+                        : supplierService.editRemote(supplier.id(), draft);
+                future.whenComplete((saved, failure) -> Platform.runLater(() -> {
+                    if (failure != null) showError(failure); else { operationStatus.setText("Supplier saved"); refreshData(); }
+                }));
+            } else if (supplier == null) {
+                supplierService.create(draft); showSuppliers();
             } else {
-                supplierService.edit(supplier.id(), draft);
-                showSuppliers();
+                supplierService.edit(supplier.id(), draft); showSuppliers();
             }
         });
     }
 
     private void showSupplierDetails(Supplier supplier) {
         Window owner = getScene() == null ? null : getScene().getWindow();
-        SupplierDetailsDialog.open(owner, supplier);
+        if (supplierService.isRemote()) {
+            operationStatus.setText("Loading supplier history…");
+            supplierService.details(supplier.id()).whenComplete((details, failure) -> Platform.runLater(() -> {
+                if (failure != null) showError(failure);
+                else { operationStatus.setText(""); SupplierDetailsDialog.open(owner, details); }
+            }));
+        } else SupplierDetailsDialog.open(owner, supplier);
     }
 
     private void confirmDeactivation(Supplier supplier) {
         if (SupplierDialogs.confirmDeactivation(getScene().getWindow(), supplier)) {
-            supplierService.deactivate(supplier.id(), true);
+            if (supplierService.isRemote()) changeStatus(supplier, false);
+            else supplierService.deactivate(supplier.id(), true);
         }
     }
 
     private void reactivateSupplier(Supplier supplier) {
-        supplierService.reactivate(supplier.id());
+        if (supplierService.isRemote()) changeStatus(supplier, true); else supplierService.reactivate(supplier.id());
     }
 
     private void confirmDeletion(Supplier supplier) {
@@ -187,6 +203,31 @@ public final class SupplierManagementView extends BorderPane {
                 && supplierService.canDelete(supplier.id())) {
             supplierService.delete(supplier.id(), true);
         }
+    }
+
+    private void changeStatus(Supplier supplier, boolean active) {
+        operationStatus.setText("Updating supplier…");
+        supplierService.setActiveRemote(supplier.id(), active).whenComplete((updated, failure) -> Platform.runLater(() -> {
+            if (failure != null) showError(failure); else { operationStatus.setText("Status updated"); refreshData(); }
+        }));
+    }
+
+    private void refreshData() {
+        if (!supplierService.isRemote()) return;
+        refreshButton.setDisable(true);
+        operationStatus.setText("Loading suppliers…");
+        supplierService.refresh().whenComplete((items, failure) -> Platform.runLater(() -> {
+            refreshButton.setDisable(false);
+            if (failure != null) showError(failure);
+            else { operationStatus.setText(items.isEmpty() ? "No supplier records" : "Supplier data refreshed");
+                if (showingSuppliers) showSuppliers(); else showDashboard(); }
+        }));
+    }
+
+    private void showError(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+        operationStatus.setText(cause.getMessage() == null ? "Supplier request failed" : cause.getMessage());
     }
 
     private static Button navigationButton(String number, String title) {

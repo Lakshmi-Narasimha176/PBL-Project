@@ -61,6 +61,25 @@ All sales routes require a bearer token. The shop scope always comes from the au
 
 Invalid request values return `400` (`VALIDATION_ERROR` or `INVALID_SALE`); missing or foreign products return `404` (`PRODUCT_NOT_FOUND`); insufficient stock returns `409` (`INSUFFICIENT_STOCK`). Missing or foreign sale IDs return `404` (`SALE_NOT_FOUND`). Unauthenticated calls return `401`. Transaction failures roll back the sale, lines, and movements together.
 
+## Purchases and dashboard
+
+All purchase, supplier, and dashboard routes require a bearer token. Shop ownership is resolved from `ShopOwnerPrincipal`; client-provided shop IDs are not accepted.
+
+- `GET /api/v1/suppliers` lists the authenticated shop's suppliers. `POST /api/v1/suppliers` creates a shop-scoped supplier from `{"name":"..."}`.
+- `POST /api/v1/purchases` creates a purchase draft with supplier/invoice/payment details, `additionalCharges`, and item lines (`productId`, ordered `quantity`, `unitCost`, line `discountAmount`, and `taxRate`). The server calculates line tax and purchase totals; submitted totals are never trusted.
+- `PUT /api/v1/purchases/{purchaseId}` replaces the item lines and details only while the purchase is a draft.
+- `POST /api/v1/purchases/{purchaseId}/order` moves a draft to `ORDERED`; it does not change stock.
+- `POST /api/v1/purchases/{purchaseId}/receive` accepts item IDs and their **cumulative** received quantities. Only the positive difference from the current received quantity creates a `PURCHASE` stock movement. Repeating the same cumulative receipt is safe; quantities cannot be reduced or exceed ordered quantities. The database row lock serializes receipts per purchase.
+- `POST /api/v1/purchases/{purchaseId}/cancel` cancels drafts or ordered purchases only. Received and partially received purchases are preserved and cannot be cancelled.
+- `PATCH /api/v1/purchases/{purchaseId}/payment` updates payment status (`UNPAID`, `PARTIAL`, `PAID`) and optional payment method without changing receiving status.
+- `GET /api/v1/purchases/{purchaseId}` returns purchase, supplier/invoice/payment data, item cost/tax/discount totals, ordered/received/remaining quantities, and linked stock movement references.
+- `GET /api/v1/purchases?search=&status=&paymentStatus=&from=&to=&sort=date_desc&page=0&size=20` returns a shop-scoped page. Search covers purchase ID, supplier, and invoice number; date bounds are half-open (`from` inclusive, `to` exclusive). Sort options are `date_desc`, `date_asc`, `amount_desc`, and `amount_asc`; `size` is limited to 1–100.
+- `GET /api/v1/dashboard?days=30` returns shop-scoped inventory valuation, sales and purchase metrics, low-stock items, alerts, recent transactions, deterministic business summaries, top sellers, category totals, and daily sales/purchase series. `days` is 7–90. Purchase-cost valuation and selling-price potential are separate; products without a purchase cost are excluded from cost valuation and counted explicitly.
+
+Purchase creation, draft updates, receipt movements, product cost updates, and purchase state transitions run in database transactions. A received quantity increases stock only after confirmation; each increase is linked to its purchase item through the existing immutable `stock_movements` ledger. All purchase records and aggregations are tenant-scoped. The Flyway V5 migration extends the existing purchase tables rather than creating duplicate purchase entities.
+
+Supplier invoice review in the React client is a local preview/manual review workflow only. No OCR extraction service is connected and selected files are not uploaded or persisted.
+
 ## AI & Procurement Intelligence (CAPI)
 
 All AI endpoints below require an authenticated Bearer token. The authenticated shop scope is obtained directly from `ShopOwnerPrincipal`. Client-supplied shop IDs are never accepted or used.

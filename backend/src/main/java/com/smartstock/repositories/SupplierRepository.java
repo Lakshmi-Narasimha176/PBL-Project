@@ -10,5 +10,9 @@ public interface SupplierRepository extends Repository<Supplier, Long> {
 
     List<Supplier> findAllByShop_IdOrderByNameAsc(Long shopId);
 
+    boolean existsByShop_IdAndNameIgnoreCase(Long shopId, String name);
+
+    boolean existsByShop_IdAndNameIgnoreCaseAndIdNot(Long shopId, String name, Long exceptId);
+
     Supplier save(Supplier supplier);
 }

@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.util.*;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.smartstock.notifications.NotificationService;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -18,9 +20,16 @@ public class SalesService {
     private final SaleRepository sales;
     private final SaleItemRepository items;
     private final StockMovementRepository movements;
+    private final NotificationService notifications;
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements) {
+        this(products, sales, items, movements, null);
+    }
+    @Autowired
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
+        this.notifications=notifications;
     }
 
     @Transactional
@@ -55,6 +64,8 @@ public class SalesService {
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
             responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
+        if (notifications != null) locked.values().forEach(product ->
+                notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
         return response(sale,responseItems);
     }
     @Transactional(readOnly=true)

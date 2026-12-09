@@ -54,8 +54,8 @@ public final class SupplierDashboardView extends VBox {
                 metric("TOTAL SUPPLIERS", statistics.totalSuppliers(), "Across all statuses", "navy"),
                 metric("ACTIVE SUPPLIERS", statistics.activeSuppliers(), "Ready to supply", "green"),
                 metric("INACTIVE SUPPLIERS", statistics.inactiveSuppliers(), "Retained on file", "amber"),
-                metric("PENDING PAYMENTS", statistics.suppliersWithPendingPayments(),
-                        "Suppliers with unpaid demo purchases", "rose"));
+                metric("PENDING PAYMENTS", service.isRemote() ? "—" : Integer.toString(statistics.suppliersWithPendingPayments()),
+                        service.isRemote() ? "Payment balances are not stored" : "Suppliers with unpaid demo purchases", "rose"));
 
         HBox lowerContent = new HBox(18, createRecentSuppliers(service), createStatistics(service, statistics));
         lowerContent.setAlignment(Pos.TOP_LEFT);
@@ -87,13 +87,22 @@ public final class SupplierDashboardView extends VBox {
     }
 
     private VBox createStatistics(SupplierService service, SupplierStatistics statistics) {
-        VBox card = sectionCard("Supplier statistics", "Illustrative purchase and payment totals.");
-        statLine(card, "Mock purchase records", Integer.toString(statistics.totalPurchases()));
-        statLine(card, "Total purchase value", "INR " + SupplierFormat.money(statistics.totalPurchaseValue()));
-        statLine(card, "Pending payment value", "INR " + SupplierFormat.money(statistics.pendingPaymentAmount()));
+        VBox card = sectionCard("Supplier statistics", service.isRemote()
+                ? "Open a supplier to review its saved, paginated purchase history."
+                : "Supplier purchase and payment totals.");
+        if (service.isRemote()) {
+            statLine(card, "Purchase summary", "See supplier history");
+            statLine(card, "Partial payment balance", "Not recorded");
+        } else {
+            statLine(card, "Mock purchase records", Integer.toString(statistics.totalPurchases()));
+            statLine(card, "Total purchase value", "INR " + SupplierFormat.money(statistics.totalPurchaseValue()));
+            statLine(card, "Pending payment value", "INR " + SupplierFormat.money(statistics.pendingPaymentAmount()));
+        }
         statLine(card, "Active share", service.suppliers().isEmpty()
                 ? "0%" : Math.round(statistics.activeSuppliers() * 100.0 / statistics.totalSuppliers()) + "%");
-        Label note = new Label("All figures on this screen are demonstration data. They are not connected to real purchases or payments.");
+        Label note = new Label(service.isRemote()
+                ? "Partial payment balances are not stored by the backend."
+                : "All figures are local test data.");
         note.getStyleClass().add("supplier-demo-note");
         note.setWrapText(true);
         card.getChildren().add(note);
@@ -101,11 +110,15 @@ public final class SupplierDashboardView extends VBox {
     }
 
     private static VBox metric(String title, int value, String caption, String accent) {
+        return metric(title, Integer.toString(value), caption, accent);
+    }
+
+    private static VBox metric(String title, String value, String caption, String accent) {
         VBox card = new VBox(12);
         card.getStyleClass().addAll("supplier-metric-card", "supplier-metric-" + accent);
         Label heading = new Label(title);
         heading.getStyleClass().add("supplier-metric-title");
-        Label amount = new Label(Integer.toString(value));
+        Label amount = new Label(value);
         amount.getStyleClass().add("supplier-metric-value");
         Label detail = new Label(caption);
         detail.getStyleClass().add("supplier-metric-caption");

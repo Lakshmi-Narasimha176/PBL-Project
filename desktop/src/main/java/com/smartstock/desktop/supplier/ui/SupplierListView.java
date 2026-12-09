@@ -178,8 +178,10 @@ public final class SupplierListView extends VBox {
                 boolean canDelete = supplierService.canDelete(supplier.id());
                 delete.setDisable(!canDelete);
                 delete.setTooltip(new Tooltip(canDelete
-                        ? "Remove inactive demo supplier"
-                        : "Only inactive suppliers without purchase history can be deleted"));
+                        ? "Remove inactive test supplier"
+                        : supplierService.isRemote()
+                                ? "Supplier records are retained to preserve purchase history"
+                                : "Only inactive suppliers without purchase history can be deleted"));
                 setGraphic(buttons);
             }
 

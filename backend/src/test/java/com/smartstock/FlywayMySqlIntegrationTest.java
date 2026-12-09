@@ -14,8 +14,10 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
+@ActiveProfiles("mysql-test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 class FlywayMySqlIntegrationTest {
     private static final Set<String> EXPECTED_TABLES = Set.of(
@@ -28,7 +30,8 @@ class FlywayMySqlIntegrationTest {
             "purchase_items",
             "sales",
             "sale_items",
-            "stock_movements");
+            "stock_movements",
+            "notifications");
 
     @Autowired
     private Flyway flyway;
@@ -40,13 +43,13 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("4", currentMigration.getVersion().getVersion());
+        assertEquals("7", currentMigration.getVersion().getVersion());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() AND table_name IN "
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
-                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements')",
+                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', 'notifications')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -76,5 +79,52 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertEquals(Set.of("subtotal", "discount_amount", "tax_rate", "tax_amount", "payment_method"),
                 Set.copyOf(salesColumns));
+
+        List<String> purchaseColumns = jdbcTemplate.queryForList(
+                "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND "
+                        + "((table_name = 'purchases' AND column_name IN "
+                        + "('status', 'invoice_number', 'invoice_date', 'payment_status', 'payment_method', "
+                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges')) "
+                        + "OR (table_name = 'purchase_items' AND column_name IN "
+                        + "('received_quantity', 'discount_amount', 'tax_rate', 'tax_amount')))",
+                String.class);
+        assertEquals(Set.of(
+                        "purchases.status",
+                        "purchases.invoice_number",
+                        "purchases.invoice_date",
+                        "purchases.payment_status",
+                        "purchases.payment_method",
+                        "purchases.notes",
+                        "purchases.subtotal",
+                        "purchases.discount_amount",
+                        "purchases.tax_amount",
+                        "purchases.additional_charges",
+                        "purchase_items.received_quantity",
+                        "purchase_items.discount_amount",
+                        "purchase_items.tax_rate",
+                        "purchase_items.tax_amount"),
+                Set.copyOf(purchaseColumns));
+
+        List<String> notificationColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'notifications'",
+                String.class);
+        assertEquals(Set.of("id", "shop_id", "notification_type", "title", "message", "severity",
+                        "related_entity_type", "related_entity_id", "deduplication_key", "created_at", "read_at",
+                        "resolved_at"), Set.copyOf(notificationColumns));
+
+        List<String> notificationIndexes = jdbcTemplate.queryForList(
+                "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'notifications'",
+                String.class);
+        assertTrue(notificationIndexes.containsAll(List.of("PRIMARY", "ix_notifications_shop_created",
+                "ix_notifications_shop_unread", "uq_notifications_shop_dedupe")));
+
+        List<String> notificationForeignKeys = jdbcTemplate.queryForList(
+                "SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'notifications' AND constraint_type = 'FOREIGN KEY'",
+                String.class);
+        assertTrue(notificationForeignKeys.contains("fk_notifications_shop"));
     }
 }

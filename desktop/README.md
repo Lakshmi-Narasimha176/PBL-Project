@@ -34,9 +34,9 @@ After signing in, use **Products & inventory** to search and manage shop product
 
 ## Billing prototype
 
-Select **Sales** in the desktop sidebar to open the independent JavaFX billing prototype. It uses 24 local sample grocery products, supports name/SKU/ID search and category filtering, and provides a cart, quantity and stock validation, per-product discounts, configurable bill discount, mixed product tax rates, mock Cash/UPI/Card checkout, invoice preview, and JavaFX printing.
+Select **Sales** in the signed-in desktop app to use authenticated shop products and the backend sales API. Billing loads active inventory, validates quantities against loaded stock, requires an explicit tax percentage, sends a flat discount amount, and uses persisted sales data for invoices. Sales history is authenticated and paginated. Ambiguous sale outcomes lock the cart until history is reviewed. The separate Billing prototype launcher still uses local sample products for UI demonstration only.
 
-The prototype has no database, backend, or payment integration. It does not write sales or inventory changes, and its mock product catalog is separate from the signed-in shop's real inventory. Invoice calculations use `BigDecimal`, round monetary line amounts to two decimal places using HALF_UP, apply product discounts before the bill discount, allocate the bill discount proportionally across discounted lines, and calculate each line's tax using that product's configured tax percentage. Tax totals are grouped by rate on the bill and invoice. For PDF output, choose a system PDF printer (for example, Microsoft Print to PDF) in the print dialog when available.
+Invoices use persisted sale lines and totals. The backend accepts a single explicit tax percentage per sale; it does not currently store per-product tax rates. Printing uses A4 pages with item rows split across pages when needed. For PDF output, choose a system PDF printer (for example, Microsoft Print to PDF) in the print dialog when available.
 
 Billing calculation tests are included in the JavaFX Maven project's normal test suite:
 
