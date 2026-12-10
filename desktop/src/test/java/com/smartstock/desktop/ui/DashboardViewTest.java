@@ -163,6 +163,11 @@ class DashboardViewTest {
                                         java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of()));
                         if (method.getName().equals("listProducts")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<ProductInfo>of());
                         if (method.getName().equals("listSuppliers")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of());
+                        if (method.getName().equals("getShopProfile")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new com.smartstock.desktop.api.ShopProfileResponse(1L, "Aarav Sharma", "aarav@example.com",
+                                        1L, "Green Basket Market", "Pune", null, null, null, null, null, null, null));
+                        if (method.getName().equals("listPurchases")) return java.util.concurrent.CompletableFuture.completedFuture(
+                                new com.smartstock.desktop.api.PurchasePage(java.util.List.of(), 0, 20, 0L, 0, true));
                         if (method.getName().equals("listNotifications")) return java.util.concurrent.CompletableFuture.completedFuture(
                                 new com.smartstock.desktop.api.NotificationPage(java.util.List.of(), 0L, 0, 0, 20, null));
                         if (method.getName().equals("notificationSummary")) return java.util.concurrent.CompletableFuture.completedFuture(
@@ -235,7 +240,10 @@ class DashboardViewTest {
                 assertNotNull(findNode(dashboard, "settings-root"));
 
                 ((Button) findNode(dashboard, "workspace-nav-purchases")).fire();
-                assertTrue(hasText(dashboard, "Purchases workspace"));
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                assertNotNull(findNode(dashboard, "purchases-root"));
+                assertNotNull(findNode(dashboard, "purchase-table"));
                 ((Button) findNode(dashboard, "workspace-nav-reports")).fire();
                 assertTrue(hasText(dashboard, "Reports"));
             } finally {

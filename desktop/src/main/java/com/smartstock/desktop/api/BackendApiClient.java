@@ -1,9 +1,10 @@
 package com.smartstock.desktop.api;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -42,6 +43,7 @@ public final class BackendApiClient implements BackendApi {
         this.httpClient = httpClient;
         this.config = config;
         this.objectMapper = objectMapper;
+        this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         SimpleModule timeModule = new SimpleModule();
         timeModule.addDeserializer(Instant.class, new StdDeserializer<>(Instant.class) {
             @Override

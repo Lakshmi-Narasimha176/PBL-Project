@@ -65,6 +65,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         addModuleStylesheet("/com/smartstock/desktop/supplier/supplier.css");
         addModuleStylesheet("/com/smartstock/desktop/notifications/notifications.css");
         addModuleStylesheet("/com/smartstock/desktop/settings/settings.css");
+        addModuleStylesheet("/com/smartstock/desktop/purchases/purchases.css");
         addModuleStylesheet("/com/smartstock/desktop/module-consistency.css");
         connectionIndicator = new BackendConnectionIndicator(backendApi);
         setLeft(createSidebar());
@@ -235,6 +236,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private void showPurchases() {
         if (purchaseManagementView == null) {
             purchaseManagementView = new PurchaseManagementView(backendApi);
+        } else {
+            purchaseManagementView.refresh();
         }
         showIntegratedModule(purchaseManagementView);
     }

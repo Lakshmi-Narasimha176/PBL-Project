@@ -13,11 +13,13 @@ import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -33,9 +35,11 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.math.BigDecimal;
+import java.net.URL;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -69,15 +73,26 @@ public final class PurchaseManagementView extends BorderPane {
     private int currentPage = 0;
     private int totalPages = 0;
     private final Label pageLabel = new Label("Page 1");
+    private final Button prevBtn = new Button("← Prev");
+    private final Button nextBtn = new Button("Next →");
 
     // Status labels
     private final Label statusLabel = new Label("Loading purchases…");
 
     public PurchaseManagementView(BackendApi backendApi) {
-        this.backendApi = backendApi;
+        this.backendApi = java.util.Objects.requireNonNull(backendApi);
+        setId("purchases-root");
         getStyleClass().add("purchase-shell");
+        URL stylesheet = PurchaseManagementView.class.getResource("/com/smartstock/desktop/purchases/purchases.css");
+        if (stylesheet != null) {
+            getStylesheets().add(stylesheet.toExternalForm());
+        }
         setTop(createTopBar());
         setCenter(createContent());
+        loadPurchases();
+    }
+
+    public void refresh() {
         loadPurchases();
     }
 
@@ -95,12 +110,17 @@ public final class PurchaseManagementView extends BorderPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
+        Button refreshBtn = new Button("Refresh");
+        refreshBtn.setId("purchase-refresh-button");
+        refreshBtn.getStyleClass().add("purchase-secondary-button");
+        refreshBtn.setOnAction(e -> loadPurchases());
+
         Button newBtn = new Button("+ New Purchase");
         newBtn.setId("purchase-new-button");
         newBtn.getStyleClass().add("purchase-primary-button");
         newBtn.setOnAction(e -> openCreateDialog());
 
-        bar.getChildren().addAll(title, spacer, newBtn);
+        bar.getChildren().addAll(title, spacer, refreshBtn, newBtn);
         return bar;
     }
 
@@ -125,17 +145,29 @@ public final class PurchaseManagementView extends BorderPane {
         searchField.setPromptText("Search supplier, invoice…");
         searchField.getStyleClass().add("purchase-search-field");
         searchField.setPrefWidth(220);
+        searchField.setOnAction(e -> {
+            currentPage = 0;
+            loadPurchases();
+        });
 
         statusFilter.setId("purchase-status-filter");
         statusFilter.getItems().addAll("All statuses", "DRAFT", "ORDERED", "PARTIALLY_RECEIVED",
                 "RECEIVED", "CANCELLED");
         statusFilter.getSelectionModel().selectFirst();
         statusFilter.getStyleClass().add("purchase-combo");
+        statusFilter.setOnAction(e -> {
+            currentPage = 0;
+            loadPurchases();
+        });
 
         paymentFilter.setId("purchase-payment-filter");
         paymentFilter.getItems().addAll("All payments", "UNPAID", "PARTIAL", "PAID");
         paymentFilter.getSelectionModel().selectFirst();
         paymentFilter.getStyleClass().add("purchase-combo");
+        paymentFilter.setOnAction(e -> {
+            currentPage = 0;
+            loadPurchases();
+        });
 
         Button applyBtn = new Button("Search");
         applyBtn.setId("purchase-search-button");
@@ -237,9 +269,9 @@ public final class PurchaseManagementView extends BorderPane {
         bar.setAlignment(Pos.CENTER_RIGHT);
         bar.setPadding(new Insets(4, 0, 0, 0));
 
-        Button prevBtn = new Button("← Prev");
         prevBtn.setId("purchase-prev-page");
         prevBtn.getStyleClass().add("purchase-ghost-button");
+        prevBtn.setDisable(true);
         prevBtn.setOnAction(e -> {
             if (currentPage > 0) {
                 currentPage--;
@@ -247,9 +279,9 @@ public final class PurchaseManagementView extends BorderPane {
             }
         });
 
-        Button nextBtn = new Button("Next →");
         nextBtn.setId("purchase-next-page");
         nextBtn.getStyleClass().add("purchase-ghost-button");
+        nextBtn.setDisable(true);
         nextBtn.setOnAction(e -> {
             if (currentPage < totalPages - 1) {
                 currentPage++;
@@ -257,6 +289,7 @@ public final class PurchaseManagementView extends BorderPane {
             }
         });
 
+        pageLabel.setId("purchase-page-label");
         pageLabel.getStyleClass().add("purchase-page-label");
         bar.getChildren().addAll(prevBtn, pageLabel, nextBtn);
         return bar;
@@ -268,7 +301,8 @@ public final class PurchaseManagementView extends BorderPane {
         statusLabel.setText("Loading…");
         statusLabel.setStyle("");
 
-        String search = searchField.getText().isBlank() ? null : searchField.getText().trim();
+        String search = searchField.getText() == null || searchField.getText().isBlank()
+                ? null : searchField.getText().trim();
         String status = isAllFilter(statusFilter.getValue(), "All statuses") ? null : statusFilter.getValue();
         String payment = isAllFilter(paymentFilter.getValue(), "All payments") ? null : paymentFilter.getValue();
 
@@ -278,14 +312,26 @@ public final class PurchaseManagementView extends BorderPane {
                         statusLabel.setText("Failed to load: " + apiMessage(error));
                         statusLabel.setStyle("-fx-text-fill: #a75434;");
                         purchases.clear();
+                        totalPages = 0;
+                        updatePaginationControls();
                         return;
                     }
-                    purchases.setAll(page.content());
-                    totalPages = page.totalPages();
-                    pageLabel.setText("Page " + (page.number() + 1) + " of " + Math.max(1, page.totalPages()));
-                    statusLabel.setText(page.totalElements() + " purchase" + (page.totalElements() == 1 ? "" : "s") + " found");
+                    List<PurchaseSummary> content = page == null || page.content() == null
+                            ? List.of() : page.content();
+                    purchases.setAll(content);
+                    currentPage = page == null ? 0 : page.number();
+                    totalPages = page == null ? 0 : page.totalPages();
+                    long totalElements = page == null ? content.size() : page.totalElements();
+                    updatePaginationControls();
+                    statusLabel.setText(totalElements + " purchase" + (totalElements == 1 ? "" : "s") + " found");
                     statusLabel.setStyle("");
                 }));
+    }
+
+    private void updatePaginationControls() {
+        pageLabel.setText("Page " + (currentPage + 1) + " of " + Math.max(1, totalPages));
+        prevBtn.setDisable(currentPage <= 0);
+        nextBtn.setDisable(totalPages <= 0 || currentPage >= totalPages - 1);
     }
 
     // ── Create purchase dialog ─────────────────────────────────────────────────
@@ -329,9 +375,15 @@ public final class PurchaseManagementView extends BorderPane {
         });
         backendApi.listSuppliers().whenComplete((suppliers, err) -> Platform.runLater(() -> {
             if (err == null) {
-                supplierCombo.getItems().setAll(suppliers);
+                List<SupplierInfo> selectable = suppliers == null ? List.of() : suppliers.stream()
+                        .filter(s -> s.active() || (existing != null && s.id().equals(existing.supplierId())))
+                        .toList();
+                supplierCombo.getItems().setAll(selectable);
+                if (selectable.isEmpty()) {
+                    supplierCombo.setPlaceholder(new Label("No active suppliers available."));
+                }
                 if (existing != null) {
-                    suppliers.stream()
+                    selectable.stream()
                             .filter(s -> s.id().equals(existing.supplierId()))
                             .findFirst()
                             .ifPresent(supplierCombo.getSelectionModel()::select);
@@ -346,6 +398,11 @@ public final class PurchaseManagementView extends BorderPane {
         invoiceField.setId("purchase-form-invoice");
         invoiceField.setPromptText("Invoice number (optional)");
         invoiceField.getStyleClass().add("purchase-field");
+
+        DatePicker invoiceDatePicker = new DatePicker(existing != null ? existing.invoiceDate() : null);
+        invoiceDatePicker.setId("purchase-form-invoice-date");
+        invoiceDatePicker.setPromptText("Invoice date (optional)");
+        invoiceDatePicker.setMaxWidth(Double.MAX_VALUE);
 
         ComboBox<String> paymentStatusCombo = new ComboBox<>();
         paymentStatusCombo.setId("purchase-form-payment-status");
@@ -403,7 +460,8 @@ public final class PurchaseManagementView extends BorderPane {
         errorLabel.getStyleClass().add("purchase-form-error");
         errorLabel.setWrapText(true);
 
-        submitButton.setOnAction(e -> {
+        submitButton.addEventFilter(ActionEvent.ACTION, e -> {
+            e.consume();
             errorLabel.setText("");
             SupplierInfo selectedSupplier = supplierCombo.getSelectionModel().getSelectedItem();
             if (selectedSupplier == null) {
@@ -414,7 +472,7 @@ public final class PurchaseManagementView extends BorderPane {
             for (PurchaseItemRow row : itemRows) {
                 PurchaseRequest.Item item = row.toRequestItem();
                 if (item == null) {
-                    errorLabel.setText("Each item must have a product, positive quantity and unit cost.");
+                    errorLabel.setText("Each item must have a product, positive quantity, nonnegative cost/discount/tax (max 4 decimals).");
                     return;
                 }
                 requestItems.add(item);
@@ -425,7 +483,13 @@ public final class PurchaseManagementView extends BorderPane {
             }
             BigDecimal charges;
             try {
-                charges = new BigDecimal(additionalChargesField.getText().trim());
+                String chargesText = additionalChargesField.getText() == null
+                        ? "" : additionalChargesField.getText().trim();
+                charges = chargesText.isEmpty() ? BigDecimal.ZERO : new BigDecimal(chargesText);
+                if (charges.compareTo(BigDecimal.ZERO) < 0 || charges.stripTrailingZeros().scale() > 4) {
+                    errorLabel.setText("Additional charges must be nonnegative with at most 4 decimals.");
+                    return;
+                }
             } catch (NumberFormatException ex) {
                 errorLabel.setText("Additional charges must be a valid number.");
                 return;
@@ -435,9 +499,9 @@ public final class PurchaseManagementView extends BorderPane {
 
             PurchaseRequest request = new PurchaseRequest(
                     selectedSupplier.id(),
-                    Instant.now(),
+                    existing != null && existing.purchasedAt() != null ? existing.purchasedAt() : Instant.now(),
                     invoiceField.getText().isBlank() ? null : invoiceField.getText().trim(),
-                    null,
+                    invoiceDatePicker.getValue(),
                     paymentStatusCombo.getValue(),
                     paymentMethodField.getText().isBlank() ? null : paymentMethodField.getText().trim(),
                     notesField.getText().isBlank() ? null : notesField.getText().trim(),
@@ -472,6 +536,7 @@ public final class PurchaseManagementView extends BorderPane {
         form.getChildren().addAll(
                 formRow("Supplier *", supplierCombo),
                 formRow("Invoice Number", invoiceField),
+                formRow("Invoice Date", invoiceDatePicker),
                 formRow("Payment Status *", paymentStatusCombo),
                 formRow("Payment Method", paymentMethodField),
                 formRow("Additional Charges (₹)", additionalChargesField),
@@ -499,7 +564,7 @@ public final class PurchaseManagementView extends BorderPane {
     private void showPurchaseDetail(PurchaseInfo purchase) {
         Dialog<Void> dialog = new Dialog<>();
         dialog.setTitle("Purchase Order #" + purchase.id());
-        dialog.getDialogPane().setPrefSize(720, 580);
+        dialog.getDialogPane().setPrefSize(780, 620);
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
 
         VBox content = new VBox(16);
@@ -508,10 +573,20 @@ public final class PurchaseManagementView extends BorderPane {
         // Header info
         HBox header = new HBox(20);
         header.getChildren().addAll(
-                infoBlock("Supplier", nvl(purchase.supplierName())),
-                infoBlock("Invoice #", nvl(purchase.invoiceNumber())),
+                infoBlock("Supplier", nvlOrDash(purchase.supplierName())),
+                infoBlock("Invoice #", nvlOrDash(purchase.invoiceNumber())),
+                infoBlock("Purchase Date", purchase.purchasedAt() != null ? DATE_FMT.format(purchase.purchasedAt()) : "—"),
+                infoBlock("Invoice Date", purchase.invoiceDate() != null ? purchase.invoiceDate().toString() : "—"),
                 infoBlock("Status", formatStatus(purchase.status())),
-                infoBlock("Payment", formatStatus(purchase.paymentStatus())),
+                infoBlock("Payment", formatStatus(purchase.paymentStatus())
+                        + (notBlank(purchase.paymentMethod()) ? " (" + purchase.paymentMethod() + ")" : "")));
+
+        HBox totalsRow = new HBox(20);
+        totalsRow.getChildren().addAll(
+                infoBlock("Subtotal", "₹" + money(purchase.subtotal())),
+                infoBlock("Discount", "₹" + money(purchase.discountAmount())),
+                infoBlock("Tax", "₹" + money(purchase.taxAmount())),
+                infoBlock("Additional Charges", "₹" + money(purchase.additionalCharges())),
                 infoBlock("Total", "₹" + money(purchase.totalAmount())));
 
         // Status actions
@@ -522,7 +597,11 @@ public final class PurchaseManagementView extends BorderPane {
         itemsTitle.getStyleClass().add("purchase-form-section-title");
         TableView<PurchaseInfo.Item> itemsTable = buildItemsTable(purchase.items());
 
-        content.getChildren().addAll(header, actions, itemsTitle, itemsTable);
+        content.getChildren().addAll(header, totalsRow, actions);
+        if (notBlank(purchase.notes())) {
+            content.getChildren().add(infoBlock("Notes", purchase.notes()));
+        }
+        content.getChildren().addAll(itemsTitle, itemsTable);
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         dialog.getDialogPane().setContent(scroll);
@@ -557,7 +636,7 @@ public final class PurchaseManagementView extends BorderPane {
             Button cancelBtn = new Button("Cancel");
             cancelBtn.setId("purchase-action-cancel");
             cancelBtn.getStyleClass().add("purchase-danger-button");
-            cancelBtn.setOnAction(e -> confirmAndCancel(purchase, parent));
+            cancelBtn.setOnAction(e -> confirmAndCancel(cancelBtn, purchase, parent));
             row.getChildren().addAll(editBtn, orderBtn, cancelBtn);
         } else if ("ORDERED".equals(status) || "PARTIALLY_RECEIVED".equals(status)) {
             Button receiveBtn = new Button("Receive Stock");
@@ -570,7 +649,7 @@ public final class PurchaseManagementView extends BorderPane {
             Button cancelBtn = new Button("Cancel");
             cancelBtn.setId("purchase-action-cancel");
             cancelBtn.getStyleClass().add("purchase-danger-button");
-            cancelBtn.setOnAction(e -> confirmAndCancel(purchase, parent));
+            cancelBtn.setOnAction(e -> confirmAndCancel(cancelBtn, purchase, parent));
             row.getChildren().addAll(receiveBtn, cancelBtn);
         }
 
@@ -589,7 +668,8 @@ public final class PurchaseManagementView extends BorderPane {
         return row;
     }
 
-    private void confirmAndCancel(PurchaseInfo purchase, Dialog<?> parent) {
+    private void confirmAndCancel(Button cancelBtn, PurchaseInfo purchase, Dialog<?> parent) {
+        cancelBtn.setDisable(true);
         backendApi.cancelPurchase(purchase.id())
                 .whenComplete((updated, err) -> Platform.runLater(() -> {
                     parent.close();
@@ -623,7 +703,7 @@ public final class PurchaseManagementView extends BorderPane {
 
         VBox form = new VBox(14);
         form.setPadding(new Insets(16));
-        Label intro = new Label("Enter the quantities received for each line item:");
+        Label intro = new Label("Enter quantities received in this delivery (added to previously received units):");
         intro.getStyleClass().add("purchase-form-hint");
         form.getChildren().add(intro);
 
@@ -645,17 +725,17 @@ public final class PurchaseManagementView extends BorderPane {
 
         Label errorLabel = new Label();
         errorLabel.getStyleClass().add("purchase-form-error");
+        errorLabel.setWrapText(true);
         form.getChildren().add(errorLabel);
 
-        okButton.setOnAction(e -> {
-            List<ReceivePurchaseRequest.Item> items = new ArrayList<>();
-            for (ReceiveItemRow row : receiveRows) {
-                BigDecimal qty = row.getQuantity();
-                if (qty == null || qty.compareTo(BigDecimal.ZERO) <= 0) {
-                    errorLabel.setText("Enter a valid received quantity for each item.");
-                    return;
-                }
-                items.add(new ReceivePurchaseRequest.Item(row.purchaseItemId(), qty));
+        okButton.addEventFilter(ActionEvent.ACTION, e -> {
+            e.consume();
+            List<ReceivePurchaseRequest.Item> items;
+            try {
+                items = buildReceiveRequestItems(receiveRows);
+            } catch (IllegalArgumentException validationError) {
+                errorLabel.setText(validationError.getMessage());
+                return;
             }
             okButton.setDisable(true);
             errorLabel.setText("Recording receipt…");
@@ -709,7 +789,8 @@ public final class PurchaseManagementView extends BorderPane {
                 formRow("Payment Method", methodField),
                 errorLabel);
 
-        okButton.setOnAction(e -> {
+        okButton.addEventFilter(ActionEvent.ACTION, e -> {
+            e.consume();
             if (statusCombo.getValue() == null) {
                 errorLabel.setText("Select a payment status.");
                 return;
@@ -752,10 +833,15 @@ public final class PurchaseManagementView extends BorderPane {
         remCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().remainingQuantity().toPlainString()));
         TableColumn<PurchaseInfo.Item, String> costCol = new TableColumn<>("Unit Cost");
         costCol.setCellValueFactory(c -> new SimpleStringProperty("₹" + money(c.getValue().unitCost())));
+        TableColumn<PurchaseInfo.Item, String> discCol = new TableColumn<>("Discount");
+        discCol.setCellValueFactory(c -> new SimpleStringProperty("₹" + money(c.getValue().discountAmount())));
+        TableColumn<PurchaseInfo.Item, String> taxCol = new TableColumn<>("Tax %");
+        taxCol.setCellValueFactory(c -> new SimpleStringProperty(
+                c.getValue().taxRate() == null ? "0%" : c.getValue().taxRate().stripTrailingZeros().toPlainString() + "%"));
         TableColumn<PurchaseInfo.Item, String> totalCol = new TableColumn<>("Line Total");
         totalCol.setCellValueFactory(c -> new SimpleStringProperty("₹" + money(c.getValue().lineTotal())));
 
-        table.getColumns().addAll(productCol, qtyCol, rcvdCol, remCol, costCol, totalCol);
+        table.getColumns().addAll(productCol, qtyCol, rcvdCol, remCol, costCol, discCol, taxCol, totalCol);
         if (items != null) {
             table.getItems().addAll(items);
         }
@@ -806,8 +892,8 @@ public final class PurchaseManagementView extends BorderPane {
         return amount == null ? "0.00" : MONEY_FMT.format(amount);
     }
 
-    private static String nvl(String s) {
-        return s == null ? "" : s;
+    private static String nvlOrDash(String s) {
+        return (s == null || s.isBlank()) ? "—" : s;
     }
 
     private static boolean notBlank(String s) {
@@ -843,8 +929,10 @@ public final class PurchaseManagementView extends BorderPane {
             this.handler = handler;
             button.getStyleClass().add("purchase-row-action");
             button.setOnAction(e -> {
-                PurchaseSummary summary = getTableView().getItems().get(getIndex());
-                handler.accept(summary);
+                int index = getIndex();
+                if (index >= 0 && index < getTableView().getItems().size()) {
+                    handler.accept(getTableView().getItems().get(index));
+                }
             });
         }
 
@@ -877,10 +965,13 @@ public final class PurchaseManagementView extends BorderPane {
             });
             backendApi.listProducts(null).whenComplete((products, err) ->
                     Platform.runLater(() -> {
-                        if (err == null) {
-                            productCombo.getItems().setAll(products);
+                        if (err == null && products != null) {
+                            List<ProductInfo> selectable = products.stream()
+                                    .filter(p -> p.active() || (existing != null && p.id().equals(existing.productId())))
+                                    .toList();
+                            productCombo.getItems().setAll(selectable);
                             if (existing != null) {
-                                products.stream()
+                                selectable.stream()
                                         .filter(p -> p.id().equals(existing.productId()))
                                         .findFirst()
                                         .ifPresent(productCombo.getSelectionModel()::select);
@@ -925,7 +1016,14 @@ public final class PurchaseManagementView extends BorderPane {
                 BigDecimal cost = new BigDecimal(unitCostField.getText().trim());
                 BigDecimal disc = new BigDecimal(discountField.getText().trim());
                 BigDecimal tax = new BigDecimal(taxRateField.getText().trim());
-                if (qty.compareTo(BigDecimal.ZERO) <= 0 || cost.compareTo(BigDecimal.ZERO) < 0) return null;
+                if (qty.compareTo(BigDecimal.ZERO) <= 0 || cost.compareTo(BigDecimal.ZERO) < 0
+                        || disc.compareTo(BigDecimal.ZERO) < 0 || tax.compareTo(BigDecimal.ZERO) < 0) {
+                    return null;
+                }
+                if (qty.stripTrailingZeros().scale() > 4 || cost.stripTrailingZeros().scale() > 4
+                        || disc.stripTrailingZeros().scale() > 4 || tax.stripTrailingZeros().scale() > 4) {
+                    return null;
+                }
                 return new PurchaseRequest.Item(productCombo.getValue().id(), qty, cost, disc, tax);
             } catch (NumberFormatException e) {
                 return null;
@@ -939,9 +1037,53 @@ public final class PurchaseManagementView extends BorderPane {
         }
     }
 
+    static List<ReceivePurchaseRequest.Item> buildReceiveRequestItems(List<ReceiveItemRow> rows) {
+        List<ReceivePurchaseRequest.Item> result = new ArrayList<>();
+        for (ReceiveItemRow row : rows) {
+            BigDecimal qtyNow = row.getQuantity();
+            if (qtyNow == null || qtyNow.compareTo(BigDecimal.ZERO) < 0
+                    || qtyNow.stripTrailingZeros().scale() > 4) {
+                throw new IllegalArgumentException("Enter valid nonnegative quantities (max 4 decimals).");
+            }
+            if (qtyNow.compareTo(row.remainingQuantity()) > 0) {
+                throw new IllegalArgumentException(
+                        "Quantity for " + nvl(row.productName()) + " exceeds remaining ("
+                                + row.remainingQuantity().toPlainString() + ").");
+            }
+            if (qtyNow.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal cumulative = row.alreadyReceivedQuantity().add(qtyNow);
+                result.add(new ReceivePurchaseRequest.Item(
+                        row.purchaseItemId(), cumulative, row.batchNumber(), row.expiryDate()));
+            }
+        }
+        if (result.isEmpty()) {
+            throw new IllegalArgumentException("Enter a positive quantity for at least one item.");
+        }
+        return result;
+    }
+
+    static ReceivePurchaseRequest.Item buildCumulativeReceiveItem(
+            PurchaseInfo.Item item, BigDecimal receivedNow, String batchNumber, LocalDate expiryDate) {
+        ReceiveItemRow row = new ReceiveItemRow(item);
+        if (receivedNow == null || receivedNow.compareTo(BigDecimal.ZERO) <= 0
+                || receivedNow.compareTo(item.remainingQuantity()) > 0
+                || receivedNow.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Invalid received quantity.");
+        }
+        String normalizedBatch = (batchNumber == null || batchNumber.isBlank()) ? null : batchNumber.trim();
+        return new ReceivePurchaseRequest.Item(
+                row.purchaseItemId(), item.receivedQuantity().add(receivedNow), normalizedBatch, expiryDate);
+    }
+
+    private static String nvl(String s) {
+        return s == null ? "" : s;
+    }
+
     private static final class ReceiveItemRow {
         private final PurchaseInfo.Item item;
         private final Spinner<Double> spinner;
+        private final TextField batchField = new TextField();
+        private final DatePicker expiryPicker = new DatePicker();
         private final HBox node;
 
         ReceiveItemRow(PurchaseInfo.Item item) {
@@ -953,20 +1095,37 @@ public final class PurchaseManagementView extends BorderPane {
 
             Label productLabel = new Label(nvl(item.productName()));
             productLabel.getStyleClass().add("purchase-form-label");
-            productLabel.setMinWidth(200);
+            productLabel.setMinWidth(150);
 
-            Label remainingLabel = new Label("(remaining: " + item.remainingQuantity().toPlainString() + ")");
+            Label remainingLabel = new Label("(rcvd: " + item.receivedQuantity().toPlainString()
+                    + ", rem: " + item.remainingQuantity().toPlainString() + ")");
             remainingLabel.getStyleClass().add("purchase-form-hint");
 
-            node = new HBox(12, productLabel, spinner, remainingLabel);
+            batchField.setPromptText("Batch #");
+            batchField.setPrefWidth(95);
+            batchField.getStyleClass().add("purchase-field");
+
+            expiryPicker.setPromptText("Expiry date");
+            expiryPicker.setPrefWidth(130);
+
+            node = new HBox(8, productLabel, spinner, remainingLabel, batchField, expiryPicker);
             node.setAlignment(Pos.CENTER_LEFT);
         }
 
         HBox getNode() { return node; }
         Long purchaseItemId() { return item.id(); }
+        String productName() { return item.productName(); }
+        BigDecimal alreadyReceivedQuantity() { return item.receivedQuantity(); }
+        BigDecimal remainingQuantity() { return item.remainingQuantity(); }
+        String batchNumber() {
+            return batchField.getText() == null || batchField.getText().isBlank()
+                    ? null : batchField.getText().trim();
+        }
+        LocalDate expiryDate() { return expiryPicker.getValue(); }
         BigDecimal getQuantity() {
             try {
-                return new BigDecimal(spinner.getEditor().getText().trim());
+                String text = spinner.getEditor().getText();
+                return text == null || text.isBlank() ? BigDecimal.ZERO : new BigDecimal(text.trim());
             } catch (NumberFormatException e) {
                 return null;
             }
