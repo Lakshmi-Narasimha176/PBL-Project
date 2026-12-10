@@ -17,6 +17,8 @@ import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.ShopRepository;
 import com.smartstock.repositories.StockMovementRepository;
+import com.smartstock.repositories.InventoryBatchRepository;
+import com.smartstock.entities.InventoryBatch;
 import com.smartstock.repositories.SupplierRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -45,6 +47,7 @@ public class PurchaseService {
     private final PurchaseItemRepository items;
     private final StockMovementRepository movements;
     private final NotificationService notifications;
+    private final InventoryBatchRepository batches;
 
     public PurchaseService(
             ShopRepository shops,
@@ -53,7 +56,18 @@ public class PurchaseService {
             PurchaseRepository purchases,
             PurchaseItemRepository items,
             StockMovementRepository movements) {
-        this(shops, suppliers, products, purchases, items, movements, null);
+        this(shops, suppliers, products, purchases, items, movements, null, null);
+    }
+
+    public PurchaseService(
+            ShopRepository shops,
+            SupplierRepository suppliers,
+            ProductRepository products,
+            PurchaseRepository purchases,
+            PurchaseItemRepository items,
+            StockMovementRepository movements,
+            NotificationService notifications) {
+        this(shops, suppliers, products, purchases, items, movements, notifications, null);
     }
 
     @Autowired
@@ -64,7 +78,8 @@ public class PurchaseService {
             PurchaseRepository purchases,
             PurchaseItemRepository items,
             StockMovementRepository movements,
-            NotificationService notifications) {
+            NotificationService notifications,
+            InventoryBatchRepository batches) {
         this.shops = shops;
         this.suppliers = suppliers;
         this.products = products;
@@ -72,6 +87,7 @@ public class PurchaseService {
         this.items = items;
         this.movements = movements;
         this.notifications = notifications;
+        this.batches = batches;
     }
 
     @Transactional
@@ -195,6 +211,13 @@ public class PurchaseService {
                         item,
                         null,
                         "Purchase #" + purchaseId + " receipt"));
+                if (requestItem != null && requestItem.expiryDate() != null && batches != null) {
+                    InventoryBatch batch = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId())
+                            .orElseGet(() -> new InventoryBatch(purchase.getShop(), product, item.getId(),
+                                    requestItem.batchNumber(), requestItem.expiryDate(), BigDecimal.ZERO));
+                    batch.addQuantity(delta);
+                    batches.save(batch);
+                }
                 if (notifications != null) notifications.stockChanged(product,
                         movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId()));
                 product.updatePurchasePrice(item.getUnitCost());
