@@ -149,6 +149,11 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 confidence = "low"
             else:
                 required = daily_demand * lead_time
+                safety_stock = 0.0
+                rmse = forecast["evaluation_metrics"]["rmse"]
+                if rmse is not None:
+                    safety_stock = rmse * sqrt(lead_time)
+                required += safety_stock
                 suggested = max(required - product.current_stock, 0.0)
                 recommendation_type = "replenish" if suggested > 0 else "no_action"
                 confidence = forecast["confidence"]
@@ -171,7 +176,7 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if forecast["data_sufficiency"] == "insufficient"
             else "No replenishment is suggested by the available demand and lead-time context."
             if recommendation_type == "no_action"
-            else "Lead-time demand exceeds current stock."
+            else "Lead-time demand and forecast residual safety stock exceed current stock."
             if recommendation_type == "replenish"
             else "Insufficient lead-time or demand context is available."
         )

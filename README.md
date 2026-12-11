@@ -112,6 +112,19 @@ Where:
 - **Lead-Time Velocity Replenishment**: Recommends quantities based on predicted daily velocity multiplied by lead time plus buffer stock.
 - **Stockout Risk Forecasting**: Identifies products where projected sales within the supplier lead time will deplete remaining stock.
 
+## AI & Procurement Validation Status
+
+The automated suite validates deterministic procurement behavior using realistic synthetic inventory and sales observations:
+- threshold-only recommendations without sufficient sales history;
+- budget capping;
+- 14-observation forecast activation;
+- lead-time replenishment and RMSE-derived safety stock;
+- CAPI procurement, holding, and stockout costs;
+- expiry/wastage cost only when a verified expiry-risk quantity is supplied;
+- AI client timeout, server-error, validation-error, and malformed-response handling.
+
+These tests verify calculation and failure behavior only. They do not establish predictive accuracy or forecast quality against real historical sales. Predictive accuracy may only be claimed after an out-of-sample backtest against representative, retained real sales data.
+
 ## Security and Data Isolation
 
 - All shop endpoints require signed JWT bearer authentication.
