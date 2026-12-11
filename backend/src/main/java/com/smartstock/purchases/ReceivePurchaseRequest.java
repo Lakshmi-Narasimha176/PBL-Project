@@ -9,10 +9,16 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
+import java.time.LocalDate;
 
 public record ReceivePurchaseRequest(@NotEmpty @Size(max = 100) List<@Valid Item> items) {
     public record Item(
             @NotNull @Positive Long purchaseItemId,
-            @NotNull @DecimalMin("0.0000") @Digits(integer = 15, fraction = 4) BigDecimal receivedQuantity) {
+            @NotNull @DecimalMin("0.0000") @Digits(integer = 15, fraction = 4) BigDecimal receivedQuantity,
+            @Size(max = 100) String batchNumber,
+            LocalDate expiryDate) {
+        public Item(Long purchaseItemId, BigDecimal receivedQuantity) {
+            this(purchaseItemId, receivedQuantity, null, null);
+        }
     }
 }

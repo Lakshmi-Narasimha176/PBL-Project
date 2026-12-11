@@ -66,4 +66,8 @@ public class ShopOwner {
     public String getPasswordHash() {
         return passwordHash;
     }
+
+    public void setOwnerName(String ownerName) {
+        this.ownerName = ownerName;
+    }
 }

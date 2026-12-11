@@ -1,0 +1,40 @@
+package com.smartstock.entities;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "inventory_batches")
+public class InventoryBatch {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "shop_id", nullable = false)
+    private Shop shop;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+    @Column(name = "purchase_item_id")
+    private Long purchaseItemId;
+    @Column(name = "batch_number", length = 100) private String batchNumber;
+    @Column(name = "expiry_date", nullable = false) private LocalDate expiryDate;
+    @Column(nullable = false, precision = 19, scale = 4) private BigDecimal quantity;
+    @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
+    private Instant createdAt = Instant.now();
+
+    protected InventoryBatch() {}
+    public InventoryBatch(Shop shop, Product product, Long purchaseItemId, String batchNumber,
+            LocalDate expiryDate, BigDecimal quantity) {
+        this.shop = shop; this.product = product; this.purchaseItemId = purchaseItemId;
+        this.batchNumber = batchNumber; this.expiryDate = expiryDate; this.quantity = quantity;
+    }
+    public void addQuantity(java.math.BigDecimal receivedQuantity) { quantity = quantity.add(receivedQuantity); }
+    public Long getId() { return id; }
+    public Shop getShop() { return shop; }
+    public Product getProduct() { return product; }
+    public String getBatchNumber() { return batchNumber; }
+    public LocalDate getExpiryDate() { return expiryDate; }
+    public BigDecimal getQuantity() { return quantity; }
+}

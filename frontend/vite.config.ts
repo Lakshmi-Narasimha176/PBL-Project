@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite';
 import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -11,11 +11,6 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': env.VITE_BACKEND_URL ?? 'http://127.0.0.1:8080',
       },
-    },
-    test: {
-      environment: 'jsdom',
-      setupFiles: './src/test/setup.ts',
-      clearMocks: true,
     },
   };
 });

@@ -1,9 +1,10 @@
 package com.smartstock.desktop.api;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -42,6 +43,7 @@ public final class BackendApiClient implements BackendApi {
         this.httpClient = httpClient;
         this.config = config;
         this.objectMapper = objectMapper;
+        this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         SimpleModule timeModule = new SimpleModule();
         timeModule.addDeserializer(Instant.class, new StdDeserializer<>(Instant.class) {
             @Override
@@ -288,6 +290,56 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<PurchaseInfo> createPurchase(PurchaseRequest request) {
+        return sendJson("POST", "/api/v1/purchases", request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchasePage> listPurchases(int page, int size, String search,
+            String status, String paymentStatus, Instant from, Instant to, String sort) {
+        StringBuilder path = new StringBuilder("/api/v1/purchases?page=").append(page)
+                .append("&size=").append(size);
+        appendQuery(path, "search", search);
+        appendQuery(path, "status", status);
+        appendQuery(path, "paymentStatus", paymentStatus);
+        if (from != null) appendQuery(path, "from", from.toString());
+        if (to != null) appendQuery(path, "to", to.toString());
+        appendQuery(path, "sort", sort);
+        return sendJson("GET", path.toString(), null, PurchasePage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> getPurchase(Long purchaseId) {
+        return sendJson("GET", "/api/v1/purchases/" + purchaseId, null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> updatePurchaseDraft(Long purchaseId, PurchaseRequest request) {
+        return sendJson("PUT", "/api/v1/purchases/" + purchaseId, request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> orderPurchase(Long purchaseId) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/order", null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> receivePurchase(Long purchaseId, ReceivePurchaseRequest request) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/receive", request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> cancelPurchase(Long purchaseId) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/cancel", null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> updatePurchasePayment(Long purchaseId,
+            UpdatePurchasePaymentRequest request) {
+        return sendJson("PATCH", "/api/v1/purchases/" + purchaseId + "/payment", request, PurchaseInfo.class, true);
+    }
+
+    @Override
     public CompletableFuture<List<StockMovementInfo>> listStockMovements(Long productId) {
         return sendJson(
                         "GET",
@@ -343,6 +395,16 @@ public final class BackendApiClient implements BackendApi {
                 request,
                 AiDtos.ProcurementRecommendationsResponse.class,
                 true);
+    }
+
+    @Override
+    public CompletableFuture<ShopProfileResponse> getShopProfile() {
+        return sendJson("GET", "/api/v1/auth/profile", null, ShopProfileResponse.class, true);
+    }
+
+    @Override
+    public CompletableFuture<ShopProfileResponse> updateShopProfile(UpdateProfileRequest request) {
+        return sendJson("PUT", "/api/v1/auth/profile", request, ShopProfileResponse.class, true);
     }
 
     @Override

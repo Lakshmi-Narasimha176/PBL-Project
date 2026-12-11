@@ -755,6 +755,89 @@ class BackendApiClientTest {
         assertTrue(failure.getCause() instanceof java.net.http.HttpTimeoutException);
     }
 
+    @Test
+    void purchaseEndpointsUseAuthenticatedApiAndMapWorkflowPayloads() throws Exception {
+        AtomicReference<String> listPath = new AtomicReference<>();
+        AtomicReference<String> receiveBody = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicInteger callCount = new AtomicInteger();
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String fullUri = exchange.getRequestURI().toASCIIString();
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+                return;
+            }
+            callCount.incrementAndGet();
+            if ("/api/v1/purchases".equals(path) && "GET".equals(exchange.getRequestMethod())) {
+                listPath.set(fullUri);
+                respond(exchange, 200, """
+                        {"content":[{"id":88,"supplierName":"Aarav Foods","invoiceNumber":"INV-88",
+                          "purchasedAt":"2026-12-05T10:00:00Z","itemCount":1,"totalQuantity":10.0000,
+                          "totalAmount":250.0000,"paymentStatus":"UNPAID","status":"ORDERED"}],
+                         "number":0,"size":20,"totalElements":1,"totalPages":1,"last":true}
+                        """);
+            } else if (path.startsWith("/api/v1/purchases")) {
+                if (path.endsWith("/receive")) {
+                    receiveBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                }
+                respond(exchange, "/api/v1/purchases".equals(path) ? 201 : 200, purchaseJson());
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        PurchaseRequest req = new PurchaseRequest(12L, Instant.parse("2026-12-05T10:00:00Z"),
+                "INV-88", java.time.LocalDate.of(2026, 12, 5), "UNPAID", "CASH", "Note",
+                BigDecimal.ZERO, List.of(new PurchaseRequest.Item(
+                        7L, new BigDecimal("10"), new BigDecimal("25.00"), BigDecimal.ZERO, BigDecimal.ZERO)));
+        PurchasePage page = client.listPurchases(0, 20, "Aarav", "ORDERED", "UNPAID", null, null, "date_desc")
+                .get(3, TimeUnit.SECONDS);
+        PurchaseInfo created = client.createPurchase(req).get(3, TimeUnit.SECONDS);
+        PurchaseInfo fetched = client.getPurchase(88L).get(3, TimeUnit.SECONDS);
+        PurchaseInfo updated = client.updatePurchaseDraft(88L, req).get(3, TimeUnit.SECONDS);
+        PurchaseInfo ordered = client.orderPurchase(88L).get(3, TimeUnit.SECONDS);
+        PurchaseInfo received = client.receivePurchase(88L, new ReceivePurchaseRequest(List.of(
+                new ReceivePurchaseRequest.Item(101L, new BigDecimal("6"), "BATCH-1",
+                        java.time.LocalDate.of(2027, 6, 30))))).get(3, TimeUnit.SECONDS);
+        PurchaseInfo paid = client.updatePurchasePayment(88L, new UpdatePurchasePaymentRequest("PAID", "UPI"))
+                .get(3, TimeUnit.SECONDS);
+        PurchaseInfo cancelled = client.cancelPurchase(88L).get(3, TimeUnit.SECONDS);
+
+        assertEquals(88L, page.content().getFirst().id());
+        assertTrue(listPath.get().contains("search=Aarav"));
+        assertTrue(listPath.get().contains("status=ORDERED"));
+        assertTrue(listPath.get().contains("paymentStatus=UNPAID"));
+        assertTrue(receiveBody.get().contains("\"batchNumber\":\"BATCH-1\""));
+        assertTrue(receiveBody.get().contains("\"expiryDate\":\"2027-06-30\""));
+        assertEquals(88L, created.id());
+        assertEquals(88L, fetched.id());
+        assertEquals(88L, updated.id());
+        assertEquals(88L, ordered.id());
+        assertEquals(88L, received.id());
+        assertEquals(88L, paid.id());
+        assertEquals(88L, cancelled.id());
+        assertEquals(8, callCount.get());
+        assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    private static String purchaseJson() {
+        return """
+                {"id":88,"supplierId":12,"supplierName":"Aarav Foods",
+                 "purchasedAt":"2026-12-05T10:00:00Z","invoiceNumber":"INV-88",
+                 "invoiceDate":"2026-12-05","paymentStatus":"UNPAID","paymentMethod":"CASH",
+                 "notes":"Note","status":"ORDERED","subtotal":250.0000,"discountAmount":0.0000,
+                 "taxAmount":0.0000,"additionalCharges":0.0000,"totalAmount":250.0000,
+                 "items":[{"id":101,"productId":7,"productName":"Rice","sku":"RICE-1","lineNumber":1,
+                           "quantity":10,"receivedQuantity":6,"remainingQuantity":4,"unit":"kg",
+                           "unitCost":25.00,"discountAmount":0,"taxRate":0,"taxAmount":0,"lineTotal":250.00}],
+                 "createdAt":"2026-12-05T10:00:00Z","updatedAt":"2026-12-05T10:00:00Z"}
+                """;
+    }
+
     private static String saleJson() {
         return """
                 {"id":41,"soldAt":"2026-12-01T10:00:00Z","subtotal":50.0000,"discountAmount":5.0000,

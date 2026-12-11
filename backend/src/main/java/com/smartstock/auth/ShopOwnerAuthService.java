@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 @Service
 public class ShopOwnerAuthService {
@@ -88,6 +89,63 @@ public class ShopOwnerAuthService {
                 shop.getId(),
                 shop.getName(),
                 shop.getLocation());
+    }
+
+    @Transactional(readOnly = true)
+    public ShopProfileResponse getProfile(ShopOwnerPrincipal principal) {
+        ShopOwner owner = shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
+                .orElseThrow(InvalidCredentialsException::new);
+        Shop shop = owner.getShop();
+        return toShopProfileResponse(owner, shop);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public ShopProfileResponse updateProfile(ShopOwnerPrincipal principal, UpdateProfileRequest request) {
+        ShopOwner owner = shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
+                .orElseThrow(InvalidCredentialsException::new);
+        Shop shop = shopRepository.findByIdAndOwner_Id(owner.getShop().getId(), owner.getId())
+                .orElseThrow(InvalidCredentialsException::new);
+
+        // Update shop fields
+        shop.setName(request.shopName().trim());
+        if (request.shopLocation() != null && !request.shopLocation().isBlank()) {
+            shop.setLocation(request.shopLocation().trim());
+        }
+        shop.setPhoneNumber(trimOrNull(request.phoneNumber()));
+        shop.setEmailAddress(trimOrNull(request.emailAddress()));
+        shop.setShopCategory(trimOrNull(request.shopCategory()));
+        shop.setFullAddress(trimOrNull(request.fullAddress()));
+        shop.setCity(trimOrNull(request.city()));
+        shop.setState(trimOrNull(request.state()));
+        shop.setPinCode(trimOrNull(request.pinCode()));
+        shopRepository.save(shop);
+
+        // Update owner name
+        owner.setOwnerName(request.ownerName().trim());
+        shopOwnerRepository.save(owner);
+
+        return toShopProfileResponse(owner, shop);
+    }
+
+    private static ShopProfileResponse toShopProfileResponse(ShopOwner owner, Shop shop) {
+        return new ShopProfileResponse(
+                owner.getId(),
+                owner.getOwnerName(),
+                owner.getEmail(),
+                shop.getId(),
+                shop.getName(),
+                shop.getLocation(),
+                shop.getPhoneNumber(),
+                shop.getEmailAddress(),
+                shop.getShopCategory(),
+                shop.getFullAddress(),
+                shop.getCity(),
+                shop.getState(),
+                shop.getPinCode());
+    }
+
+    private static String trimOrNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     private AuthResponse createResponse(ShopOwner owner) {

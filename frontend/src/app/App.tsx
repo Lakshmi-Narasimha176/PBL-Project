@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { AuthPage } from '../pages/AuthPage';
 import { HomePage } from '../pages/HomePage';
 import { PurchasesPage } from '../pages/PurchasesPage';
+import { SuppliersPage } from '../pages/SuppliersPage';
+import { NotificationsPage } from '../pages/NotificationsPage';
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -46,6 +48,8 @@ export function App() {
           <nav className="topnav" aria-label="Main navigation">
             <Link to="/">Dashboard</Link>
             <Link to="/purchases">Purchases</Link>
+            <Link to="/suppliers">Suppliers</Link>
+            <Link to="/notifications">Notifications</Link>
             <span className="shop-name">{shopName}</span>
             <button type="button" className="text-button" onClick={signOut}>Sign out</button>
           </nav>
@@ -57,6 +61,8 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/purchases" element={<PurchasesPage />} />
             <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
+            <Route path="/suppliers" element={<SuppliersPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         ) : <AuthPage onAuthenticated={onAuthenticated} />}
