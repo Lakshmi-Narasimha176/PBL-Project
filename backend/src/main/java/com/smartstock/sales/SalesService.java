@@ -60,7 +60,8 @@ public class SalesService {
         for (SaleRequest.Item input:request.items()) {
             Product product=locked.get(input.productId());
             BigDecimal lineTotal=lineTotal(input);
-            SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal));
+            SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),
+                    input.unitPrice(),lineTotal,product.getPurchasePrice()));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
             responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }

@@ -38,6 +38,16 @@ public class ReportsService {
             throw new InvalidReportRequestException("Provide a valid date range of at most 366 days.");
         }
         Object[] summary = sales.summary(owner.shopId(), from, to).get(0);
+        Object[] costSummary = saleItems.costSummary(owner.shopId(), from, to);
+        long saleLineCount = number(costSummary[1]);
+        boolean costsComplete = saleLineCount == number(costSummary[2]);
+        BigDecimal revenueExcludingTaxAndDiscount = decimal(summary[0]).subtract(decimal(summary[1]));
+        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]) : null;
+        BigDecimal grossProfit = costsComplete ? revenueExcludingTaxAndDiscount.subtract(costOfGoodsSold) : null;
+        BigDecimal margin = costsComplete && revenueExcludingTaxAndDiscount.signum() != 0
+                ? grossProfit.multiply(new BigDecimal("100")).divide(revenueExcludingTaxAndDiscount, 2,
+                        java.math.RoundingMode.HALF_UP)
+                : costsComplete ? BigDecimal.ZERO.setScale(2) : null;
         var dailySales = sales.dailyTotals(owner.shopId(), from, to).stream()
                 .map(row -> new ReportsResponse.Daily(asDate(row[0]), decimal(row[1]), number(row[2]))).toList();
         List<ReportsResponse.Payment> payments = entityManager.createQuery(
@@ -52,6 +62,17 @@ public class ReportsService {
                         PageRequest.of(0, 20)).stream()
                 .map(row -> new ReportsResponse.ProductSales(((Number) row[0]).longValue(), row[1].toString(),
                         row[2] == null ? "" : row[2].toString(), decimal(row[3]), decimal(row[4]))).toList();
+        List<ReportsResponse.ProductProfitability> productProfitability = saleItems.profitabilityByProduct(
+                        owner.shopId(), from, to, PageRequest.of(0, 20)).stream()
+                .map(row -> {
+                    boolean productCostsComplete = number(row[6]) == number(row[7]);
+                    BigDecimal productCost = productCostsComplete ? decimal(row[5]) : null;
+                    BigDecimal lineRevenue = decimal(row[4]);
+                    return new ReportsResponse.ProductProfitability(((Number) row[0]).longValue(),
+                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]),
+                            lineRevenue, productCost,
+                            productCostsComplete ? lineRevenue.subtract(productCost) : null);
+                }).toList();
 
         BigDecimal expenditure = purchases.sumAmount(owner.shopId(), PurchaseStatus.CANCELLED, from, to);
         List<ReportsResponse.Daily> dailyPurchases = purchases.dailyTotals(owner.shopId(),
@@ -70,7 +91,10 @@ public class ReportsService {
                 new ReportsResponse.Sales(decimal(summary[3]), number(summary[4]), dailySales, payments, bestSellers),
                 new ReportsResponse.Purchases(expenditure, purchases.countForReport(owner.shopId(),
                         PurchaseStatus.CANCELLED, from, to), dailyPurchases, supplierPurchases),
-                false, "Sale items do not store purchase cost at sale time; historical cost of goods sold, gross profit, margin, and product profitability are unavailable.");
+                costsComplete, costsComplete ? null
+                        : "One or more sold lines in this range predate cost snapshots or have no recorded purchase cost; gross profit and margin are unavailable.",
+                new ReportsResponse.ProfitAndLoss(revenueExcludingTaxAndDiscount, costOfGoodsSold, grossProfit,
+                        margin, productProfitability));
     }
 
     private static BigDecimal decimal(Object value) {

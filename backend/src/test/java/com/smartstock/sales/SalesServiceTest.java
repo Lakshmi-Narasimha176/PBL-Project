@@ -22,7 +22,7 @@ class SalesServiceTest {
     @Mock StockMovementRepository movements;
     SalesService service;
     Shop shop=new Shop("Store","Address");
-    Product p1=new Product(shop,"Rice","R","kg",new BigDecimal("25"));
+    Product p1=new Product(shop,"Rice","R",null,"kg",new BigDecimal("12.50"),new BigDecimal("25"),BigDecimal.ZERO);
     Product p2=new Product(shop,"Tea","T","box",new BigDecimal("10"));
     ShopOwnerPrincipal owner=new ShopOwnerPrincipal(1L,2L);
     @BeforeEach void init(){service=new SalesService(products,sales,items,movements);}
@@ -33,6 +33,7 @@ class SalesServiceTest {
         product(1L,p1);stock(1L,"8");when(sales.save(any())).thenAnswer(i->i.getArgument(0));when(items.save(any())).thenAnswer(i->i.getArgument(0));
         SaleResponse result=service.create(owner,new SaleRequest(List.of(line(1L,"2","25")),new BigDecimal("5"),new BigDecimal("5"),"CASH"));
         assertEquals(new BigDecimal("50"),result.subtotal()); assertEquals(new BigDecimal("2.2500"),result.taxAmount()); assertEquals(new BigDecimal("47.2500"),result.totalAmount());
+        verify(items).save(argThat(item -> item.getUnitCostAtSale().compareTo(new BigDecimal("12.50")) == 0));
         verify(movements).save(argThat(m->m.getMovementType()==StockMovementType.SALE&&m.getQuantityDelta().compareTo(new BigDecimal("-2"))==0));
     }
     @Test void createsMultiProductSale(){

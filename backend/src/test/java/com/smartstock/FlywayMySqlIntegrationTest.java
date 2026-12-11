@@ -43,7 +43,7 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("7", currentMigration.getVersion().getVersion());
+        assertEquals("8", currentMigration.getVersion().getVersion());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
@@ -79,6 +79,12 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertEquals(Set.of("subtotal", "discount_amount", "tax_rate", "tax_amount", "payment_method"),
                 Set.copyOf(salesColumns));
+
+        List<String> saleItemCostColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'sale_items' AND column_name = 'unit_cost_at_sale'",
+                String.class);
+        assertEquals(List.of("unit_cost_at_sale"), saleItemCostColumns);
 
         List<String> purchaseColumns = jdbcTemplate.queryForList(
                 "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "

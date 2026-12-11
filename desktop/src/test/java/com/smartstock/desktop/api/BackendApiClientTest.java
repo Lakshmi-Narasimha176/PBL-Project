@@ -414,7 +414,12 @@ class BackendApiClientTest {
                          "sales":{"revenue":12.3400,"transactionCount":1,"byDay":[],
                           "byPaymentMethod":[],"bestSellers":[]},
                          "purchases":{"expenditure":0,"purchaseCount":0,"byDay":[],"bySupplier":[]},
-                         "costOfGoodsSoldAvailable":false,"profitUnavailableReason":"No sale cost snapshot"}
+                         "costOfGoodsSoldAvailable":true,"profitUnavailableReason":null,
+                         "profitAndLoss":{"revenueExcludingTaxAndDiscount":10.00,
+                          "costOfGoodsSold":4.00,"grossProfit":6.00,"grossProfitMarginPercent":60.00,
+                          "byProduct":[{"productId":7,"name":"Rice","sku":"R-1","quantity":2,
+                           "lineRevenueBeforeInvoiceDiscount":10.00,"costOfGoodsSold":4.00,
+                           "grossProfitBeforeInvoiceDiscount":6.00}]}}
                         """);
             }
         });
@@ -423,7 +428,10 @@ class BackendApiClientTest {
         ReportsInfo result = client.reports(Instant.parse("2026-12-01T00:00:00Z"),
                 Instant.parse("2026-12-02T00:00:00Z")).get(3, TimeUnit.SECONDS);
         assertEquals(new java.math.BigDecimal("12.3400"), result.sales().revenue());
-        assertFalse(result.costOfGoodsSoldAvailable());
+        assertTrue(result.costOfGoodsSoldAvailable());
+        assertEquals(new java.math.BigDecimal("6.00"), result.profitAndLoss().grossProfit());
+        assertEquals(new java.math.BigDecimal("6.00"),
+                result.profitAndLoss().byProduct().getFirst().grossProfitBeforeInvoiceDiscount());
         assertEquals("Bearer test-access-token", authorization.get());
         assertTrue(query.get().contains("from=2026-12-01T00%3A00%3A00Z"));
         assertTrue(query.get().contains("to=2026-12-02T00%3A00%3A00Z"));

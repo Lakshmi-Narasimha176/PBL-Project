@@ -69,6 +69,11 @@ public class SaleItem {
     @Column(name = "line_total", nullable = false, precision = 19, scale = 4)
     private BigDecimal lineTotal;
 
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "unit_cost_at_sale", precision = 19, scale = 4)
+    private BigDecimal unitCostAtSale;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt;
@@ -89,6 +94,19 @@ public class SaleItem {
             String unit,
             BigDecimal unitPrice,
             BigDecimal lineTotal) {
+        this(shop, sale, product, lineNumber, quantity, unit, unitPrice, lineTotal, null);
+    }
+
+    public SaleItem(
+            Shop shop,
+            Sale sale,
+            Product product,
+            int lineNumber,
+            BigDecimal quantity,
+            String unit,
+            BigDecimal unitPrice,
+            BigDecimal lineTotal,
+            BigDecimal unitCostAtSale) {
         this.shop = shop;
         this.sale = sale;
         this.product = product;
@@ -97,6 +115,7 @@ public class SaleItem {
         this.unit = unit;
         this.unitPrice = unitPrice;
         this.lineTotal = lineTotal;
+        this.unitCostAtSale = unitCostAtSale;
     }
 
     public Long getId() {
@@ -133,6 +152,10 @@ public class SaleItem {
 
     public BigDecimal getLineTotal() {
         return lineTotal;
+    }
+
+    public BigDecimal getUnitCostAtSale() {
+        return unitCostAtSale;
     }
 
     public Instant getCreatedAt() {

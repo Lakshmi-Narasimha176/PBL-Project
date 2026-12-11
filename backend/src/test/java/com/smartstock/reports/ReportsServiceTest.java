@@ -41,6 +41,8 @@ class ReportsServiceTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("12.34"), 2L }));
         when(sales.dailyTotals(anyLong(), any(), any())).thenReturn(List.of());
         when(items.topSelling(anyLong(), any(), any(), any(Pageable.class))).thenReturn(List.of());
+        when(items.costSummary(anyLong(), any(), any())).thenReturn(new Object[] { BigDecimal.ZERO, 0L, 0L });
+        when(items.profitabilityByProduct(anyLong(), any(), any(), any(Pageable.class))).thenReturn(List.of());
         when(purchases.sumAmount(anyLong(), any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(purchases.dailyTotals(anyLong(), any(), any(), any())).thenReturn(List.of());
         when(purchases.countForReport(anyLong(), any(), any(), any())).thenReturn(0L);
@@ -51,7 +53,8 @@ class ReportsServiceTest {
         var report = service.get(new ShopOwnerPrincipal(7L, 82L), from, to);
         assertEquals(new BigDecimal("12.34"), report.sales().revenue());
         assertEquals(2L, report.sales().transactionCount());
-        assertFalse(report.costOfGoodsSoldAvailable());
+        assertTrue(report.costOfGoodsSoldAvailable());
+        assertEquals(BigDecimal.ZERO, report.profitAndLoss().costOfGoodsSold());
         verify(sales).summary(82L, from, to);
         verify(sales).dailyTotals(82L, from, to);
         verify(items).topSelling(eq(82L), eq(from), eq(to), any(Pageable.class));
@@ -70,5 +73,44 @@ class ReportsServiceTest {
                 () -> service.get(new ShopOwnerPrincipal(7L, 82L), from, from.plusSeconds(367L * 86400)));
         assertThrows(InvalidReportRequestException.class, () -> service.get(null, from, to));
         verifyNoInteractions(sales, items, purchases);
+    }
+
+    @Test void calculatesGrossProfitAndMarginOnlyWhenEverySaleLineHasCost() {
+        when(sales.summary(82L, from, to)).thenReturn(List.<Object[]>of(new Object[] {
+                new BigDecimal("100.00"), new BigDecimal("5.00"), new BigDecimal("4.75"),
+                new BigDecimal("99.75"), 2L }));
+        when(items.costSummary(82L, from, to)).thenReturn(new Object[] {
+                new BigDecimal("18.00"), 2L, 2L });
+        when(items.profitabilityByProduct(eq(82L), eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(List.<Object[]>of(new Object[] { 3L, "Rice", "R-1", new BigDecimal("2"),
+                        new BigDecimal("50"), new BigDecimal("12.50"), 1L, 1L }));
+
+        var report = service.get(new ShopOwnerPrincipal(7L, 82L), from, to);
+
+        assertTrue(report.costOfGoodsSoldAvailable());
+        assertNull(report.profitUnavailableReason());
+        assertEquals(new BigDecimal("95.00"), report.profitAndLoss().revenueExcludingTaxAndDiscount());
+        assertEquals(new BigDecimal("18.00"), report.profitAndLoss().costOfGoodsSold());
+        assertEquals(new BigDecimal("77.00"), report.profitAndLoss().grossProfit());
+        assertEquals(new BigDecimal("81.05"), report.profitAndLoss().grossProfitMarginPercent());
+        assertEquals(new BigDecimal("37.50"), report.profitAndLoss().byProduct().getFirst()
+                .grossProfitBeforeInvoiceDiscount());
+    }
+
+    @Test void keepsHistoricalOrMissingSaleCostsUnavailableInsteadOfEstimating() {
+        when(items.costSummary(82L, from, to)).thenReturn(new Object[] {
+                new BigDecimal("12.50"), 2L, 1L });
+        when(items.profitabilityByProduct(eq(82L), eq(from), eq(to), any(Pageable.class)))
+                .thenReturn(List.<Object[]>of(new Object[] { 3L, "Rice", "R-1", new BigDecimal("2"),
+                        new BigDecimal("50"), new BigDecimal("12.50"), 2L, 1L }));
+
+        var report = service.get(new ShopOwnerPrincipal(7L, 82L), from, to);
+
+        assertFalse(report.costOfGoodsSoldAvailable());
+        assertNull(report.profitAndLoss().costOfGoodsSold());
+        assertNull(report.profitAndLoss().grossProfit());
+        assertNull(report.profitAndLoss().byProduct().getFirst().grossProfitBeforeInvoiceDiscount());
+        assertTrue(report.profitUnavailableReason().contains("pre-date cost snapshots")
+                || report.profitUnavailableReason().contains("predate cost snapshots"));
     }
 }

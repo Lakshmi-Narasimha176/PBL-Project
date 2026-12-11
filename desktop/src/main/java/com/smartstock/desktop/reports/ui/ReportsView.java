@@ -49,6 +49,7 @@ public final class ReportsView extends VBox {
     private final DatePicker to = new DatePicker(LocalDate.now());
     private final Label status = new Label();
     private final Label profitNotice = new Label();
+    private final Label profitSummary = new Label();
     private final TilePane metrics = new TilePane(14, 12);
     private final TabPane tabs = new TabPane();
     private final ComboBox<String> exportTable = new ComboBox<>(FXCollections.observableArrayList(
@@ -119,8 +120,8 @@ public final class ReportsView extends VBox {
                 column("Purchase cost / unit", r -> r.unitCost() == null ? "Unavailable" : r.unitCost()),
                 column("Stock valuation", r -> r.valuation() == null ? "Unavailable" : r.valuation()),
                 column("Status", InventoryRow::status));
-        columns(profitability, column("Product", ProfitRow::name), column("Line value before invoice discount/tax", ProfitRow::revenue),
-                column("Cost of goods sold", ProfitRow::cost), column("Gross profit", ProfitRow::profit));
+        columns(profitability, column("Product", ProfitRow::name), column("Line revenue before invoice discount", ProfitRow::revenue),
+                column("Cost snapshot", ProfitRow::cost), column("Gross profit before invoice discount", ProfitRow::profit));
         for (TableView<?> table : List.of(salesDaily, payments, bestSellers, purchaseDaily, suppliers, inventory, profitability)) {
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             table.setPlaceholder(new Label("No records in this date range."));
@@ -156,9 +157,8 @@ public final class ReportsView extends VBox {
     }
     private Node profitTab() {
         VBox box = new VBox(12);
-        Label message = new Label("Gross profit and net profit are unavailable. Sales do not store a cost snapshot for each sold product, and the system does not record general expenses.");
-        message.setWrapText(true);
-        box.getChildren().addAll(message, profitability);
+        profitSummary.setWrapText(true);
+        box.getChildren().addAll(profitSummary, profitability);
         return box;
     }
 
@@ -251,8 +251,14 @@ public final class ReportsView extends VBox {
                             product.lowStock() ? "Low stock" : "Available");
                 }).toList();
         inventory.setItems(FXCollections.observableArrayList(inventoryRows));
-        profitability.setItems(FXCollections.observableArrayList(s.bestSellers().stream()
-                .map(item -> new ProfitRow(item.name(), item.revenue().toPlainString(), "Unavailable", "Unavailable"))
+        ReportsInfo.ProfitAndLoss profit = current.profitAndLoss();
+        List<ReportsInfo.ProductProfitability> productProfit = profit == null || profit.byProduct() == null
+                ? List.of() : profit.byProduct();
+        profitability.setItems(FXCollections.observableArrayList(productProfit.stream()
+                .map(item -> new ProfitRow(item.name(), money(item.lineRevenueBeforeInvoiceDiscount()),
+                        item.costOfGoodsSold() == null ? "Unavailable" : money(item.costOfGoodsSold()),
+                        item.grossProfitBeforeInvoiceDiscount() == null ? "Unavailable"
+                                : money(item.grossProfitBeforeInvoiceDiscount())))
                 .toList()));
         long unavailable = inventoryRows.stream().filter(row -> row.valuation() == null).count();
         InventoryValuation.Result valuation = InventoryValuation.calculate(products);
@@ -266,7 +272,19 @@ public final class ReportsView extends VBox {
                         + " products", "See each product's available quantity below"),
                 card("INVENTORY AT COST", money(valuation.knownStockValue()), valuation.complete()
                         ? "Purchase cost valuation" : valuation.productsMissingCost() + " products missing purchase cost"));
-        profitNotice.setText(current.profitUnavailableReason() == null ? "Gross profit is unavailable." : current.profitUnavailableReason());
+        if (current.costOfGoodsSoldAvailable() && profit != null) {
+            String netProfitNote = "Net profit is unavailable because the system does not record general expenses.";
+            profitSummary.setText("Net sales " + money(profit.revenueExcludingTaxAndDiscount())
+                    + " − COGS " + money(profit.costOfGoodsSold()) + " = gross profit " + money(profit.grossProfit())
+                    + " (" + profit.grossProfitMarginPercent() + "% margin). " + netProfitNote
+                    + " Product rows show line gross profit before invoice-wide discounts.");
+            profitNotice.setText("Gross profit uses sale-time product purchase-cost snapshots. Historical lines without a snapshot remain unavailable.");
+        } else {
+            String reason = current.profitUnavailableReason() == null
+                    ? "Cost of goods sold is unavailable for this date range." : current.profitUnavailableReason();
+            profitSummary.setText(reason + " Net profit is unavailable because the system does not record general expenses.");
+            profitNotice.setText(reason);
+        }
         status.setText("Showing " + current.from() + " to (exclusive) " + current.to() + " (UTC). "
                 + (unavailable == 0 ? "Inventory valuation complete." : "Inventory valuation is partial because some purchase costs are unavailable."));
     }
@@ -283,6 +301,7 @@ public final class ReportsView extends VBox {
         profitability.getItems().clear();
         metrics.getChildren().clear();
         profitNotice.setText("");
+        profitSummary.setText("");
     }
 
     private VBox card(String title, String value, String detail) {
