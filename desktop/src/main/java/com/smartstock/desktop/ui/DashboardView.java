@@ -180,6 +180,12 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showBilling();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
+        } else if ("Purchases".equals(selected.getTitle())) {
+            pageContent.getChildren().clear();
+            pageContent.setPadding(Insets.EMPTY);
+            PurchasesView purchasesView = new PurchasesView(backendApi);
+            VBox.setVgrow(purchasesView, Priority.ALWAYS);
+            pageContent.getChildren().add(purchasesView);
         } else if ("Suppliers".equals(selected.getTitle())) {
             showSuppliers();
         } else if ("Reports".equals(selected.getTitle())) {

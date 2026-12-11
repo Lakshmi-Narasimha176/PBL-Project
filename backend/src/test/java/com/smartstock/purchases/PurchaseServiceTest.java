@@ -109,6 +109,18 @@ class PurchaseServiceTest {
     }
 
     @Test
+    void draftPurchaseCannotReceiveStock() {
+        when(purchases.lockByShopIdAndPurchaseId(SHOP_ID, PURCHASE_ID)).thenReturn(Optional.of(purchase));
+        ReceivePurchaseRequest request = new ReceivePurchaseRequest(
+                List.of(new ReceivePurchaseRequest.Item(ITEM_ID, new BigDecimal("1.0000"))));
+
+        org.junit.jupiter.api.Assertions.assertThrows(InvalidPurchaseException.class,
+                () -> service.receive(new ShopOwnerPrincipal(4L, SHOP_ID), PURCHASE_ID, request));
+
+        verifyNoInteractions(movements, products);
+    }
+
+    @Test
     void creatingDraftCalculatesTotalsAndDoesNotMoveStock() {
         when(shops.findByIdAndOwner_Id(SHOP_ID, 4L)).thenReturn(Optional.of(shop));
         when(products.lockByShopIdAndProductId(SHOP_ID, PRODUCT_ID)).thenReturn(Optional.of(product));
@@ -176,6 +188,7 @@ class PurchaseServiceTest {
     }
 
     private void setUpReceiveMocks() {
+        purchase.markOrdered();
         when(purchases.lockByShopIdAndPurchaseId(SHOP_ID, PURCHASE_ID)).thenReturn(Optional.of(purchase));
         when(items.findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(SHOP_ID, PURCHASE_ID))
                 .thenReturn(List.of(item));

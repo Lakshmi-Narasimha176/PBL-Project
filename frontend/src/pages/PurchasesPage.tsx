@@ -601,8 +601,10 @@ export function PurchasesPage() {
         <div className="content-grid">
           <section className="panel">
             <div className="section-heading"><div><h2>Receive stock</h2><p>Enter cumulative received quantity for each line. Repeating the same values will not add stock twice.</p></div></div>
-            {purchase.status === 'RECEIVED' || purchase.status === 'CANCELLED' ? (
-              <p className="empty-state">This purchase cannot receive more stock.</p>
+            {purchase.status !== 'ORDERED' && purchase.status !== 'PARTIALLY_RECEIVED' ? (
+              <p className="empty-state">{purchase.status === 'DRAFT'
+                ? 'Mark this purchase as ordered before receiving stock.'
+                : 'This purchase cannot receive more stock.'}</p>
             ) : (
               <form className="stack-form" onSubmit={receiveStock}>
                 {purchase.items.map((item) => <label key={item.id}>

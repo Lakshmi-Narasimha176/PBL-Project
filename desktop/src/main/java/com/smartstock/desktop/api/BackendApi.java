@@ -6,6 +6,11 @@ import java.util.concurrent.CompletableFuture;
 import java.time.Instant;
 
 public interface BackendApi {
+    /** Authenticated call under /api/v1/purchases; suffix is a path and query, body may be null. */
+    default CompletableFuture<com.fasterxml.jackson.databind.JsonNode> purchases(String method, String suffix, Object body) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases are not available."));
+    }
+
     CompletableFuture<HealthStatus> checkHealth();
 
     CompletableFuture<ShopProfile> register(OwnerRegistrationRequest request);

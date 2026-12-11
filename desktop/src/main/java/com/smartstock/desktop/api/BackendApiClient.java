@@ -159,6 +159,12 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> purchases(String method, String suffix, Object body) {
+        return sendJson(method, "/api/v1/purchases" + suffix, body,
+                com.fasterxml.jackson.databind.JsonNode.class, true);
+    }
+
+    @Override
     public CompletableFuture<NotificationPage> listNotifications(int page, int size, String type,
             String severity, Boolean read, Boolean resolved, String search) {
         StringBuilder path = new StringBuilder("/api/v1/notifications?page=").append(page).append("&size=").append(size);

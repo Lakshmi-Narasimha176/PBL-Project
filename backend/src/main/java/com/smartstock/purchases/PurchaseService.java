@@ -165,6 +165,9 @@ public class PurchaseService {
         if (purchase.getStatus() == PurchaseStatus.CANCELLED) {
             throw new InvalidPurchaseException("This purchase cannot receive additional stock.");
         }
+        if (purchase.getStatus() == PurchaseStatus.DRAFT) {
+            throw new InvalidPurchaseException("Mark this purchase as ordered before receiving stock.");
+        }
         List<PurchaseItem> purchaseItems = items.findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(
                 owner.shopId(), purchaseId);
         Map<Long, PurchaseItem> byId = new HashMap<>();
