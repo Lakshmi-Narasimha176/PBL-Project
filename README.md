@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V7; no destructive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V8; no destructive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -87,6 +87,22 @@ mvn -f backend/pom.xml clean test
 # JavaFX Desktop Application
 mvn -f desktop/pom.xml clean test
 ```
+
+### MySQL integration tests
+
+The opt-in backend integration tests run Flyway and exercise persistence against a dedicated MySQL schema named `smartstock_test`. Create that schema and a test-only MySQL account first; never set these test connection variables to the application database. The MySQL test profile defaults to `localhost:3306` and allows the host, port, username, and password to be overridden:
+
+```powershell
+$env:SMARTSTOCK_MYSQL_INTEGRATION = 'true'
+$env:SMARTSTOCK_TEST_DB_HOST = '127.0.0.1'
+$env:SMARTSTOCK_TEST_DB_PORT = '3306'
+$env:SMARTSTOCK_TEST_DB_USERNAME = 'smartstock_test'
+$env:SMARTSTOCK_TEST_DB_PASSWORD = '<test-only-password>'
+$env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
+mvn -f backend/pom.xml test
+```
+
+The suite applies and verifies all migrations V1–V8, including supplier records, notifications, and inventory batches. Integration tests add uniquely named synthetic records for multiple shops.
 
 ## AI Model Capabilities & Limitations
 

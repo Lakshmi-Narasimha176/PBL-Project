@@ -31,7 +31,8 @@ class FlywayMySqlIntegrationTest {
             "sales",
             "sale_items",
             "stock_movements",
-            "notifications");
+            "notifications",
+            "inventory_batches");
 
     @Autowired
     private Flyway flyway;
@@ -43,13 +44,18 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("7", currentMigration.getVersion().getVersion());
+        assertEquals("8", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"),
+                java.util.Arrays.stream(flyway.info().applied())
+                        .map(info -> info.getVersion().getVersion())
+                        .toList());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() AND table_name IN "
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
-                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', 'notifications')",
+                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
+                        + "'notifications', 'inventory_batches')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -126,5 +132,18 @@ class FlywayMySqlIntegrationTest {
                         + "AND table_name = 'notifications' AND constraint_type = 'FOREIGN KEY'",
                 String.class);
         assertTrue(notificationForeignKeys.contains("fk_notifications_shop"));
+
+        List<String> batchColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'inventory_batches'",
+                String.class);
+        assertEquals(Set.of("id", "shop_id", "product_id", "purchase_item_id", "batch_number", "expiry_date",
+                "quantity", "created_at"), Set.copyOf(batchColumns));
+        List<String> batchIndexes = jdbcTemplate.queryForList(
+                "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'inventory_batches'",
+                String.class);
+        assertTrue(batchIndexes.containsAll(List.of("PRIMARY", "ix_inventory_batches_shop_expiry",
+                "ix_inventory_batches_shop_product", "uq_inventory_batches_purchase_line")));
     }
 }
