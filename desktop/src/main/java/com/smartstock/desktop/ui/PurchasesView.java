@@ -30,6 +30,7 @@ public class PurchasesView extends VBox {
     public PurchasesView(BackendApi api) {
         super(12);
         this.api = api;
+        setId("desktop-purchases-root");
         setPadding(new Insets(24));
         search.setPromptText("Search invoice or supplier");
         search.setOnAction(e -> load(0));

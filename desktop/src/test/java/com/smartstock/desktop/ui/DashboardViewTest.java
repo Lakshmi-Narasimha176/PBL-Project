@@ -5,6 +5,8 @@ import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.api.DashboardInfo;
 import com.smartstock.desktop.api.ProductInfo;
 import com.smartstock.desktop.api.ReportsInfo;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
 import javafx.application.Platform;
 import javafx.scene.Node;
@@ -167,6 +169,11 @@ class DashboardViewTest {
                                 new com.smartstock.desktop.api.NotificationPage(java.util.List.of(), 0L, 0, 0, 20, null));
                         if (method.getName().equals("notificationSummary")) return java.util.concurrent.CompletableFuture.completedFuture(
                                 new com.smartstock.desktop.api.NotificationSummary(0, 0, 0, 0));
+                        if (method.getName().equals("purchases")) {
+                            ObjectNode response = new ObjectMapper().createObjectNode();
+                            response.putArray("content");
+                            return java.util.concurrent.CompletableFuture.completedFuture(response);
+                        }
                         return null;
                     });
             DashboardView dashboard = new DashboardView(
@@ -235,7 +242,8 @@ class DashboardViewTest {
                 assertNotNull(findNode(dashboard, "settings-root"));
 
                 ((Button) findNode(dashboard, "workspace-nav-purchases")).fire();
-                assertTrue(hasText(dashboard, "Purchases workspace"));
+                assertNotNull(findNode(dashboard, "desktop-purchases-root"));
+                assertTrue(hasText(dashboard, "Purchases"));
                 ((Button) findNode(dashboard, "workspace-nav-reports")).fire();
                 assertTrue(hasText(dashboard, "Reports"));
             } finally {

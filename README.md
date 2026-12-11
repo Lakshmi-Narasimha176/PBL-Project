@@ -62,7 +62,7 @@ Backend health: `http://localhost:8080/api/v1/health`.
 cd desktop
 mvn javafx:run
 ```
-Sign in with an existing shop owner account or register a new one to access the authenticated **Overview**, **Sales**, **Suppliers**, **Reports**, **Notifications**, and **AI Insights** workspaces. Overview and Sales use shop-scoped backend data; sale invoices are generated from persisted sale responses. Purchase Management is available in the React web application; the desktop Purchases navigation item is still a placeholder. The separate Billing prototype launcher uses sample products only. An independent mock-data **Analytics Dashboard** can be launched with `-Djavafx.mainClass=com.smartstock.desktop.analytics.AnalyticsDashboardApplication`; it does not connect to the backend.
+Sign in with an existing shop owner account or register a new one to access the authenticated **Overview**, **Sales**, **Purchases**, **Suppliers**, **Reports**, **Notifications**, and **AI Insights** workspaces. Overview and Sales use shop-scoped backend data; sale invoices are generated from persisted sale responses. The desktop Purchases workspace uses the authenticated backend purchase API. The separate Billing prototype launcher uses sample products only. An independent mock-data **Analytics Dashboard** can be launched with `-Djavafx.mainClass=com.smartstock.desktop.analytics.AnalyticsDashboardApplication`; it does not connect to the backend.
 
 ### 4. React Web Application
 
