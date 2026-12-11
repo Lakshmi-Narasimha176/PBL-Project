@@ -21,12 +21,17 @@ Health checks disclose no environment, credentials, database details, or persona
 - `POST /api/v1/auth/register` is public and creates a shop plus one owner account. Owner emails are normalized to lowercase and unique; the shop name is not unique.
 - `POST /api/v1/auth/login` is public and returns a 15-minute signed bearer access token.
 - `GET /api/v1/auth/me` requires a bearer token and returns the owner and shop identified by its authenticated principal.
+- `GET /api/v1/shop-profile` returns the authenticated owner's shop profile. `PUT /api/v1/shop-profile` updates profile details for that same owner and shop; the API accepts no shop ID as an authorization scope. The owner email is globally unique and becomes the new sign-in email after a successful update.
 - Logout clears the in-memory desktop session. The desktop does not persist access tokens.
 - Only registration, login and health endpoints are public. All other routes require authentication.
 - Business controllers must derive the shop scope from `ShopOwnerPrincipal`; client-supplied shop IDs are not authorization. Business repository reads must include the authenticated shop ID.
 - The V2 Flyway migration adds `shop_owners`, a one-to-one relationship to existing shops, a unique normalized owner email, and a unique shop ownership constraint. V1 is unchanged.
 
 Registration requires a valid email and a 12-72 character password with lowercase, uppercase, numeric and symbol characters. Passwords are stored with BCrypt. Generate `SMARTSTOCK_JWT_SECRET` as a private Base64-encoded random key of at least 32 bytes before starting Spring.
+
+### Shop profile
+
+The authenticated shop-profile response contains shop name, owner name/email, contact number, category, address, city, state, and PIN code. Profile values are stored in the `shops` and `shop_owners` records. Updates validate required business details and Indian mobile/PIN formats; a duplicate owner email returns `409 DUPLICATE_EMAIL`. Profile records are selected using both owner and shop IDs from the verified token.
 
 ## Products and inventory
 

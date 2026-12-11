@@ -61,6 +61,32 @@ export interface SupplierRequest {
   active: boolean;
 }
 
+export interface ShopProfile {
+  ownerId: number;
+  ownerName: string;
+  emailAddress: string;
+  shopId: number;
+  shopName: string;
+  phoneNumber: string | null;
+  shopCategory: string | null;
+  fullAddress: string;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+}
+
+export interface ShopProfileRequest {
+  ownerName: string;
+  emailAddress: string;
+  shopName: string;
+  phoneNumber: string;
+  shopCategory: string;
+  fullAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
+}
+
 export interface Notification {
   id: number;
   type: string;
@@ -252,6 +278,14 @@ export function registerOwner(input: {
   passwordConfirmation: string;
 }): Promise<AuthResponse> {
   return request('/auth/register', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
+  return request('/shop-profile', { signal });
+}
+
+export function updateShopProfile(input: ShopProfileRequest): Promise<ShopProfile> {
+  return request('/shop-profile', { method: 'PUT', body: JSON.stringify(input) });
 }
 
 export function getDashboard(days = 30, signal?: AbortSignal): Promise<DashboardData> {

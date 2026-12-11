@@ -31,6 +31,21 @@ public class Shop {
     @Column(name = "location", nullable = false, length = 255)
     private String location;
 
+    @Column(name = "shop_category", nullable = false, length = 150)
+    private String shopCategory = "";
+
+    @Column(name = "phone_number", length = 16)
+    private String phoneNumber;
+
+    @Column(name = "city", length = 100)
+    private String city;
+
+    @Column(name = "state", length = 100)
+    private String state;
+
+    @Column(name = "pin_code", length = 6)
+    private String pinCode;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt;
@@ -60,6 +75,37 @@ public class Shop {
 
     public String getLocation() {
         return location;
+    }
+
+    public String getShopCategory() {
+        return shopCategory;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public String getState() {
+        return state;
+    }
+
+    public String getPinCode() {
+        return pinCode;
+    }
+
+    public void updateProfile(String name, String location, String category, String phone,
+                              String city, String state, String pinCode) {
+        this.name = name;
+        this.location = location;
+        this.shopCategory = category;
+        this.phoneNumber = phone;
+        this.city = city;
+        this.state = state;
+        this.pinCode = pinCode;
     }
 
     public Instant getCreatedAt() {

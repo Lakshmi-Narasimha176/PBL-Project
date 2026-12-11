@@ -60,7 +60,8 @@ public class ReportsService {
         List<ReportsResponse.SupplierPurchases> supplierPurchases = entityManager.createQuery(
                 "select coalesce(supplier.name, 'Unassigned'), sum(p.totalAmount), count(p) from Purchase p "
                         + "left join p.supplier supplier on supplier.shop.id = :shop "
-                        + "where p.shop.id = :shop and p.status <> :cancelled and p.purchasedAt >= :from "
+                        + "where p.shop.id = :shop and p.status <> :cancelled "
+                        + "and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT and p.purchasedAt >= :from "
                         + "and p.purchasedAt < :to group by supplier.name order by sum(p.totalAmount) desc",
                 Object[].class).setParameter("shop", owner.shopId()).setParameter("cancelled", PurchaseStatus.CANCELLED)
                 .setParameter("from", from).setParameter("to", to).setMaxResults(20).getResultList().stream()

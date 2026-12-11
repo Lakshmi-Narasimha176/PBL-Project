@@ -5,6 +5,7 @@ import { HomePage } from '../pages/HomePage';
 import { PurchasesPage } from '../pages/PurchasesPage';
 import { SuppliersPage } from '../pages/SuppliersPage';
 import { NotificationsPage } from '../pages/NotificationsPage';
+import { SettingsPage } from '../pages/SettingsPage';
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -17,8 +18,15 @@ export function App() {
       setShopName('');
       navigate('/');
     };
+    const handleProfileUpdated = () => {
+      setShopName(sessionStorage.getItem('smartstock.shopName') ?? '');
+    };
     window.addEventListener('smartstock:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('smartstock:unauthorized', handleUnauthorized);
+    window.addEventListener('smartstock:profile-updated', handleProfileUpdated);
+    return () => {
+      window.removeEventListener('smartstock:unauthorized', handleUnauthorized);
+      window.removeEventListener('smartstock:profile-updated', handleProfileUpdated);
+    };
   }, [navigate]);
 
   function signOut() {
@@ -50,6 +58,7 @@ export function App() {
             <Link to="/purchases">Purchases</Link>
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/notifications">Notifications</Link>
+            <Link to="/settings">Settings</Link>
             <span className="shop-name">{shopName}</span>
             <button type="button" className="text-button" onClick={signOut}>Sign out</button>
           </nav>
@@ -63,6 +72,7 @@ export function App() {
             <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         ) : <AuthPage onAuthenticated={onAuthenticated} />}

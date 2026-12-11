@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V8; no destructive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V9; additive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -71,7 +71,7 @@ cd frontend
 npm ci
 npm run dev
 ```
-The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard and purchase workflows. Supplier invoice files are previewed locally; OCR extraction is not connected.
+The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard, purchase workflows, and persistent shop-profile settings. Supplier invoice files are previewed locally; OCR extraction is not connected.
 
 ## Running Tests
 
@@ -102,44 +102,18 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies all migrations V1–V8, including supplier records, notifications, and inventory batches. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies all migrations V1–V9, including supplier records, notifications, inventory batches, and persistent shop-profile fields. Integration tests add uniquely named synthetic records for multiple shops.
+
+The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
 
 ## AI Model Capabilities & Limitations
 
-### CAPI Research Framework Objective
-The procurement intelligence engine implements the CAPI cost objective:
+The live FastAPI endpoints currently implement:
+- **Inventory insights**: classifies products from current stock and configured low-stock thresholds. It does not calculate expiry risk, wastage, or stock coverage.
+- **Demand forecast**: aggregates observations by date. Fewer than 14 observed dates returns a recent-average baseline with low confidence; otherwise a linear regression over the ordered observations is used.
+- **Procurement recommendations**: uses the threshold gap when history is insufficient. With sufficient observations it estimates lead-time demand and adds a buffer based on the model's training residual RMSE. When supplied, budget and purchase price cap the suggested quantity.
 
-$$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
-
-Where:
-- $C_p$: Direct procurement cost
-- $C_h$: Holding cost
-- $C_s$: Stockout and lost-sales cost
-- $C_w$: Perishable expiry and wastage cost
-
-### Capabilities Working Without Sales History
-- **Inventory Risk Intelligence**: Identifies products at or approaching low-stock thresholds and products with zero stock (`risk_type="out_of_stock"` vs `"approaching_threshold"`).
-- **Threshold-Based Procurement**: Computes suggested reorder quantities using $\max(\text{low\_stock\_threshold} - \text{current\_stock}, 0)$.
-- **Budget-Constrained Procurement**: Caps suggested reorder quantities to affordable limits when `availableBudget` and `purchasePrice` are provided.
-- **Explainable Reasoning**: Explains that sales history is insufficient for predictive modeling and transparently falls back to fixed reorder rules.
-
-### Capabilities Requiring Sales History
-- **Linear Trend Demand Forecasting**: Requires at least 14 daily sales observations to train a Scikit-learn Linear Regression model. Returns MAE, RMSE, and WAPE evaluation metrics.
-- **Lead-Time Velocity Replenishment**: Recommends quantities based on predicted daily velocity multiplied by lead time plus buffer stock.
-- **Stockout Risk Forecasting**: Identifies products where projected sales within the supplier lead time will deplete remaining stock.
-
-## AI & Procurement Validation Status
-
-The automated suite validates deterministic procurement behavior using realistic synthetic inventory and sales observations:
-- threshold-only recommendations without sufficient sales history;
-- budget capping;
-- 14-observation forecast activation;
-- lead-time replenishment and RMSE-derived safety stock;
-- CAPI procurement, holding, and stockout costs;
-- expiry/wastage cost only when a verified expiry-risk quantity is supplied;
-- AI client timeout, server-error, validation-error, and malformed-response handling.
-
-These tests verify calculation and failure behavior only. They do not establish predictive accuracy or forecast quality against real historical sales. Predictive accuracy may only be claimed after an out-of-sample backtest against representative, retained real sales data.
+The separate `app.services.capi` module contains a cost-breakdown utility and context extension points, but the live API does not call them or optimize the documented weighted procurement/holding/stockout/wastage objective. Forecast MAE/RMSE/WAPE are calculated on the same observations used to fit the regression; they are training-fit diagnostics, not held-out accuracy. No real-history chronological backtest has been completed, so predictive accuracy remains unvalidated. See `ai-service/README.md` for data and model limitations.
 
 ## Security and Data Isolation
 

@@ -1,5 +1,8 @@
 package com.smartstock.desktop.settings.service;
 
+import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.ShopSettingsProfile;
+import com.smartstock.desktop.api.UpdateShopProfileRequest;
 import com.smartstock.desktop.settings.data.MockSettingsRepository;
 import com.smartstock.desktop.settings.model.ApplicationSettings;
 import com.smartstock.desktop.settings.model.ShopProfile;
@@ -7,6 +10,7 @@ import com.smartstock.desktop.settings.model.ShopProfile;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 public final class SettingsService {
@@ -16,6 +20,9 @@ public final class SettingsService {
     private static final String PIN_CODE_PATTERN = "^[1-9]\\d{5}$";
 
     private final MockSettingsRepository repository;
+    private final BackendApi backendApi;
+    private final ApplicationSettings backendSettings = new ApplicationSettings();
+    private volatile ShopSettingsProfile persistedProfile;
 
     public SettingsService() {
         this(new MockSettingsRepository());
@@ -23,14 +30,24 @@ public final class SettingsService {
 
     public SettingsService(MockSettingsRepository repository) {
         this.repository = Objects.requireNonNull(repository);
+        this.backendApi = null;
+    }
+
+    public SettingsService(BackendApi backendApi) {
+        this.repository = null;
+        this.backendApi = Objects.requireNonNull(backendApi);
     }
 
     public ShopProfile profile() {
-        return repository.profile();
+        if (backendApi == null) {
+            return repository.profile();
+        }
+        ShopSettingsProfile current = persistedProfile;
+        return current == null ? emptyProfile() : fromBackend(current);
     }
 
     public ApplicationSettings settings() {
-        return repository.settings();
+        return backendApi == null ? repository.settings() : backendSettings;
     }
 
     public Map<String, String> validateProfile(ShopProfile profile) {
@@ -53,11 +70,55 @@ public final class SettingsService {
     }
 
     public Map<String, String> saveProfile(ShopProfile draft) {
+        if (backendApi != null) {
+            throw new IllegalStateException("Backend-backed profiles must be saved asynchronously.");
+        }
         Map<String, String> errors = validateProfile(draft);
         if (errors.isEmpty()) {
             repository.saveProfile(draft);
         }
         return errors;
+    }
+
+    public CompletableFuture<ShopProfile> loadProfileAsync() {
+        if (backendApi == null) {
+            return CompletableFuture.completedFuture(profile());
+        }
+        return backendApi.shopProfile()
+                .thenApply(profile -> {
+                    persistedProfile = profile;
+                    return fromBackend(profile);
+                });
+    }
+
+    public CompletableFuture<ShopProfile> saveProfileAsync(ShopProfile draft) {
+        Map<String, String> errors = validateProfile(draft);
+        if (!errors.isEmpty()) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Shop profile validation failed."));
+        }
+        if (backendApi == null) {
+            repository.saveProfile(draft);
+            return CompletableFuture.completedFuture(repository.profile());
+        }
+        UpdateShopProfileRequest request = new UpdateShopProfileRequest(
+                draft.getShopName().trim(),
+                draft.getOwnerName().trim(),
+                draft.getPhoneNumber().trim(),
+                draft.getEmailAddress().trim(),
+                draft.getShopCategory().trim(),
+                draft.getFullAddress().trim(),
+                draft.getCity().trim(),
+                draft.getState().trim(),
+                draft.getPinCode().trim());
+        return backendApi.updateShopProfile(request)
+                .thenApply(profile -> {
+                    persistedProfile = profile;
+                    return fromBackend(profile);
+                });
+    }
+
+    public boolean isBackendBacked() {
+        return backendApi != null;
     }
 
     public ShopProfile cancelProfileChanges() {
@@ -87,5 +148,22 @@ public final class SettingsService {
         if (value.isBlank()) {
             errors.put(field, message);
         }
+    }
+
+    private static ShopProfile fromBackend(ShopSettingsProfile profile) {
+        return new ShopProfile(
+                profile.shopName(),
+                profile.ownerName(),
+                Objects.requireNonNullElse(profile.phoneNumber(), ""),
+                profile.emailAddress(),
+                Objects.requireNonNullElse(profile.shopCategory(), ""),
+                profile.fullAddress(),
+                Objects.requireNonNullElse(profile.city(), ""),
+                Objects.requireNonNullElse(profile.state(), ""),
+                Objects.requireNonNullElse(profile.pinCode(), ""));
+    }
+
+    private static ShopProfile emptyProfile() {
+        return new ShopProfile("", "", "", "", "", "", "", "", "");
     }
 }

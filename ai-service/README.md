@@ -48,46 +48,19 @@ Health check endpoints:
 - `http://127.0.0.1:8000/health`
 - `http://127.0.0.1:8000/api/v1/health`
 
-## Research Framework: CAPI Optimization Objective
+## Implemented analytical behavior
 
-The procurement intelligence engine implements the CAPI cost objective:
+- **Inventory insights** classify each product as out of stock, approaching its configured threshold, or healthy. This endpoint does not calculate forecast demand, stock coverage, expiry risk, or wastage.
+- **Demand forecast** groups duplicate observations by date. Fewer than 14 observed dates returns a recent-average baseline with low confidence and `data_sufficiency="insufficient"`. With at least 14 dates, it fits a linear regression over the ordered observation sequence.
+- **Procurement recommendations** use a fixed threshold gap when history is insufficient. Otherwise they estimate lead-time demand and add a buffer based on the model's training residual RMSE. If both budget and purchase price are available, the suggested quantity is capped by the affordable quantity.
 
-$$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
+The service currently does **not** implement the documented CAPI weighted-cost optimization, expiry/wastage optimization, seasonal effects, supplier reliability, or actual stock-coverage calculations. `app.services.capi` contains extension points, not logic used by these HTTP endpoints.
 
-Where:
-- $C_p$ (**Procurement cost**): Purchase price $\times$ procurement quantity.
-- $C_h$ (**Inventory holding cost**): Holding rate $\times$ purchase price $\times$ post-order stock.
-- $C_s$ (**Stockout and lost-sales cost**): Penalty margin $\times$ expected unmet demand.
-- $C_w$ (**Expiry and wastage cost**): Wastage cost for perishable inventory exceeding shelf life.
-- $\alpha, \beta, \gamma, \delta$: Configurable objective weights (defaults: $\alpha=1.0, \beta=0.15, \gamma=1.5, \delta=0.5$).
+## Evaluation limitations
 
-When input prices or demand values are unavailable, costs are reported as unavailable rather than fabricated.
+The forecast's MAE, RMSE, and WAPE are calculated from residuals on the same observations used to fit the regression. They are training-fit diagnostics, not held-out forecast accuracy. No chronological backtest against actual historical shop data has been completed, so predictive accuracy is unvalidated. Confidence and data-sufficiency labels describe input volume and must not be interpreted as measured accuracy.
 
-### Baseline Comparisons Supported
-1. **Fixed Reorder Threshold Baseline**: Suggests $\max(\text{low\_stock\_threshold} - \text{current\_stock}, 0)$.
-2. **Sales Velocity & Lead-Time Baseline**: Suggests $\max(\text{daily\_demand} \times \text{lead\_time} - \text{current\_stock}, 0)$.
-3. **CAPI Context-Aware Recommendation**: Combines lead-time demand, buffer safety stock, available purchasing budget constraints, and cost minimization.
-
-## Model Limitations & Data Requirements
-
-- **Without Sales History**:
-  - `inventory-insights`: Fully functional using configured `low_stock_threshold` and `current_stock`.
-  - `procurement-recommendations`: Operates on fixed threshold rules and budget bounds.
-  - `demand-forecast`: Returns `baseline_recent_average` with `data_sufficiency="insufficient"`, `confidence="low"`, and transparently explains that at least 14 daily observations are required.
-- **With >= 14 Daily Observations**:
-  - `demand-forecast`: Trains a Scikit-learn Linear Regression time trend model, generating horizon predictions and computing MAE, RMSE, and WAPE.
-  - `data_sufficiency`: `"limited"` for 14-29 observations, `"sufficient"` for >= 30 observations.
-
-## Context-Aware Extension Points
-
-The `app.services.capi.ContextAwareExtensionPoints` module provides decoupled interfaces for future integration of:
-- Local market price benchmarks
-- Seasonal demand indices
-- Indian festival and regional calendar events
-- Weather risk factors
-- Supplier reliability scores and historical lead times
-- Product shelf life and expiry risk factors
-- Working capital limits
+To establish predictive performance, evaluate against real historical records using a chronological holdout period, report the dataset and time range, and compare with a simple baseline. Do not use fabricated history to claim accuracy.
 
 ## Running Tests
 

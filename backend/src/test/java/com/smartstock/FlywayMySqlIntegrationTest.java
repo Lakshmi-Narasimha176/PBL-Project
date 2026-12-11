@@ -44,8 +44,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("8", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"),
+        assertEquals("9", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -145,5 +145,13 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertTrue(batchIndexes.containsAll(List.of("PRIMARY", "ix_inventory_batches_shop_expiry",
                 "ix_inventory_batches_shop_product", "uq_inventory_batches_purchase_line")));
+
+        List<String> shopProfileColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'shops' AND column_name IN "
+                        + "('shop_category', 'phone_number', 'city', 'state', 'pin_code')",
+                String.class);
+        assertEquals(Set.of("shop_category", "phone_number", "city", "state", "pin_code"),
+                Set.copyOf(shopProfileColumns));
     }
 }

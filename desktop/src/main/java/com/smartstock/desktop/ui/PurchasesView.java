@@ -5,7 +5,9 @@ import com.smartstock.desktop.api.BackendApi;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -92,12 +94,26 @@ public class PurchasesView extends VBox {
                 + " · Tax ₹" + p.path("taxAmount").asText() + " · Charges ₹" + p.path("additionalCharges").asText()
                 + " · Total ₹" + p.path("totalAmount").asText()));
         List<TextField> totals = new ArrayList<>();
+        List<TextField> batchNumbers = new ArrayList<>();
+        List<DatePicker> expiryDates = new ArrayList<>();
         for (JsonNode item : p.path("items")) {
             TextField total = new TextField(item.path("receivedQuantity").asText());
+            total.setId("purchase-receive-quantity-" + item.path("id").asLong());
             total.setDisable(!receivable);
             totals.add(total);
+            TextField batchNumber = new TextField();
+            batchNumber.setId("purchase-receive-batch-" + item.path("id").asLong());
+            batchNumber.setPromptText("Batch (optional)");
+            batchNumber.setDisable(!receivable);
+            batchNumbers.add(batchNumber);
+            DatePicker expiryDate = new DatePicker();
+            expiryDate.setId("purchase-receive-expiry-" + item.path("id").asLong());
+            expiryDate.setPromptText("Expiry (optional)");
+            expiryDate.setDisable(!receivable);
+            expiryDates.add(expiryDate);
             details.getChildren().add(new HBox(8, new Label(item.path("productName").asText() + ": ordered "
-                    + item.path("quantity").asText() + " " + item.path("unit").asText() + ", total received"), total));
+                    + item.path("quantity").asText() + " " + item.path("unit").asText() + ", total received"),
+                    total, batchNumber, expiryDate));
         }
         if (status.equals("DRAFT")) {
             details.getChildren().add(button("Edit draft", () -> edit(p)));
@@ -108,8 +124,14 @@ public class PurchasesView extends VBox {
                 List<Map<String, Object>> items = new ArrayList<>();
                 try {
                     for (int i = 0; i < totals.size(); i++) {
-                        items.add(Map.of("purchaseItemId", p.path("items").get(i).path("id").asLong(),
-                                "receivedQuantity", new BigDecimal(totals.get(i).getText().trim())));
+                        Map<String, Object> receiptItem = new LinkedHashMap<>();
+                        receiptItem.put("purchaseItemId", p.path("items").get(i).path("id").asLong());
+                        receiptItem.put("receivedQuantity", new BigDecimal(totals.get(i).getText().trim()));
+                        String batchNumber = batchNumbers.get(i).getText().trim();
+                        LocalDate expiryDate = expiryDates.get(i).getValue();
+                        if (!batchNumber.isEmpty()) receiptItem.put("batchNumber", batchNumber);
+                        if (expiryDate != null) receiptItem.put("expiryDate", expiryDate.toString());
+                        items.add(receiptItem);
                     }
                 } catch (NumberFormatException e) {
                     message.setText("Enter valid received quantities.");

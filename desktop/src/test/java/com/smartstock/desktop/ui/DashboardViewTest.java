@@ -13,6 +13,7 @@ import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Label;
@@ -22,6 +23,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,11 +68,22 @@ class DashboardViewTest {
                         "Available 1; minimum threshold 5.", "View product", "/products/7")),
                 new DashboardInfo.BusinessSummary("Sales summary.", "Inventory summary.",
                         "Purchase summary.", "Best seller summary."),
-                java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
+                java.util.List.of(
+                        new DashboardInfo.DailyMetric(LocalDate.now().minusDays(1),
+                                new java.math.BigDecimal("42.50"), 2),
+                        new DashboardInfo.DailyMetric(LocalDate.now(),
+                                new java.math.BigDecimal("1200.50"), 4)),
+                java.util.List.of(
+                        new DashboardInfo.DailyMetric(LocalDate.now().minusDays(1),
+                                new java.math.BigDecimal("15.25"), 1),
+                        new DashboardInfo.DailyMetric(LocalDate.now(),
+                                java.math.BigDecimal.ZERO, 0)),
+                java.util.List.of(), java.util.List.of());
+        List<Integer> requestedRanges = new ArrayList<>();
         BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
                 BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) ->
                         method.getName().equals("dashboard")
-                                ? java.util.concurrent.CompletableFuture.completedFuture(data) : null);
+                                ? dashboardResponse(data, requestedRanges, args) : null);
         AtomicReference<DashboardView> view = new AtomicReference<>();
         AtomicReference<Stage> stage = new AtomicReference<>();
         runOnFxThread(() -> {
@@ -94,6 +109,16 @@ class DashboardViewTest {
                 assertTrue(hasText(dashboard, "SALE · Rice · ₹120.50 · COMPLETED"));
                 assertTrue(hasText(dashboard, "Low stock: Rice — Available 1; minimum threshold 5."));
                 assertTrue(((Label) findNode(dashboard, "dashboard-status")).getText().contains("Updated"));
+                assertNotNull(findNode(dashboard, "dashboard-sales-trend"));
+                assertNotNull(findNode(dashboard, "dashboard-purchase-trend"));
+                assertNotNull(findNode(dashboard, "dashboard-sales-purchases-trend"));
+                assertEquals(2, ((javafx.scene.chart.LineChart<?, ?>)
+                        findNode(dashboard, "dashboard-sales-purchases-trend")).getData().size());
+                assertEquals(java.util.List.of(30), requestedRanges);
+                ((ComboBox<Integer>) findNode(dashboard, "dashboard-chart-range")).setValue(7);
+                assertEquals(java.util.List.of(30, 7), requestedRanges);
+                ((Button) findNode(dashboard, "dashboard-refresh")).fire();
+                assertEquals(java.util.List.of(30, 7, 7), requestedRanges);
             });
         } finally {
             runOnFxThread(() -> {
@@ -101,6 +126,12 @@ class DashboardViewTest {
                 stage.get().close();
             });
         }
+    }
+
+    private static java.util.concurrent.CompletableFuture<DashboardInfo> dashboardResponse(
+            DashboardInfo data, List<Integer> ranges, Object[] args) {
+        ranges.add((Integer) args[0]);
+        return java.util.concurrent.CompletableFuture.completedFuture(data);
     }
 
     @Test
@@ -167,6 +198,12 @@ class DashboardViewTest {
                         if (method.getName().equals("listSuppliers")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of());
                         if (method.getName().equals("listNotifications")) return java.util.concurrent.CompletableFuture.completedFuture(
                                 new com.smartstock.desktop.api.NotificationPage(java.util.List.of(), 0L, 0, 0, 20, null));
+                        if (method.getName().equals("shopProfile")
+                                || method.getName().equals("updateShopProfile")) {
+                            return java.util.concurrent.CompletableFuture.failedFuture(
+                                    new com.smartstock.desktop.api.ApiException(
+                                            503, "UNAVAILABLE", "Shop profile unavailable"));
+                        }
                         if (method.getName().equals("notificationSummary")) return java.util.concurrent.CompletableFuture.completedFuture(
                                 new com.smartstock.desktop.api.NotificationSummary(0, 0, 0, 0));
                         if (method.getName().equals("purchases")) {

@@ -13,7 +13,7 @@ flowchart LR
 - **JavaFX Desktop App**: The presentation and interactive client for shop owners. It connects exclusively to the Java Spring Boot API. It does not connect to MySQL or call the Python AI service directly.
 - **React Web App**: The Vite-served browser workspace for shop-owner dashboard and purchase management. It uses the same authenticated Java API and never accesses MySQL directly.
 - **Spring Boot Backend**: The authoritative system of record, owning all business workflows, authentication, authorization, transactional boundaries, and database writes.
-- **MySQL 8**: Stores shop-scoped operational records (products, inventory movements, sales, purchases, suppliers). Schema migrations are versioned with Flyway; V5 extends existing purchase tables for draft, payment, and receiving workflows.
+- **MySQL 8**: Stores shop-scoped operational records (products, inventory movements, sales, purchases, suppliers, and shop-profile details). Schema migrations are versioned with Flyway; V5 extends existing purchase tables for draft, payment, and receiving workflows, and V9 adds persistent profile fields without rewriting earlier migrations.
 - **FastAPI AI Service (Python 3.12)**: Analytical and predictive computation service implementing the Context-Aware Procurement Intelligence (CAPI) framework. It performs purely in-memory analytics using Pandas, NumPy, and Scikit-learn, and has zero direct database access.
 
 ## CAPI Framework & Procurement Optimization

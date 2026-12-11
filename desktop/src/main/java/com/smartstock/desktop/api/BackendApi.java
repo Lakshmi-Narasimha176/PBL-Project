@@ -19,6 +19,14 @@ public interface BackendApi {
 
     CompletableFuture<ShopProfile> currentUser();
 
+    default CompletableFuture<ShopSettingsProfile> shopProfile() {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Shop profile API is unavailable."));
+    }
+
+    default CompletableFuture<ShopSettingsProfile> updateShopProfile(UpdateShopProfileRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Shop profile API is unavailable."));
+    }
+
     default CompletableFuture<DashboardInfo> dashboard(int days) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Dashboard API is unavailable."));
     }

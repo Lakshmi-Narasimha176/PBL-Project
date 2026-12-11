@@ -113,10 +113,14 @@ export function HomePage() {
   const [days, setDays] = useState(30);
   const [backendStatus, setBackendStatus] = useState('Checking');
   const [selected, setSelected] = useState<DashboardData['recentTransactions'][number] | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setData(null);
+    setSelected(null);
+    setBackendStatus('Checking');
     setError('');
     Promise.all([getDashboard(days, controller.signal), getBackendHealth(controller.signal)])
       .then(([dashboard, health]) => {
@@ -132,7 +136,7 @@ export function HomePage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [days]);
+  }, [days, reloadCount]);
 
   return (
     <div className="workspace">
@@ -142,14 +146,20 @@ export function HomePage() {
           <h1>Dashboard</h1>
           <p className="intro">Current inventory, sales, and purchase activity from your shop records.</p>
         </div>
-        <label className="filter-control">
-          Chart range
-          <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
-            <option value={7}>7 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-          </select>
-        </label>
+        <div className="form-actions">
+          <label className="filter-control">
+            Chart range
+            <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+            </select>
+          </label>
+          <button type="button" className="button button-secondary" disabled={loading}
+            onClick={() => setReloadCount((count) => count + 1)}>
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
       <div className="status-row compact" aria-live="polite">
         <span className={`status-dot ${backendStatus === 'Connected' ? 'is-online' : ''}`} />
