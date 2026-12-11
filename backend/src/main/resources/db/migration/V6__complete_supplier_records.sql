@@ -10,3 +10,6 @@ ALTER TABLE suppliers
     ADD COLUMN payment_terms VARCHAR(64) NOT NULL DEFAULT '',
     ADD COLUMN additional_notes VARCHAR(1000) NOT NULL DEFAULT '',
     ADD COLUMN active BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE INDEX ix_suppliers_shop_active_name ON suppliers (shop_id, active, name);
+CREATE INDEX ix_suppliers_shop_search ON suppliers (shop_id, phone_number, email_address);

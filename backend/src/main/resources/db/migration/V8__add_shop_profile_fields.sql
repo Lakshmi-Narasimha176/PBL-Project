@@ -1,4 +1,4 @@
--- V8: extend shop_owners with phone/email and shops with category, city, state, pin_code
+-- V8: extend shops with contact and location fields
 -- These fields support the persistent shop profile settings.
 
 ALTER TABLE shops
