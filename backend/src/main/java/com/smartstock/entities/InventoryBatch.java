@@ -31,6 +31,12 @@ public class InventoryBatch {
         this.batchNumber = batchNumber; this.expiryDate = expiryDate; this.quantity = quantity;
     }
     public void addQuantity(java.math.BigDecimal receivedQuantity) { quantity = quantity.add(receivedQuantity); }
+    public void removeQuantity(BigDecimal soldQuantity) {
+        if (soldQuantity == null || soldQuantity.signum() <= 0 || soldQuantity.compareTo(quantity) > 0) {
+            throw new IllegalArgumentException("Batch deduction must be positive and cannot exceed the batch quantity.");
+        }
+        quantity = quantity.subtract(soldQuantity);
+    }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
     public Product getProduct() { return product; }

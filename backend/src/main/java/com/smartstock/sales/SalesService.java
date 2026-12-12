@@ -7,6 +7,8 @@ import com.smartstock.products.ProductNotFoundException;
 import com.smartstock.repositories.*;
 import java.math.*;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
@@ -21,15 +23,20 @@ public class SalesService {
     private final SaleItemRepository items;
     private final StockMovementRepository movements;
     private final NotificationService notifications;
+    private final InventoryBatchRepository batches;
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements) {
-        this(products, sales, items, movements, null);
+        this(products, sales, items, movements, null, null);
+    }
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications) {
+        this(products, sales, items, movements, notifications, null);
     }
     @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
-            StockMovementRepository movements, NotificationService notifications) {
+            StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
-        this.notifications=notifications;
+        this.notifications=notifications; this.batches=batches;
     }
 
     @Transactional
@@ -39,11 +46,30 @@ public class SalesService {
                 locked.put(id, products.lockByShopIdAndProductId(owner.shopId(), id).orElseThrow(ProductNotFoundException::new)));
         Map<Long,BigDecimal> quantities = new HashMap<>();
         request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), BigDecimal::add));
+        Map<Long, List<InventoryBatch>> batchesByProduct = new HashMap<>();
         quantities.forEach((id,q) -> {
             Product product=locked.get(id);
             if (!product.isActive()) throw new ProductNotFoundException();
-            if (movements.sumQuantityByShopAndProduct(owner.shopId(),id).compareTo(q)<0) throw new InsufficientStockException();
         });
+        for (Long productId : new TreeSet<>(quantities.keySet())) {
+            Product product = locked.get(productId);
+            BigDecimal ledgerStock = movements.sumQuantityByShopAndProduct(owner.shopId(), productId);
+            if (batches == null) {
+                if (ledgerStock.compareTo(quantities.get(productId)) < 0) throw new InsufficientStockException();
+                continue;
+            }
+            List<InventoryBatch> productBatches = batches.lockAllByShopIdAndProductId(owner.shopId(), productId);
+            batchesByProduct.put(productId, productBatches);
+            BigDecimal trackedBatchQuantity = productBatches.stream().map(InventoryBatch::getQuantity)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
+            BigDecimal unbatchedQuantity = ledgerStock.subtract(trackedBatchQuantity).max(BigDecimal.ZERO);
+            BigDecimal nonExpiredBatchQuantity = productBatches.stream()
+                    .filter(batch -> !batch.getExpiryDate().isBefore(today))
+                    .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal sellableQuantity = unbatchedQuantity.add(nonExpiredBatchQuantity).min(ledgerStock);
+            if (sellableQuantity.compareTo(quantities.get(productId)) < 0) throw new InsufficientStockException();
+        }
         BigDecimal subtotal=request.items().stream().map(SalesService::lineTotal).reduce(BigDecimal.ZERO,BigDecimal::add);
         if (subtotal.compareTo(SaleRequest.MAX_DECIMAL_19_4)>0) throw new InvalidSaleException("Sale amounts exceed supported decimal precision.");
         if (request.discountAmount().compareTo(subtotal)>0) throw new InvalidSaleException("Discount cannot exceed subtotal.");
@@ -59,6 +85,7 @@ public class SalesService {
         List<SaleResponse.Item> responseItems=new ArrayList<>(); int line=1;
         for (SaleRequest.Item input:request.items()) {
             Product product=locked.get(input.productId());
+            deductFefo(batchesByProduct.get(product.getId()), input.quantity(), product);
             BigDecimal lineTotal=lineTotal(input);
             SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),
                     input.unitPrice(),lineTotal,product.getPurchasePrice()));
@@ -68,6 +95,20 @@ public class SalesService {
         if (notifications != null) locked.values().forEach(product ->
                 notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
         return response(sale,responseItems);
+    }
+    private static void deductFefo(List<InventoryBatch> productBatches, BigDecimal soldQuantity, Product product) {
+        if (productBatches == null || productBatches.isEmpty()) return;
+        LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
+        BigDecimal remaining = soldQuantity;
+        for (InventoryBatch batch : productBatches) {
+            if (batch.getExpiryDate().isBefore(today) || batch.getQuantity().signum() <= 0) continue;
+            BigDecimal allocated = batch.getQuantity().min(remaining);
+            if (allocated.signum() > 0) {
+                batch.removeQuantity(allocated);
+                remaining = remaining.subtract(allocated);
+            }
+            if (remaining.signum() == 0) return;
+        }
     }
     @Transactional(readOnly=true)
     public Page<SaleResponse> list(ShopOwnerPrincipal owner, Instant from, Instant to, Pageable pageable) {

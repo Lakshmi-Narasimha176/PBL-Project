@@ -6,6 +6,7 @@ import com.smartstock.repositories.InventoryBatchRepository;
 import com.smartstock.repositories.NotificationRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -27,7 +28,8 @@ public class ExpiryNotificationScheduler {
     public void checkExpiringBatches() {
         LocalDate today = LocalDate.now();
         LocalDate horizon = today.plusDays(30);
-        for (InventoryBatch batch : batches.findAllByExpiryDateLessThanEqual(horizon)) {
+        for (InventoryBatch batch : batches.findAllByExpiryDateLessThanEqualAndQuantityGreaterThan(
+                horizon, BigDecimal.ZERO)) {
             long remaining = ChronoUnit.DAYS.between(today, batch.getExpiryDate());
             String stage = remaining < 0 ? "EXPIRED" : remaining <= 7 ? "EXPIRING_SOON" : "APPROACHING";
             String key = "EXPIRY_WARNING:" + stage + ":" + batch.getId();

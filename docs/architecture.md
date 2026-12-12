@@ -13,7 +13,7 @@ flowchart LR
 - **JavaFX Desktop App**: The presentation and interactive client for shop owners. It connects exclusively to the Java Spring Boot API. It does not connect to MySQL or call the Python AI service directly.
 - **React Web App**: The Vite-served browser workspace for shop-owner dashboard and purchase management. It uses the same authenticated Java API and never accesses MySQL directly.
 - **Spring Boot Backend**: The authoritative system of record, owning all business workflows, authentication, authorization, transactional boundaries, and database writes.
-- **MySQL 8**: Stores shop-scoped operational records (products, inventory movements, sales, purchases, suppliers, and shop-profile details). Schema migrations are versioned with Flyway; V5 extends existing purchase tables for draft, payment, and receiving workflows, and V9 adds persistent profile fields without rewriting earlier migrations.
+- **MySQL 8**: Stores shop-scoped operational records (products, inventory movements, sales, purchases, suppliers, and shop-profile details). Schema migrations are versioned with Flyway; V8 adds inventory batches, V9 adds the persistent shop profile, V10–V13 add locality, festivals, market prices and encrypted invoice metadata, V14 snapshots sale costs, V15–V17 restore profile compatibility and add product-scoped festival context and notification types, and V18 allows depleted batches to remain at zero for auditability.
 - **FastAPI AI Service (Python 3.12)**: Analytical and predictive computation service implementing the Context-Aware Procurement Intelligence (CAPI) framework. It performs purely in-memory analytics using Pandas, NumPy, and Scikit-learn, and has zero direct database access.
 
 ## CAPI Framework & Procurement Optimization
@@ -43,6 +43,10 @@ A decoupled interface (`ContextAwareExtensionPoints`) reserves extension boundar
 - Supplier lead times and reliability
 - Product shelf life and expiry
 - Available working capital
+
+## Batch sales and FEFO
+
+When a product has tracked purchase batches, sales lock those batches within the same shop and product scope as the product stock lock. Saleable batch stock excludes expired batches, and allocation consumes non-expired batches in ascending expiry date, receipt time, and batch ID order (FEFO). A sale can still use unbatched ledger quantity left by legacy or non-batch receipts. Depleted tracked batches remain at zero and are ignored by expiry and wastage exposure. Sale-line COGS currently snapshots the product's current purchase price; it does not yet use the exact cost of each consumed batch.
 
 ## Data and Tenant Boundaries
 

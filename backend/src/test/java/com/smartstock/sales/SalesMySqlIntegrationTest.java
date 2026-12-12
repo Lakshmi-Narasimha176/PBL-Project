@@ -9,6 +9,7 @@ import com.smartstock.repositories.*;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +41,7 @@ class SalesMySqlIntegrationTest {
     @Autowired SaleRepository sales;
     @Autowired SaleItemRepository items;
     @Autowired SalesService salesService;
+    @Autowired InventoryBatchRepository batches;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -126,6 +128,41 @@ class SalesMySqlIntegrationTest {
     }
 
     @Test
+    void saleConsumesNonExpiredBatchesByFefoAndLeavesExpiredQuantityUntouched() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of(shop.getTimezone()));
+        InventoryBatch soon = batches.save(new InventoryBatch(shop, rice, null, "SOON",
+                today.plusDays(2), new BigDecimal("2.0000")));
+        InventoryBatch later = batches.save(new InventoryBatch(shop, rice, null, "LATER",
+                today.plusDays(20), new BigDecimal("5.0000")));
+        InventoryBatch expired = batches.save(new InventoryBatch(shop, rice, null, "EXPIRED",
+                today.minusDays(1), new BigDecimal("1.0000")));
+
+        salesService.create(owner, request(line(rice, "6", "3.50")));
+
+        assertBatchQuantity(soon.getId(), "0.0000");
+        assertBatchQuantity(later.getId(), "1.0000");
+        assertBatchQuantity(expired.getId(), "1.0000");
+        assertDecimalEquals("4.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
+                "ledger stock after FEFO sale");
+    }
+
+    @Test
+    void saleCannotConsumeExpiredTrackedStockEvenWhenLedgerQuantityIsPositive() {
+        LocalDate yesterday = LocalDate.now(java.time.ZoneId.of(shop.getTimezone())).minusDays(1);
+        InventoryBatch expired = batches.save(new InventoryBatch(shop, rice, null, "EXPIRED-ALL",
+                yesterday, new BigDecimal("10.0000")));
+        long saleCount = countSales(shop);
+
+        assertThrows(InsufficientStockException.class,
+                () -> salesService.create(owner, request(line(rice, "1", "3.50"))));
+
+        assertBatchQuantity(expired.getId(), "10.0000");
+        assertEquals(saleCount, countSales(shop));
+        assertDecimalEquals("10.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
+                "ledger stock after rejected expired sale");
+    }
+
+    @Test
     void insufficientStockAndForeignShopProductCreateNoSale() {
         long before = countSales(shop);
         assertThrows(InsufficientStockException.class, () -> salesService.create(owner, request(line(rice, "11", "3.50"))));
@@ -202,5 +239,11 @@ class SalesMySqlIntegrationTest {
     private long countSaleMovements(Shop targetShop) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND movement_type = 'SALE'",
                 Long.class, targetShop.getId());
+    }
+    private void assertBatchQuantity(Long batchId, String expected) {
+        BigDecimal quantity = jdbc.queryForObject(
+                "SELECT quantity FROM inventory_batches WHERE id = ? AND shop_id = ?",
+                BigDecimal.class, batchId, shop.getId());
+        assertDecimalEquals(expected, quantity, "batch " + batchId + " quantity");
     }
 }
