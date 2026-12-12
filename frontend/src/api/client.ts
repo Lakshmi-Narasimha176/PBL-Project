@@ -221,6 +221,32 @@ export interface DashboardData {
   inventoryByCategory: { category: string; productCount: number }[];
 }
 
+export interface ReportDaily {
+  date: string;
+  amount: number;
+  count: number;
+}
+
+export interface ReportsData {
+  from: string;
+  to: string;
+  sales: {
+    revenue: number;
+    transactionCount: number;
+    byDay: ReportDaily[];
+    byPaymentMethod: { method: string; amount: number; count: number }[];
+    bestSellers: { productId: number; name: string; sku: string | null; quantity: number; revenue: number }[];
+  };
+  purchases: {
+    expenditure: number;
+    purchaseCount: number;
+    byDay: ReportDaily[];
+    bySupplier: { supplier: string; amount: number; count: number }[];
+  };
+  costOfGoodsSoldAvailable: boolean;
+  profitUnavailableReason: string | null;
+}
+
 export interface PurchaseRequest {
   supplierId: number | null;
   purchasedAt: string;
@@ -290,6 +316,11 @@ export function updateShopProfile(input: ShopProfileRequest): Promise<ShopProfil
 
 export function getDashboard(days = 30, signal?: AbortSignal): Promise<DashboardData> {
   return request(`/dashboard?days=${days}`, { signal });
+}
+
+export function getReports(from: string, to: string, signal?: AbortSignal): Promise<ReportsData> {
+  const params = new URLSearchParams({ from, to });
+  return request(`/reports?${params.toString()}`, { signal });
 }
 
 export function getProducts(signal?: AbortSignal): Promise<Product[]> {

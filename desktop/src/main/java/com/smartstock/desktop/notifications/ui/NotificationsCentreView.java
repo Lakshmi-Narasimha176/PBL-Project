@@ -172,6 +172,7 @@ public final class NotificationsCentreView extends BorderPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         dataStatus.getStyleClass().add("notifications-top-caption");
+        dataStatus.setId("notifications-data-status");
         refreshButton.getStyleClass().add("notifications-secondary-button");
         refreshButton.setId("notifications-refresh");
         refreshButton.setOnAction(event -> { searchDebounce.stop(); currentPage = 0; refresh(); });
@@ -435,10 +436,9 @@ public final class NotificationsCentreView extends BorderPane {
             selectedNotification = null;
             return;
         }
-        if (selectedNotification == null
-                || notifications.stream().noneMatch(item -> item.id().equals(selectedNotification.id()))) {
-            selectedNotification = notifications.getFirst();
-        }
+        selectedNotification = notifications.stream()
+                .filter(item -> selectedNotification != null && item.id().equals(selectedNotification.id()))
+                .findFirst().orElseGet(notifications::getFirst);
         for (Notification notification : notifications) {
             notificationCards.getChildren().add(notificationCard(notification));
         }

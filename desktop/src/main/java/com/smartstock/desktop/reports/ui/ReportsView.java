@@ -67,6 +67,7 @@ public final class ReportsView extends VBox {
 
     public ReportsView(BackendApi api) {
         this.api = api;
+        setId("reports-root");
         getStyleClass().add("reports-root");
         setSpacing(16);
         setPadding(new Insets(32, 38, 38, 38));
@@ -85,6 +86,9 @@ public final class ReportsView extends VBox {
         HBox actions = new HBox(12, filters, exportTable, export);
         actions.setAlignment(Pos.CENTER_LEFT);
         status.setWrapText(true);
+        status.setId("reports-status");
+        exportTable.setId("reports-export-table");
+        tabs.setId("reports-tabs");
         metrics.setPrefColumns(4);
         metrics.setPrefTileWidth(205);
         metrics.setPrefTileHeight(105);
@@ -126,6 +130,13 @@ public final class ReportsView extends VBox {
             table.setPlaceholder(new Label("No records in this date range."));
             table.setPrefHeight(300);
         }
+        salesDaily.setId("reports-sales-daily-table");
+        payments.setId("reports-sales-payment-table");
+        bestSellers.setId("reports-best-sellers-table");
+        purchaseDaily.setId("reports-purchase-daily-table");
+        suppliers.setId("reports-suppliers-table");
+        inventory.setId("reports-inventory-table");
+        profitability.setId("reports-profitability-table");
     }
 
     @SafeVarargs
