@@ -67,6 +67,41 @@ public class MarketPriceService {
                 owner.shopId(), commodity.trim(), marketArea.trim()))).toList();
     }
 
+    @Transactional(readOnly=true)
+    public List<MarketLocationResponse> locations(ShopOwnerPrincipal owner, String commodity) {
+        if (commodity == null || commodity.isBlank()) throw new IllegalArgumentException("Commodity is required.");
+        List<MarketPrice> records = prices.findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(owner.shopId(), commodity.trim());
+        java.util.Map<String, MarketPrice> latestByMarket = new java.util.LinkedHashMap<>();
+        for (MarketPrice record : records) {
+            String key = record.getMarketArea().trim().toLowerCase(Locale.ROOT) + "|" + record.getMarketName().trim().toLowerCase(Locale.ROOT);
+            latestByMarket.putIfAbsent(key, record);
+        }
+        ShopOwner account = owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId()).orElse(null);
+        com.smartstock.entities.Shop shop = account == null ? null : account.getShop();
+        return latestByMarket.values().stream()
+                .map(record -> new MarketLocationResponse(record.getMarketArea(), record.getMarketName(), record.getPriceDate(),
+                        record.getSource(), record.getPriceDate().isBefore(LocalDate.now().minusDays(7))
+                                || record.getSourceTimestamp().isBefore(Instant.now().minusSeconds(7 * 86400)),
+                        localityMatch(shop, record.getMarketArea())))
+                .sorted(java.util.Comparator.comparingInt((MarketLocationResponse location) -> localityRank(location.localityMatch()))
+                        .thenComparing(MarketLocationResponse::latestPriceDate, java.util.Comparator.reverseOrder()))
+                .toList();
+    }
+
+    private static String localityMatch(com.smartstock.entities.Shop shop, String area) {
+        if (shop == null) return "UNKNOWN";
+        if (same(area, shop.getMarketArea())) return "SAME_LOCALITY";
+        if (same(area, shop.getCity())) return "SAME_CITY";
+        if (same(area, shop.getState())) return "SAME_STATE";
+        return "OTHER_AREA";
+    }
+    private static int localityRank(String locality) {
+        return switch (locality) { case "SAME_LOCALITY" -> 0; case "SAME_CITY" -> 1; case "SAME_STATE" -> 2; default -> 3; };
+    }
+    private static boolean same(String left, String right) {
+        return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
+    }
+
     @Transactional
     public MarketPriceResponse create(ShopOwnerPrincipal owner, MarketPriceRequest request) {
         if (request.priceDate().isAfter(LocalDate.now().plusDays(1))) throw new IllegalArgumentException("Price date cannot be in the future.");

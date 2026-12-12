@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.festival.FestivalEventService;
 import com.smartstock.entities.Product;
+import com.smartstock.entities.MarketPrice;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.Shop;
@@ -21,6 +22,7 @@ import com.smartstock.products.ProductResponse;
 import com.smartstock.repositories.SaleItemRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -213,5 +215,36 @@ class AiIntegrationServiceTest {
 
         verify(marketPriceRepository).findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
                 100L, "Tomato", "Sarjapur");
+    }
+
+    @Test
+    void procurementFallsBackToLatestShopObservationWhenLocalityHasNoPrice() {
+        ProductResponse product = new ProductResponse(7L, "Tomatoes", "T-1", "Produce", "Tomato", "kg",
+                new BigDecimal("20"), new BigDecimal("30"), new BigDecimal("2"), true, new BigDecimal("8"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
+        MarketPrice otherLocality = new MarketPrice(SHOP, "Tomato", "Bengaluru", "KR Market", new BigDecimal("35"),
+                "kg", LocalDate.now(), "AGMARKNET", Instant.now());
+        when(marketPriceRepository.findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
+                100L, "Tomato", "Sarjapur")).thenReturn(Collections.emptyList());
+        when(marketPriceRepository.findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(100L, "Tomato"))
+                .thenReturn(List.of(otherLocality));
+        AiIntegrationService integrated = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository,
+                null, null, marketPriceRepository, null, null, null);
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", List.of()));
+
+        integrated.procurementRecommendations(OWNER, new AiDtos.ProcurementRecommendationsRequest(5, 30, null, "Sarjapur"));
+
+        verify(aiClient).post(eq("/api/v1/ai/procurement-recommendations"), payloadCaptor.capture(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contexts = (List<Map<String, Object>>) payload.get("products");
+        assertEquals(true, contexts.getFirst().get("market_area_fallback"));
+        assertEquals("Bengaluru", contexts.getFirst().get("market_area"));
+        assertNotNull(contexts.getFirst().get("market_area_fallback_reason"));
     }
 }

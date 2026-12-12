@@ -145,6 +145,15 @@ export interface MarketPrice {
   changeFromPrevious: number | null; changePercent: number | null;
 }
 
+export interface MarketLocation {
+  marketArea: string;
+  marketName: string;
+  latestPriceDate: string;
+  source: string;
+  stale: boolean;
+  localityMatch: 'SAME_LOCALITY' | 'SAME_CITY' | 'SAME_STATE' | 'OTHER_AREA' | 'UNKNOWN';
+}
+
 export interface Notification {
   id: number;
   type: string;
@@ -382,6 +391,9 @@ export function deleteFestivalEvent(id: number): Promise<void> { return request(
 export function getMarketPrices(commodity: string, marketArea: string, from?: string, to?: string, signal?: AbortSignal): Promise<MarketPrice[]> {
   const query = new URLSearchParams({ commodity, marketArea }); if (from) query.set('from', from); if (to) query.set('to', to);
   return request(`/market-prices?${query.toString()}`, { signal });
+}
+export function getMarketLocations(commodity: string, signal?: AbortSignal): Promise<MarketLocation[]> {
+  return request(`/market-prices/locations?${new URLSearchParams({ commodity })}`, { signal });
 }
 export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'>): Promise<MarketPrice> {
   return request('/market-prices', { method: 'POST', body: JSON.stringify(input) });

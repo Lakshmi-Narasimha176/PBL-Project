@@ -153,9 +153,11 @@ public class AiIntegrationService {
         }
 
         List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        var ownerAccount = shopOwnerRepository == null ? null
+                : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId()).orElse(null);
         String marketArea = request == null || request.marketArea() == null || request.marketArea().isBlank()
-                ? (shopOwnerRepository == null ? null : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
-                        .map(owner -> owner.getShop().getMarketArea()).orElse(null))
+                ? (ownerAccount == null ? null : firstLocation(ownerAccount.getShop().getMarketArea(),
+                        ownerAccount.getShop().getCity(), ownerAccount.getShop().getState()))
                 : request.marketArea().trim();
         Map<Long, FestivalEventService.FestivalProcurementContext> productFestivalContext =
                 productFestivalService == null ? Map.of() : productFestivalService.procurementContext(principal, horizonDays);
@@ -180,12 +182,23 @@ public class AiIntegrationService {
             if (purchaseItemRepository != null) {
                 map.put("outstanding_purchase_quantity", decimalText(purchaseItemRepository.outstandingQuantity(principal.shopId(), product.id())));
             }
-            if (marketPriceRepository != null && marketArea != null && !marketArea.isBlank()) {
+            if (marketPriceRepository != null) {
                 String commodity = product.marketCommodity() == null || product.marketCommodity().isBlank()
                         ? product.name() : product.marketCommodity();
-                List<com.smartstock.entities.MarketPrice> localPrices = marketPriceRepository
-                        .findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
-                                principal.shopId(), commodity, marketArea);
+                List<com.smartstock.entities.MarketPrice> localPrices = marketArea == null || marketArea.isBlank()
+                        ? List.of() : marketPriceRepository
+                                .findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
+                                        principal.shopId(), commodity, marketArea);
+                boolean localityFallback = localPrices.isEmpty();
+                if (localityFallback) {
+                    List<com.smartstock.entities.MarketPrice> available = marketPriceRepository
+                            .findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(principal.shopId(), commodity);
+                    String city = ownerAccount == null ? null : ownerAccount.getShop().getCity();
+                    String state = ownerAccount == null ? null : ownerAccount.getShop().getState();
+                    localPrices = available.stream().min(java.util.Comparator
+                            .comparingInt((com.smartstock.entities.MarketPrice price) -> localityRank(
+                                    price.getMarketArea(), marketArea, city, state))).stream().toList();
+                }
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
                     BigDecimal comparablePrice = comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit());
@@ -197,6 +210,14 @@ public class AiIntegrationService {
                     map.put("market_area", latest.getMarketArea());
                     map.put("market_name", latest.getMarketName());
                     map.put("market_commodity", commodity);
+                    map.put("market_area_fallback", localityFallback);
+                    if (localityFallback) map.put("market_area_fallback_reason", "No observation was available for "
+                            + (marketArea == null || marketArea.isBlank() ? "a configured shop locality" : marketArea)
+                            + "; using the best available shop-recorded locality match (" + localityLabel(
+                                    localityRank(latest.getMarketArea(), marketArea,
+                                            ownerAccount == null ? null : ownerAccount.getShop().getCity(),
+                                            ownerAccount == null ? null : ownerAccount.getShop().getState()))
+                            + ") from " + latest.getMarketArea() + ".");
                 }
             }
             if (inventoryBatchRepository != null) {
@@ -285,6 +306,26 @@ public class AiIntegrationService {
         return value == null
                 ? null
                 : value.setScale(4, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static int localityRank(String area, String locality, String city, String state) {
+        if (sameArea(area, locality)) return 0;
+        if (sameArea(area, city)) return 1;
+        if (sameArea(area, state)) return 2;
+        return 3;
+    }
+
+    private static String localityLabel(int rank) {
+        return switch (rank) { case 0 -> "same locality"; case 1 -> "same city"; case 2 -> "same state"; default -> "shop data, locality not matched"; };
+    }
+
+    private static String firstLocation(String... values) {
+        for (String value : values) if (value != null && !value.isBlank()) return value;
+        return null;
+    }
+
+    private static boolean sameArea(String left, String right) {
+        return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
     }
 
     private static BigDecimal comparableUnitPrice(BigDecimal price,String sourceUnit,String productUnit) {

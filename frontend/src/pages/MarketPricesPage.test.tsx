@@ -22,6 +22,10 @@ describe('MarketPricesPage', () => {
       if (url.includes('/shop-profile')) {
         return { ok: true, status: 200, json: async () => ({ city: 'Bengaluru', marketArea: 'Sarjapur' }) } as Response;
       }
+      if (url.includes('/market-prices/locations')) {
+        return { ok: true, status: 200, json: async () => [{ marketArea: 'Electronic City', marketName: 'Hosur Road Market', latestPriceDate: '2026-12-11', source: 'AGMARKNET', stale: false, localityMatch: 'SAME_CITY' }] } as Response;
+      }
+      if (url.includes('/products')) return { ok: true, status: 200, json: async () => [] } as Response;
       if (init?.method === 'POST' && url.includes('/market-prices')) {
         const inputPrice = JSON.parse(String(init.body));
         const saved = { ...inputPrice, id: 2, sourceTimestamp: '2026-12-12T08:00:00Z', stale: false,
@@ -37,6 +41,11 @@ describe('MarketPricesPage', () => {
     fireEvent.change(await screen.findByLabelText('Commodity'), { target: { value: 'Tomato' } });
     expect(await screen.findByText('Sarjapur APMC')).toBeInTheDocument();
     expect(screen.getByText('Shop ledger')).toBeInTheDocument();
+    expect(await screen.findByText('Hosur Road Market')).toBeInTheDocument();
+    expect(screen.getByText('same city')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Comparison location'), { target: { value: 'Electronic City' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('marketArea=Electronic+City'))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Comparison location'), { target: { value: 'Sarjapur' } });
 
     fireEvent.change(screen.getByLabelText('Market name'), { target: { value: 'Sarjapur APMC' } });
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '35' } });

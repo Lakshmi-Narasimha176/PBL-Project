@@ -23,6 +23,8 @@ public class MarketPriceController {
     public MarketPriceController(MarketPriceService service){this.service=service;}
     @GetMapping public List<MarketPriceResponse> history(@AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam String commodity,@RequestParam String marketArea,@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate to){return service.history(owner,commodity,marketArea,from,to);}
+    @GetMapping("/locations") public List<MarketLocationResponse> locations(@AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam String commodity){return service.locations(owner,commodity);}
     @PostMapping @ResponseStatus(HttpStatus.CREATED) public MarketPriceResponse create(@AuthenticationPrincipal ShopOwnerPrincipal owner,@Valid @RequestBody MarketPriceRequest request){return service.create(owner,request);}
     @PostMapping("/import") public Map<String,Integer> importCsv(@AuthenticationPrincipal ShopOwnerPrincipal owner,@RequestParam("file") MultipartFile file){
         try{return Map.of("importedCount",service.importCsv(owner,new String(file.getBytes(),java.nio.charset.StandardCharsets.UTF_8)));}

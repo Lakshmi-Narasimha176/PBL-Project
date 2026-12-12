@@ -97,9 +97,11 @@ Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owner
 ## Locality Market Prices
 
 - `GET /api/v1/market-prices?commodity=...&marketArea=...&from=...&to=...` returns shop-scoped price history, prior-observation deltas, source timestamps, and stale flags.
+- `GET /api/v1/market-prices/locations?commodity=...` discovers distinct markets with observations recorded for the authenticated shop. Locations sort by same locality, city, then state where the recorded area matches shop profile text; market coordinates are not available, so this is a locality match rather than a distance radius.
 - `POST /api/v1/market-prices` creates a manual observation; `POST /api/v1/market-prices/import` accepts CSV columns `commodity,market_area,market_name,price,unit,price_date,source`.
 - `POST /api/v1/market-prices/sync-agmarknet?state=...&district=...&commodity=...` fetches Government of India OGD AGMARKNET records when `DATA_GOV_IN_API_KEY` is configured.
-- CAPI looks up market prices by the product's mapped `marketCommodity`; products without a mapping retain the product-name lookup fallback. Product-to-commodity mappings are stored on shop-owned products and cannot be assigned across shops.
+- CAPI looks up market prices by the product's mapped `marketCommodity`; products without a mapping retain the product-name lookup fallback. It prefers the configured shop locality, then the best matching recorded locality, and reports the chosen area plus a fallback reason in its AI context. Market records without a comparable unit or older than seven days are flagged stale and excluded from the active market-price input.
+- Product-to-commodity mappings and market observations are shop-scoped. Nearby-market discovery reflects observations already recorded for that shop; it does not imply that every regional market is covered by the upstream source.
 - `POST /api/v1/shop-profile/detect-location` is an explicit address lookup through the configured geocoder. Coordinates are cached on the shop and locality can be corrected in settings.
 
 ## AI & Procurement Intelligence (CAPI)
