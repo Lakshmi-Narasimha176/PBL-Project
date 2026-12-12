@@ -339,11 +339,11 @@ export function getUnreadNotificationCount(signal?: AbortSignal): Promise<number
 }
 
 export function markNotificationRead(id: number): Promise<Notification> {
-  return request(`/notifications/${id}/read`, { method: 'PATCH' });
+  return request(`/notifications/${id}/read`, { method: 'POST' });
 }
 
 export function markAllNotificationsRead(): Promise<number> {
-  return request<{ updatedCount: number }>('/notifications/read-all', { method: 'PATCH' })
+  return request<{ updatedCount: number }>('/notifications/read-all', { method: 'POST' })
     .then((result) => result.updatedCount);
 }
 

@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface NotificationRepository extends Repository<ShopNotification, Long> {
     ShopNotification save(ShopNotification notification);
+    void delete(ShopNotification notification);
     Optional<ShopNotification> findByShop_IdAndId(Long shopId, Long id);
     Optional<ShopNotification> findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(Long shopId, String key);
 
@@ -43,4 +44,8 @@ public interface NotificationRepository extends Repository<ShopNotification, Lon
     @Query("update ShopNotification n set n.resolvedAt = :at, n.deduplicationKey = null "
             + "where n.shop.id = :shopId and n.resolvedAt is null")
     int resolveAll(@Param("shopId") Long shopId, @Param("at") Instant at);
+
+    @Modifying
+    @Query("delete from ShopNotification n where n.shop.id = :shopId and n.readAt is not null")
+    int clearRead(@Param("shopId") Long shopId);
 }

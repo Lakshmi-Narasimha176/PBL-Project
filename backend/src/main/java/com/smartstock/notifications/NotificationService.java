@@ -51,6 +51,14 @@ public class NotificationService {
     public int markAllRead(Long shopId) { return notifications.markAllRead(shopId, Instant.now()); }
 
     @Transactional
+    public void delete(Long shopId, Long id) {
+        notifications.delete(get(shopId, id));
+    }
+
+    @Transactional
+    public int clearRead(Long shopId) { return notifications.clearRead(shopId); }
+
+    @Transactional
     public ShopNotification resolve(Long shopId, Long id) {
         ShopNotification notification = get(shopId, id);
         notification.resolve(Instant.now());
