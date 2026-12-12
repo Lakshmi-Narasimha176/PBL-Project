@@ -7,7 +7,6 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinColumns;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
@@ -19,12 +18,8 @@ import java.time.LocalDate;
 public class SupplierProductQuote {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "shop_id", nullable = false) private Shop shop;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumns({ @JoinColumn(name = "shop_id", referencedColumnName = "shop_id", insertable = false, updatable = false),
-            @JoinColumn(name = "supplier_id", referencedColumnName = "id", nullable = false) }) private Supplier supplier;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumns({ @JoinColumn(name = "shop_id", referencedColumnName = "shop_id", insertable = false, updatable = false),
-            @JoinColumn(name = "product_id", referencedColumnName = "id", nullable = false) }) private Product product;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "supplier_id", nullable = false) private Supplier supplier;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "product_id", nullable = false) private Product product;
     @Column(name = "unit_price", nullable = false, precision = 19, scale = 4) private BigDecimal unitPrice;
     @Column(name = "available_quantity", nullable = false, precision = 19, scale = 4) private BigDecimal availableQuantity;
     @Column(name = "lead_time_days", nullable = false) private int leadTimeDays;

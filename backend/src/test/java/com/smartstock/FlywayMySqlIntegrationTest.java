@@ -36,7 +36,8 @@ class FlywayMySqlIntegrationTest {
             "festival_events",
             "festival_event_products",
             "market_prices",
-            "invoice_documents");
+            "invoice_documents",
+            "supplier_product_quotes");
 
     @Autowired
     private Flyway flyway;
@@ -48,8 +49,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("18", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18"),
+        assertEquals("20", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -60,7 +61,7 @@ class FlywayMySqlIntegrationTest {
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
-                        + "'market_prices', 'invoice_documents')",
+                        + "'market_prices', 'invoice_documents', 'supplier_product_quotes')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);

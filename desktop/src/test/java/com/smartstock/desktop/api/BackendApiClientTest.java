@@ -177,7 +177,7 @@ class BackendApiClientTest {
                 respond(exchange, 201, productJson());
             } else if ("/api/v1/products".equals(exchange.getRequestURI().getPath())) {
                 respond(exchange, 200, """
-                        [{"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","unit":"kg",
+                        [{"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","marketCommodity":"Rice","unit":"kg",
                           "purchasePrice":2.5,"sellingPrice":null,"lowStockThreshold":2,
                           "active":true,"currentStock":12.5,"lowStock":false}]
                         """);
