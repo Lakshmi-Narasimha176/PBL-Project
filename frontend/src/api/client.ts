@@ -19,6 +19,7 @@ export interface Product {
   name: string;
   sku: string | null;
   category: string | null;
+  marketCommodity: string | null;
   unit: string;
   purchasePrice: number | null;
   sellingPrice: number | null;
@@ -408,6 +409,10 @@ export function getReports(from: string, to: string, signal?: AbortSignal): Prom
 
 export function getProducts(signal?: AbortSignal): Promise<Product[]> {
   return request('/products', { signal });
+}
+
+export function mapProductMarketCommodity(productId: number, commodity: string): Promise<Product> {
+  return request(`/products/${productId}/market-commodity`, { method: 'PUT', body: JSON.stringify({ commodity: commodity.trim() || null }) });
 }
 
 export function getProductFestivalEvents(signal?: AbortSignal): Promise<ProductFestivalEvent[]> {

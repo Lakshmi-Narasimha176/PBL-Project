@@ -7,6 +7,7 @@ public record ProductResponse(
         String name,
         String sku,
         String category,
+        String marketCommodity,
         String unit,
         BigDecimal purchasePrice,
         BigDecimal sellingPrice,

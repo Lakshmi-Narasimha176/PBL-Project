@@ -151,7 +151,7 @@ class ProductControllerTest {
 
     private static ProductResponse product() {
         return new ProductResponse(
-                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"), null,
+                7L, "Rice", "RICE-1", "Pantry", null, "kg", new BigDecimal("2.50"), null,
                 new BigDecimal("2"), true, new BigDecimal("12.5"), false);
     }
 }

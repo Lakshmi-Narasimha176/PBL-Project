@@ -55,6 +55,12 @@ public class ProductController {
         return productCatalogService.updateProduct(principal, productId, request);
     }
 
+    @PutMapping("/{productId}/market-commodity")
+    public ProductResponse mapMarketCommodity(@AuthenticationPrincipal ShopOwnerPrincipal principal,
+            @PathVariable Long productId, @Valid @RequestBody MarketCommodityMappingRequest request) {
+        return productCatalogService.mapMarketCommodity(principal, productId, request.commodity());
+    }
+
     @PatchMapping("/{productId}/deactivate")
     public ProductResponse deactivateProduct(
             @AuthenticationPrincipal ShopOwnerPrincipal principal,

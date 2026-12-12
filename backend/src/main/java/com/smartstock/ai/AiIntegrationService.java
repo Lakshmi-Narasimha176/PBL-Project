@@ -181,9 +181,11 @@ public class AiIntegrationService {
                 map.put("outstanding_purchase_quantity", decimalText(purchaseItemRepository.outstandingQuantity(principal.shopId(), product.id())));
             }
             if (marketPriceRepository != null && marketArea != null && !marketArea.isBlank()) {
+                String commodity = product.marketCommodity() == null || product.marketCommodity().isBlank()
+                        ? product.name() : product.marketCommodity();
                 List<com.smartstock.entities.MarketPrice> localPrices = marketPriceRepository
                         .findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
-                                principal.shopId(), product.name(), marketArea);
+                                principal.shopId(), commodity, marketArea);
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
                     BigDecimal comparablePrice = comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit());
@@ -194,6 +196,7 @@ public class AiIntegrationService {
                     map.put("market_price_source", latest.getSource());
                     map.put("market_area", latest.getMarketArea());
                     map.put("market_name", latest.getMarketName());
+                    map.put("market_commodity", commodity);
                 }
             }
             if (inventoryBatchRepository != null) {

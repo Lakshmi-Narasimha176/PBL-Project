@@ -15,6 +15,7 @@ import com.smartstock.entities.Product;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.Shop;
+import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
 import com.smartstock.repositories.SaleItemRepository;
@@ -45,6 +46,9 @@ class AiIntegrationServiceTest {
     @Mock
     private SaleItemRepository saleItemRepository;
 
+    @Mock
+    private MarketPriceRepository marketPriceRepository;
+
     @Captor
     private ArgumentCaptor<Object> payloadCaptor;
 
@@ -68,7 +72,7 @@ class AiIntegrationServiceTest {
     @Test
     void inventoryInsightsQueriesOnlyAuthenticatedShopProducts() {
         ProductResponse product = new ProductResponse(
-                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"),
+                7L, "Rice", "RICE-1", "Pantry", null, "kg", new BigDecimal("2.50"),
                 new BigDecimal("3.00"), new BigDecimal("5.00"), true, new BigDecimal("12.00"), false);
         when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
         when(aiClient.post(eq("/api/v1/ai/inventory-insights"), any(), eq(AiDtos.InventoryInsightsResponse.class)))
@@ -92,7 +96,7 @@ class AiIntegrationServiceTest {
     @Test
     void demandForecastQueriesAuthenticatedShopAndAggregatesSales() {
         ProductResponse product = new ProductResponse(
-                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"),
+                7L, "Rice", "RICE-1", "Pantry", null, "kg", new BigDecimal("2.50"),
                 new BigDecimal("3.00"), new BigDecimal("5.00"), true, new BigDecimal("12.00"), false);
         when(productCatalogService.getProduct(OWNER, 7L)).thenReturn(product);
 
@@ -158,7 +162,7 @@ class AiIntegrationServiceTest {
 
     @Test
     void procurementRecommendationsPassesOnlyHistoricalFestivalContextToAi() {
-        ProductResponse product = new ProductResponse(7L, "Rice", "RICE-1", "Pantry", "kg",
+        ProductResponse product = new ProductResponse(7L, "Rice", "RICE-1", "Pantry", null, "kg",
                 new BigDecimal("2.50"), new BigDecimal("3.00"), new BigDecimal("5.00"),
                 true, new BigDecimal("12.00"), false);
         when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
@@ -188,5 +192,26 @@ class AiIntegrationServiceTest {
         assertEquals(4, contexts.get(0).get("festival_days_until"));
         assertEquals(2, contexts.get(0).get("festival_duration_days"));
         assertEquals("low", contexts.get(0).get("festival_confidence"));
+    }
+
+    @Test
+    void procurementLooksUpMappedMarketCommodityInsteadOfCatalogName() {
+        ProductResponse product = new ProductResponse(7L, "Local Tomatoes", "T-1", "Produce", "Tomato",
+                "kg", new BigDecimal("20"), new BigDecimal("30"), new BigDecimal("2"),
+                true, new BigDecimal("8"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
+        AiIntegrationService integrated = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository,
+                null, null, marketPriceRepository, null, null, null);
+        when(marketPriceRepository.findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
+                100L, "Tomato", "Sarjapur")).thenReturn(Collections.emptyList());
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", List.of()));
+
+        integrated.procurementRecommendations(OWNER, new AiDtos.ProcurementRecommendationsRequest(5, 30, null, "Sarjapur"));
+
+        verify(marketPriceRepository).findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
+                100L, "Tomato", "Sarjapur");
     }
 }

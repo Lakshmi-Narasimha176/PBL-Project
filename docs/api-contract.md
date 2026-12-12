@@ -41,6 +41,7 @@ All routes below require a bearer token. The authorized shop is derived from `Sh
 - `GET /api/v1/products?search=<name>` lists the authenticated shop's products and calculated stock. `search` is optional and matches product names.
 - `GET /api/v1/products/{productId}` returns product details and calculated stock.
 - `PUT /api/v1/products/{productId}` edits product details without changing stock history. `purchasePrice` remains required; `sellingPrice`, `sku`, and `category` may be null or omitted.
+- `PUT /api/v1/products/{productId}/market-commodity` sets `{ "commodity": "Tomato" }` for the authenticated shop's product; send `null` or an empty string to clear it. The value is the commodity label used by the market-price observations.
 - `PATCH /api/v1/products/{productId}/deactivate` marks a product inactive without deleting it or its movements.
 - `GET /api/v1/inventory/products/{productId}/movements` returns the product's append-only stock movement history.
 - `POST /api/v1/inventory/products/{productId}/adjustments` appends a nonzero signed `quantityDelta` and requires a nonblank `reason`. An adjustment that would make stock negative is rejected.
@@ -98,6 +99,7 @@ Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owner
 - `GET /api/v1/market-prices?commodity=...&marketArea=...&from=...&to=...` returns shop-scoped price history, prior-observation deltas, source timestamps, and stale flags.
 - `POST /api/v1/market-prices` creates a manual observation; `POST /api/v1/market-prices/import` accepts CSV columns `commodity,market_area,market_name,price,unit,price_date,source`.
 - `POST /api/v1/market-prices/sync-agmarknet?state=...&district=...&commodity=...` fetches Government of India OGD AGMARKNET records when `DATA_GOV_IN_API_KEY` is configured.
+- CAPI looks up market prices by the product's mapped `marketCommodity`; products without a mapping retain the product-name lookup fallback. Product-to-commodity mappings are stored on shop-owned products and cannot be assigned across shops.
 - `POST /api/v1/shop-profile/detect-location` is an explicit address lookup through the configured geocoder. Coordinates are cached on the shop and locality can be corrected in settings.
 
 ## AI & Procurement Intelligence (CAPI)

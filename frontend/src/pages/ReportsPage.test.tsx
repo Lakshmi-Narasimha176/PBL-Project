@@ -21,6 +21,7 @@ const products: Product[] = [{
   name: 'Rice',
   sku: 'R-1',
   category: 'Grocery',
+  marketCommodity: null,
   unit: 'kg',
   purchasePrice: 10,
   sellingPrice: 20,
