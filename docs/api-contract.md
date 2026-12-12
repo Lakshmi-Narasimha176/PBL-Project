@@ -71,6 +71,10 @@ Invalid request values return `400` (`VALIDATION_ERROR` or `INVALID_SALE`); miss
 
 All purchase, supplier, and dashboard routes require a bearer token. Shop ownership is resolved from `ShopOwnerPrincipal`; client-provided shop IDs are not accepted.
 
+- `GET /api/v1/supplier-quotes?productId=...` lists the authenticated shop's dated supplier/product quotes; `POST /api/v1/supplier-quotes` stores `supplierId`, `productId`, `unitPrice` (in the product's inventory unit), `availableQuantity`, `leadTimeDays`, `quoteDate`, and optional `validUntil`. Supplier and product references are checked in the authenticated shop and protected by composite tenant foreign keys.
+- Quotes past `validUntil` are stale; without an explicit expiry, quotes older than seven days are stale. CAPI considers only current quotes from active suppliers with positive availability. It selects for stock coverage and lead-time risk, then quoted cost; it caps recommendations to quoted availability.
+- Supplier reliability is shown only after five terminal purchase outcomes and measures fully received orders against fully received, partially received, and cancelled orders. Purchase history has no promised/actual delivery timestamps, so this proxy does not claim on-time reliability.
+
 - `GET /api/v1/suppliers` lists the authenticated shop's suppliers. `POST /api/v1/suppliers` creates a shop-scoped supplier from `{"name":"..."}`.
 - `POST /api/v1/purchases` creates a purchase draft with supplier/invoice/payment details, `additionalCharges`, and item lines (`productId`, ordered `quantity`, `unitCost`, line `discountAmount`, and `taxRate`). The server calculates line tax and purchase totals; submitted totals are never trusted.
 - `PUT /api/v1/purchases/{purchaseId}` replaces the item lines and details only while the purchase is a draft.

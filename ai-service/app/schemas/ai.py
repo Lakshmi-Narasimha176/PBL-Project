@@ -4,6 +4,18 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
+class SupplierQuoteContext(BaseModel):
+    supplier_id: int = Field(gt=0)
+    supplier_name: str = Field(min_length=1, max_length=150)
+    unit_price: float = Field(ge=0)
+    available_quantity: float = Field(ge=0)
+    lead_time_days: int = Field(ge=1, le=365)
+    quote_date: date
+    valid_until: date | None = None
+    reliability_score: float | None = Field(default=None, ge=0, le=100)
+    reliability_sample_size: int | None = Field(default=None, ge=5)
+
+
 class ProductContext(BaseModel):
     product_id: int = Field(gt=0)
     product_name: str = Field(min_length=1, max_length=150)
@@ -21,6 +33,8 @@ class ProductContext(BaseModel):
     market_area: str | None = Field(default=None, max_length=120)
     market_name: str | None = Field(default=None, max_length=150)
     market_price_is_stale: bool = False
+    supplier_quotes: list[SupplierQuoteContext] = Field(default_factory=list, max_length=100)
+    supplier_quote_excluded_count: int = Field(default=0, ge=0)
     expiry_risk_quantity: float = Field(default=0, ge=0)
     festival_calendar_event: str | None = Field(default=None, min_length=1, max_length=120)
     festival_demand_factor: float | None = Field(default=None, ge=0.1, le=10)
@@ -140,6 +154,13 @@ class ProcurementRecommendation(BaseModel):
     stock_coverage_days: float | None = None
     capi_objective_value: float | None = None
     suggested_market: str | None = None
+    suggested_supplier_id: int | None = None
+    suggested_supplier: str | None = None
+    supplier_quote_price: float | None = None
+    supplier_lead_time_days: int | None = None
+    supplier_quote_valid_until: date | None = None
+    supplier_reliability_score: float | None = None
+    supplier_reliability_sample_size: int | None = None
 
 
 class ProcurementRecommendationsResponse(BaseModel):

@@ -6,6 +6,8 @@ import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.InventoryBatch;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
+import com.smartstock.purchases.SupplierQuoteService;
+import com.smartstock.purchases.SupplierQuoteResponse;
 import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.InventoryBatchRepository;
 import com.smartstock.repositories.FestivalEventRepository;
@@ -36,6 +38,7 @@ public class AiIntegrationService {
     private final PurchaseItemRepository purchaseItemRepository;
     private final ShopOwnerRepository shopOwnerRepository;
     private final FestivalEventService productFestivalService;
+    private final SupplierQuoteService supplierQuoteService;
 
     @Autowired
     public AiIntegrationService(
@@ -47,7 +50,8 @@ public class AiIntegrationService {
             MarketPriceRepository marketPriceRepository,
             PurchaseItemRepository purchaseItemRepository,
             ShopOwnerRepository shopOwnerRepository,
-            FestivalEventService productFestivalService) {
+            FestivalEventService productFestivalService,
+            SupplierQuoteService supplierQuoteService) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
@@ -56,6 +60,16 @@ public class AiIntegrationService {
         this.purchaseItemRepository = purchaseItemRepository;
         this.shopOwnerRepository = shopOwnerRepository;
         this.productFestivalService = productFestivalService;
+        this.supplierQuoteService = supplierQuoteService;
+    }
+
+    public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
+            SaleItemRepository saleItemRepository, InventoryBatchRepository inventoryBatchRepository,
+            FestivalEventRepository festivalEventRepository, MarketPriceRepository marketPriceRepository,
+            PurchaseItemRepository purchaseItemRepository, ShopOwnerRepository shopOwnerRepository,
+            FestivalEventService productFestivalService) {
+        this(aiClient, productCatalogService, saleItemRepository, inventoryBatchRepository, festivalEventRepository,
+                marketPriceRepository, purchaseItemRepository, shopOwnerRepository, productFestivalService, null);
     }
 
     public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
@@ -182,6 +196,20 @@ public class AiIntegrationService {
             if (purchaseItemRepository != null) {
                 map.put("outstanding_purchase_quantity", decimalText(purchaseItemRepository.outstandingQuantity(principal.shopId(), product.id())));
             }
+            if (supplierQuoteService != null) {
+                List<SupplierQuoteResponse> recordedQuotes = supplierQuoteService.list(principal, product.id());
+                List<SupplierQuoteResponse> currentQuotes = recordedQuotes.stream()
+                        .filter(quote -> !quote.stale() && quote.supplierActive() && quote.availableQuantity().signum() > 0)
+                        .toList();
+                long excludedQuotes = recordedQuotes.size() - currentQuotes.size();
+                if (excludedQuotes > 0) map.put("supplier_quote_excluded_count", excludedQuotes);
+                if (!currentQuotes.isEmpty()) {
+                    map.put("supplier_quotes", currentQuotes.stream().map(this::supplierQuoteContext).toList());
+                    if (request == null || request.leadTimeDays() == null) {
+                        map.put("lead_time_days", currentQuotes.stream().mapToInt(SupplierQuoteResponse::leadTimeDays).max().orElseThrow());
+                    }
+                }
+            }
             if (marketPriceRepository != null) {
                 String commodity = product.marketCommodity() == null || product.marketCommodity().isBlank()
                         ? product.name() : product.marketCommodity();
@@ -276,6 +304,17 @@ public class AiIntegrationService {
         map.put("lead_time_days", context.leadTimeDays());
         map.put("budget", context.budget() == null ? null : decimalText(context.budget()));
         return map;
+    }
+
+    private Map<String, Object> supplierQuoteContext(SupplierQuoteResponse quote) {
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("supplier_id", quote.supplierId()); context.put("supplier_name", quote.supplierName());
+        context.put("unit_price", decimalText(quote.unitPrice())); context.put("available_quantity", decimalText(quote.availableQuantity()));
+        context.put("lead_time_days", quote.leadTimeDays()); context.put("quote_date", quote.quoteDate().toString());
+        context.put("valid_until", quote.validUntil() == null ? null : quote.validUntil().toString());
+        context.put("reliability_score", decimalText(quote.completeDeliveryRate()));
+        context.put("reliability_sample_size", quote.reliabilitySampleSize());
+        return context;
     }
 
     private List<Map<String, Object>> dailyObservations(List<SaleItem> items) {

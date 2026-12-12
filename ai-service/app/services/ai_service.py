@@ -222,7 +222,9 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
     recommendations: list[ProcurementRecommendation] = []
     for product in request.products:
         available_stock = product.current_stock + product.outstanding_purchase_quantity
-        procurement_price = (product.market_price if product.market_price is not None and not product.market_price_is_stale
+        cheapest_supplier_quote = min(product.supplier_quotes, key=lambda quote: quote.unit_price, default=None)
+        procurement_price = (cheapest_supplier_quote.unit_price if cheapest_supplier_quote is not None else
+                             product.market_price if product.market_price is not None and not product.market_price_is_stale
                              else product.purchase_price)
         product_observations = observations.get(str(product.product_id), [])
         forecast = demand_forecast(
@@ -302,6 +304,61 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
         elif product.current_stock <= 0:
             recommendation_type = "stockout_risk"
 
+        chosen_supplier = None
+        capacity_limited = False
+        if product.supplier_quotes and (suggested or 0.0) > 0:
+            enough_capacity = [quote for quote in product.supplier_quotes
+                               if quote.available_quantity >= float(suggested or 0.0)]
+            choices = enough_capacity or product.supplier_quotes
+            capacity_limited = not enough_capacity and (suggested or 0.0) > 0
+            coverage_days_before_replenishment = (available_stock / daily_demand
+                                                  if daily_demand is not None and daily_demand > 0 else float("inf"))
+            def quote_cost_with_reliability(quote):
+                uncertainty_penalty = (0.0 if quote.reliability_score is None else
+                                       (100.0 - quote.reliability_score) / 100.0 * 0.20)
+                return quote.unit_price * (1.0 + uncertainty_penalty)
+            if coverage_days_before_replenishment < min(q.lead_time_days for q in choices):
+                chosen_supplier = min(choices, key=lambda quote: (quote.lead_time_days,
+                                                                  quote_cost_with_reliability(quote),
+                                                                  -(quote.reliability_score or 0)))
+            else:
+                chosen_supplier = min(choices, key=lambda quote: (quote_cost_with_reliability(quote),
+                                                                  quote.lead_time_days,
+                                                                  -(quote.reliability_score or 0)))
+            if forecast["data_sufficiency"] != "insufficient" and daily_demand is not None:
+                supplier_required = daily_demand * chosen_supplier.lead_time_days
+                quote_rmse = forecast["evaluation_metrics"]["rmse"]
+                if quote_rmse is not None:
+                    supplier_required += quote_rmse * sqrt(chosen_supplier.lead_time_days)
+                supplier_initial_quantity = max(supplier_required - available_stock, 0.0)
+                quote_affordable = (product.budget / chosen_supplier.unit_price
+                                    if product.budget is not None and chosen_supplier.unit_price > 0 else supplier_initial_quantity)
+                supplier_upper = min(max(supplier_initial_quantity * 2.0, supplier_initial_quantity), quote_affordable)
+                if supplier_initial_quantity > 0 and chosen_supplier.unit_price > 0:
+                    supplier_candidates = np.linspace(0.0, supplier_upper, 101) if supplier_upper > 0 else np.array([0.0])
+                    supplier_scores = [evaluate_capi_objective(
+                        quantity=float(candidate), current_stock=available_stock,
+                        forecast_demand=forecast["predicted_total_quantity"],
+                        purchase_price=chosen_supplier.unit_price,
+                        expiry_risk_quantity=product.expiry_risk_quantity,
+                    ).objective_value_j for candidate in supplier_candidates]
+                    suggested = float(supplier_candidates[int(np.argmin(supplier_scores))])
+                else:
+                    suggested = supplier_initial_quantity
+                if suggested > quote_affordable:
+                    suggested = max(quote_affordable, 0.0)
+                    recommendation_type = "budget_constrained"
+                else:
+                    recommendation_type = "replenish" if suggested > 0 else "no_action"
+            if product.budget is not None and chosen_supplier.unit_price > 0:
+                supplier_budget_cap = product.budget / chosen_supplier.unit_price
+                if (suggested or 0.0) > supplier_budget_cap:
+                    suggested = supplier_budget_cap
+                    recommendation_type = "budget_constrained"
+            capacity_limited = (suggested or 0.0) > chosen_supplier.available_quantity
+            if capacity_limited:
+                suggested = min(float(suggested or 0.0), chosen_supplier.available_quantity)
+
         reason = (
             f"Historical {product.festival_calendar_event} sales indicate an event-period uplift of "
             f"{((product.festival_demand_factor - 1.0) * 100):.1f}%; this forecast includes the event dates. "
@@ -323,12 +380,28 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
         )
         if product.market_price_is_stale:
             reason += " The market observation is stale or uses a nonmatching unit; catalog purchase cost was used instead."
+        if product.supplier_quote_excluded_count:
+            reason += (f" {product.supplier_quote_excluded_count} supplier quote(s) were excluded because they were stale, "
+                       "from inactive suppliers, or had no available quantity.")
+        if chosen_supplier is not None:
+            reason += (f" Supplier quote selected: {chosen_supplier.supplier_name} at {chosen_supplier.unit_price:.4f} per {product.unit}, "
+                       f"{chosen_supplier.lead_time_days}-day delivery; quote dated {chosen_supplier.quote_date}. ")
+            if capacity_limited:
+                reason += (f"Quoted availability is limited to {chosen_supplier.available_quantity:.4f} {product.unit}; "
+                           "the suggested quantity is capped to that availability.")
+            if chosen_supplier.reliability_score is not None:
+                reason += (f" Historical complete-delivery rate is {chosen_supplier.reliability_score:.1f}% "
+                           f"across {chosen_supplier.reliability_sample_size} completed or cancelled orders; "
+                           "this history does not measure on-time delivery.")
+                if chosen_supplier.reliability_score < 60:
+                    confidence = "low"
         if historical_festival_applied and product.festival_confidence == "low":
             confidence = "low"
 
         capi_result = evaluate_capi_objective(
             quantity=float(suggested or 0.0), current_stock=available_stock,
-            forecast_demand=forecast["predicted_total_quantity"], purchase_price=procurement_price,
+            forecast_demand=forecast["predicted_total_quantity"], purchase_price=(
+                chosen_supplier.unit_price if chosen_supplier is not None else procurement_price),
             expiry_risk_quantity=product.expiry_risk_quantity,
         ) if procurement_price is not None else None
         recommendations.append(ProcurementRecommendation(
@@ -345,10 +418,18 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 if forecast["data_sufficiency"] == "insufficient"
                 else forecast["model_or_rule"] + "_plus_lead_time"
             ),
-            expected_cost=round(float(suggested or 0.0) * procurement_price, 4) if procurement_price is not None else None,
+            expected_cost=round(float(suggested or 0.0) * (chosen_supplier.unit_price if chosen_supplier is not None
+                                else procurement_price), 4) if procurement_price is not None or chosen_supplier is not None else None,
             stock_coverage_days=round((available_stock + float(suggested or 0.0)) / daily_demand, 2) if daily_demand is not None and daily_demand > 0 else None,
             capi_objective_value=capi_result.objective_value_j if capi_result is not None else None,
             suggested_market=(f"{product.market_name}, {product.market_area}" if product.market_name and product.market_area else None),
+            suggested_supplier_id=chosen_supplier.supplier_id if chosen_supplier is not None else None,
+            suggested_supplier=chosen_supplier.supplier_name if chosen_supplier is not None else None,
+            supplier_quote_price=chosen_supplier.unit_price if chosen_supplier is not None else None,
+            supplier_lead_time_days=chosen_supplier.lead_time_days if chosen_supplier is not None else None,
+            supplier_quote_valid_until=chosen_supplier.valid_until if chosen_supplier is not None else None,
+            supplier_reliability_score=chosen_supplier.reliability_score if chosen_supplier is not None else None,
+            supplier_reliability_sample_size=chosen_supplier.reliability_sample_size if chosen_supplier is not None else None,
         ))
 
     return {

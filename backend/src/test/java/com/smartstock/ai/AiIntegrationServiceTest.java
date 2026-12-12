@@ -19,6 +19,8 @@ import com.smartstock.entities.Shop;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
+import com.smartstock.purchases.SupplierQuoteService;
+import com.smartstock.purchases.SupplierQuoteResponse;
 import com.smartstock.repositories.SaleItemRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,6 +52,9 @@ class AiIntegrationServiceTest {
 
     @Mock
     private MarketPriceRepository marketPriceRepository;
+
+    @Mock
+    private SupplierQuoteService supplierQuoteService;
 
     @Captor
     private ArgumentCaptor<Object> payloadCaptor;
@@ -246,5 +251,36 @@ class AiIntegrationServiceTest {
         assertEquals(true, contexts.getFirst().get("market_area_fallback"));
         assertEquals("Bengaluru", contexts.getFirst().get("market_area"));
         assertNotNull(contexts.getFirst().get("market_area_fallback_reason"));
+    }
+
+    @Test
+    void procurementSendsCurrentSupplierQuotesWithLeadAndReliabilityContext() {
+        ProductResponse product = new ProductResponse(7L, "Rice", "R-1", "Grocery", null, "kg",
+                new BigDecimal("10"), new BigDecimal("15"), new BigDecimal("2"), true, new BigDecimal("3"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
+        when(supplierQuoteService.list(OWNER, 7L)).thenReturn(List.of(new SupplierQuoteResponse(3L, 9L,
+                "Grain House", 7L, true, "Rice", "kg", new BigDecimal("8.50"), new BigDecimal("40"),
+                4, LocalDate.now(), LocalDate.now().plusDays(7), false, new BigDecimal("90"), 10,
+                "Complete purchase receipt rate.")));
+        AiIntegrationService integrated = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository,
+                null, null, null, null, null, null, supplierQuoteService);
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-12-12T00:00:00Z", List.of()));
+
+        integrated.procurementRecommendations(OWNER, new AiDtos.ProcurementRecommendationsRequest(null, 30, null));
+
+        verify(aiClient).post(eq("/api/v1/ai/procurement-recommendations"), payloadCaptor.capture(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contexts = (List<Map<String, Object>>) payload.get("products");
+        assertEquals(4, contexts.getFirst().get("lead_time_days"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> quoteContexts = (List<Map<String, Object>>) contexts.getFirst().get("supplier_quotes");
+        assertEquals("Grain House", quoteContexts.getFirst().get("supplier_name"));
+        assertEquals("90.0000", quoteContexts.getFirst().get("reliability_score"));
     }
 }

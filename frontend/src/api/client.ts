@@ -104,6 +104,17 @@ export interface SupplierRequest {
   active: boolean;
 }
 
+export interface SupplierQuote {
+  id: number; supplierId: number; supplierName: string; supplierActive: boolean;
+  productId: number; productName: string; unit: string; unitPrice: number;
+  availableQuantity: number; leadTimeDays: number; quoteDate: string; validUntil: string | null;
+  stale: boolean; completeDeliveryRate: number | null; reliabilitySampleSize: number | null; reliabilityBasis: string | null;
+}
+export interface SupplierQuoteRequest {
+  supplierId: number; productId: number; unitPrice: number; availableQuantity: number;
+  leadTimeDays: number; quoteDate: string; validUntil: string | null;
+}
+
 export interface ShopProfile {
   ownerId: number;
   ownerName: string;
@@ -471,6 +482,14 @@ export function setSupplierActive(id: number, active: boolean): Promise<Supplier
 
 export function getSupplierPurchases(id: number, page = 0, signal?: AbortSignal): Promise<Page<PurchaseSummary>> {
   return request(`/suppliers/${id}/purchases?page=${page}&size=20`, { signal });
+}
+
+export function getSupplierQuotes(productId?: number, signal?: AbortSignal): Promise<SupplierQuote[]> {
+  const query = productId === undefined ? '' : `?productId=${productId}`;
+  return request(`/supplier-quotes${query}`, { signal });
+}
+export function createSupplierQuote(input: SupplierQuoteRequest): Promise<SupplierQuote> {
+  return request('/supplier-quotes', { method: 'POST', body: JSON.stringify(input) });
 }
 
 export function getNotifications(filters: { type?: string; severity?: string; read?: boolean; search?: string; page?: number } = {}, signal?: AbortSignal): Promise<Page<Notification>> {

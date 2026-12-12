@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createSupplier, getSupplierPurchases, getSuppliers, setSupplierActive, updateSupplier,
-  type Supplier, type SupplierRequest } from '../api/client';
+  createSupplierQuote, getProducts, getSupplierQuotes,
+  type Product, type Supplier, type SupplierQuote, type SupplierQuoteRequest, type SupplierRequest } from '../api/client';
 
 const emptyRequest: SupplierRequest = { name: '', contactPerson: '', phoneNumber: '', emailAddress: '',
   fullAddress: '', city: '', state: '', pinCode: '', productsSupplied: '', paymentTerms: '', additionalNotes: '', active: true };
@@ -16,6 +17,10 @@ export function SuppliersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
   const [history, setHistory] = useState<Awaited<ReturnType<typeof getSupplierPurchases>> | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [quoteSuppliers, setQuoteSuppliers] = useState<Supplier[]>([]);
+  const [quotes, setQuotes] = useState<SupplierQuote[]>([]);
+  const [quoteDraft, setQuoteDraft] = useState({ supplierId: '', productId: '', unitPrice: '', availableQuantity: '', leadTimeDays: '', quoteDate: new Date().toISOString().slice(0, 10), validUntil: '' });
 
   async function load() {
     const controller = new AbortController();
@@ -30,6 +35,7 @@ export function SuppliersPage() {
   }
 
   useEffect(() => { void load(); }, [search, active]);
+  useEffect(() => { getProducts().then(setProducts).catch(() => {}); getSuppliers({ active: true }).then(setQuoteSuppliers).catch(() => {}); getSupplierQuotes().then(setQuotes).catch(() => {}); }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault(); setError(''); setFeedback('');
@@ -65,6 +71,20 @@ export function SuppliersPage() {
     try { setHistory(await getSupplierPurchases(supplierId)); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Purchase history could not be loaded.'); }
   }
 
+  async function submitQuote(event: React.FormEvent) {
+    event.preventDefault(); setError(''); setFeedback('');
+    try {
+      const saved = await createSupplierQuote({
+        supplierId: Number(quoteDraft.supplierId), productId: Number(quoteDraft.productId),
+        unitPrice: Number(quoteDraft.unitPrice), availableQuantity: Number(quoteDraft.availableQuantity),
+        leadTimeDays: Number(quoteDraft.leadTimeDays), quoteDate: quoteDraft.quoteDate,
+        validUntil: quoteDraft.validUntil || null,
+      } satisfies SupplierQuoteRequest);
+      setQuotes(current => [saved, ...current]); setFeedback('Supplier quote saved.');
+      setQuoteDraft(current => ({ ...current, unitPrice: '', availableQuantity: '', leadTimeDays: '', validUntil: '' }));
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Supplier quote could not be saved.'); }
+  }
+
   return <div className="workspace">
     <div className="page-heading"><div><p className="eyebrow">Procurement</p><h1>Supplier Management</h1><p className="intro">Manage suppliers and review real purchase history.</p></div></div>
     {error && <div className="notice notice-error">{error}</div>} {feedback && <div className="notice notice-success">{feedback}</div>}
@@ -94,6 +114,20 @@ export function SuppliersPage() {
       <div className="table-scroll"><table><thead><tr><th>Supplier</th><th>Contact</th><th>Phone</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
         {suppliers.map((supplier) => <tr key={supplier.id}><td><strong>{supplier.name}</strong><small>{supplier.fullAddress ?? 'No address'}</small></td><td>{supplier.contactPerson ?? '—'}</td><td>{supplier.phoneNumber ?? '—'}</td><td>{supplier.emailAddress ?? '—'}</td><td>{supplier.active ? 'Active' : 'Inactive'}</td><td><button className="text-button" type="button" onClick={() => edit(supplier)}>Edit</button><button className="text-button" type="button" onClick={() => void status(supplier)}>{supplier.active ? 'Deactivate' : 'Activate'}</button><button className="text-button" type="button" onClick={() => void showHistory(supplier.id)}>History</button></td></tr>)}
       </tbody></table></div>}
+    </section>
+    <section className="panel stack-form"><div className="section-heading"><div><h2>Supplier product quotes</h2><p>Save dated price, availability, and delivery terms. Expired or old unexpired quotes are excluded from CAPI.</p></div></div>
+      <form className="form-grid" onSubmit={(event) => void submitQuote(event)}>
+        <label>Supplier<select required value={quoteDraft.supplierId} onChange={e=>setQuoteDraft({...quoteDraft,supplierId:e.target.value})}><option value="">Choose a supplier</option>{quoteSuppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Product<select required value={quoteDraft.productId} onChange={e=>setQuoteDraft({...quoteDraft,productId:e.target.value})}><option value="">Choose a product</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} ({p.unit})</option>)}</select></label>
+        <label>Unit price<input required type="number" min="0" step="0.0001" value={quoteDraft.unitPrice} onChange={e=>setQuoteDraft({...quoteDraft,unitPrice:e.target.value})}/></label>
+        <label>Quoted available quantity<input required type="number" min="0" step="0.0001" value={quoteDraft.availableQuantity} onChange={e=>setQuoteDraft({...quoteDraft,availableQuantity:e.target.value})}/></label>
+        <label>Lead time (days)<input required type="number" min="1" max="365" value={quoteDraft.leadTimeDays} onChange={e=>setQuoteDraft({...quoteDraft,leadTimeDays:e.target.value})}/></label>
+        <label>Quote date<input required type="date" value={quoteDraft.quoteDate} onChange={e=>setQuoteDraft({...quoteDraft,quoteDate:e.target.value})}/></label>
+        <label>Valid until (optional)<input type="date" min={quoteDraft.quoteDate} value={quoteDraft.validUntil} onChange={e=>setQuoteDraft({...quoteDraft,validUntil:e.target.value})}/></label>
+        <div className="field-wide"><button className="button button-primary" disabled={!quoteSuppliers.length||!products.length}>Save quote</button></div>
+      </form>
+      {!quotes.length?<p className="empty-state">No supplier quotes saved yet.</p>:<div className="table-scroll"><table><thead><tr><th>Product</th><th>Supplier</th><th>Unit price</th><th>Availability</th><th>Lead</th><th>Quote / expiry</th><th>Delivery history</th><th>Status</th></tr></thead><tbody>{quotes.map(q=><tr key={q.id}><td>{q.productName} ({q.unit})</td><td>{q.supplierName}</td><td>{q.unitPrice.toFixed(2)}</td><td>{q.availableQuantity}</td><td>{q.leadTimeDays} days</td><td>{q.quoteDate}<small>{q.validUntil?`Valid to ${q.validUntil}`:'No expiry supplied'}</small></td><td>{q.completeDeliveryRate===null?'Insufficient history':`${q.completeDeliveryRate}% (${q.reliabilitySampleSize} orders)`}</td><td>{q.stale?'Stale':q.supplierActive?'Current':'Inactive supplier'}</td></tr>)}</tbody></table></div>}
+      <p className="field-hint">Reliability is based on complete receipts versus partial/cancelled terminal purchases, only after five outcomes; purchase data cannot verify on-time delivery.</p>
     </section>
     {historyId && history && <section className="panel"><div className="section-heading"><h2>Purchase history</h2><button className="text-button" type="button" onClick={() => setHistoryId(null)}>Close</button></div>
       {history.content.length === 0 ? <div className="empty-state">No purchase records.</div> : <div className="table-scroll"><table><thead><tr><th>Purchase</th><th>Date</th><th>Invoice</th><th>Amount</th><th>Payment</th><th>Status</th></tr></thead><tbody>{history.content.map((purchase) => <tr key={purchase.id}><td>#{purchase.id}</td><td>{new Date(purchase.purchasedAt).toLocaleString()}</td><td>{purchase.invoiceNumber ?? '—'}</td><td>{purchase.totalAmount.toLocaleString()}</td><td>{purchase.paymentStatus}</td><td>{purchase.status}</td></tr>)}</tbody></table></div>}

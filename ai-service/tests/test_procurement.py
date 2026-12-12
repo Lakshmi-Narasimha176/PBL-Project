@@ -8,6 +8,7 @@ from app.schemas.ai import (
     FestivalContext,
     ProcurementRecommendationsRequest,
     ProductContext,
+    SupplierQuoteContext,
 )
 from app.services.ai_service import demand_forecast, procurement_recommendations
 from app.services.capi import (
@@ -16,6 +17,51 @@ from app.services.capi import (
 )
 
 client = TestClient(app)
+
+
+def test_supplier_quote_is_selected_and_quantity_is_capped_to_availability() -> None:
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[ProductContext(
+            product_id=1, product_name="Rice", unit="kg", current_stock=1, low_stock_threshold=10,
+            purchase_price=12, lead_time_days=4, supplier_quotes=[SupplierQuoteContext(
+                supplier_id=7, supplier_name="Local Grain Co", unit_price=9.5, available_quantity=5,
+                lead_time_days=3, quote_date=date.today(), valid_until=date.today() + timedelta(days=5),
+                reliability_score=80, reliability_sample_size=10,
+            )],
+        )]),
+        {},
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.suggested_supplier == "Local Grain Co"
+    assert recommendation.suggested_supplier_id == 7
+    assert recommendation.supplier_quote_price == 9.5
+    assert recommendation.supplier_lead_time_days == 3
+    assert recommendation.suggested_quantity == 5
+    assert "capped to that availability" in recommendation.reason
+    assert recommendation.expected_cost == 47.5
+
+
+def test_supplier_selection_prefers_faster_quote_when_stock_wont_cover_lead_time() -> None:
+    first_day = date.today() - timedelta(days=35)
+    observations = {"1": [DemandObservation(date=first_day + timedelta(days=offset), quantity=5.0)
+                          for offset in range(35)]}
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[ProductContext(
+            product_id=1, product_name="Rice", unit="kg", current_stock=0, low_stock_threshold=2,
+            purchase_price=12, lead_time_days=10, supplier_quotes=[
+                SupplierQuoteContext(supplier_id=1, supplier_name="Cheaper, slower", unit_price=6,
+                    available_quantity=100, lead_time_days=10, quote_date=date.today()),
+                SupplierQuoteContext(supplier_id=2, supplier_name="Fast delivery", unit_price=8,
+                    available_quantity=100, lead_time_days=2, quote_date=date.today()),
+            ],
+        )], horizon_days=7),
+        observations,
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.suggested_supplier == "Fast delivery"
+    assert recommendation.supplier_lead_time_days == 2
 
 
 def test_procurement_is_threshold_only_without_history() -> None:
