@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { getShopProfile, updateShopProfile } from '../api/client';
+import { detectShopLocation, getShopProfile, updateShopProfile } from '../api/client';
 import type { ShopProfile, ShopProfileRequest } from '../api/client';
 
 function editableProfile(profile: ShopProfile): ShopProfileRequest {
@@ -14,6 +14,8 @@ function editableProfile(profile: ShopProfile): ShopProfileRequest {
     city: profile.city ?? '',
     state: profile.state ?? '',
     pinCode: profile.pinCode ?? '',
+    marketArea: profile.marketArea ?? '',
+    timezone: profile.timezone || 'Asia/Kolkata',
   };
 }
 
@@ -24,6 +26,7 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [detecting, setDetecting] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,6 +99,13 @@ export function SettingsPage() {
     }
   }
 
+  async function detectLocation() {
+    setDetecting(true); setError('');
+    try { const detected=await detectShopLocation(); setProfile(detected); setDraft(editableProfile(detected)); setSuccess('Detected locality saved. You can correct it below.'); }
+    catch(reason) { setError(reason instanceof Error?reason.message:'Location could not be detected.'); }
+    finally { setDetecting(false); }
+  }
+
   return (
     <div className="workspace">
       <div className="page-heading">
@@ -166,7 +176,20 @@ export function SettingsPage() {
                 value={draft.pinCode}
                 onChange={(event) => updateField('pinCode', event.target.value)} />
             </label>
+            <label>
+              Market area
+              <input maxLength={120} placeholder="e.g. Sarjapur" value={draft.marketArea}
+                onChange={(event) => updateField('marketArea', event.target.value)} />
+            </label>
+            <label>
+              Shop timezone
+              <select value={draft.timezone} onChange={(event) => updateField('timezone', event.target.value)}>
+                <option value="Asia/Kolkata">India Standard Time (Asia/Kolkata)</option>
+                <option value="UTC">UTC</option>
+              </select>
+            </label>
           </div>
+          <div className="form-actions"><button type="button" className="button button-secondary" disabled={detecting || saving} onClick={()=>void detectLocation()}>{detecting?'Detecting…':'Detect locality from address'}</button><span className="field-hint">Lookup uses OpenStreetMap Nominatim with a cached, user-triggered request. Attribution: © OpenStreetMap contributors.</span></div>
           <p className="field-hint">Changing the owner email changes the address used to sign in.</p>
           <div className="form-actions">
             <button className="button button-secondary" type="button"

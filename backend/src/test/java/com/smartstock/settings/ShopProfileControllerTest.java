@@ -120,7 +120,8 @@ class ShopProfileControllerTest {
         return """
                 {"shopName":"Updated Shop","ownerName":"Owner Name","phoneNumber":"9876543210",
                  "emailAddress":"owner@example.com","shopCategory":"Grocery","fullAddress":"Main Road",
-                 "city":"Pune","state":"Maharashtra","pinCode":"411001"}
+                 "city":"Pune","state":"Maharashtra","pinCode":"411001",
+                 "marketArea":"","timezone":"Asia/Kolkata"}
                 """;
     }
 }

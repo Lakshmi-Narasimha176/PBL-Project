@@ -13,6 +13,7 @@ from app.schemas.ai import (
     InventoryBatchContext,
     InventoryRisk,
     ProcurementRecommendation,
+    FestivalContext,
 )
 from app.services.capi import evaluate_capi_objective
 
@@ -220,6 +221,9 @@ def demand_forecast(request: DemandForecastRequest) -> dict:
 def procurement_recommendations(request, observations: dict[str, list[DemandObservation]]) -> dict:
     recommendations: list[ProcurementRecommendation] = []
     for product in request.products:
+        available_stock = product.current_stock + product.outstanding_purchase_quantity
+        procurement_price = (product.market_price if product.market_price is not None and not product.market_price_is_stale
+                             else product.purchase_price)
         product_observations = observations.get(str(product.product_id), [])
         forecast = demand_forecast(
             DemandForecastRequest(
@@ -228,6 +232,15 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 observations=product_observations,
             )
         )
+        forecast_days = forecast["predicted_daily_quantities"]
+        future_start = datetime.now(timezone.utc).date() + timedelta(days=1)
+        for index, quantity in enumerate(forecast_days):
+            day = future_start + timedelta(days=index)
+            multipliers = [festival.demand_uplift for festival in request.festivals
+                           if festival.start_date <= day <= festival.end_date]
+            if multipliers:
+                forecast_days[index] = round(quantity * max(multipliers), 4)
+        forecast["predicted_total_quantity"] = round(sum(forecast_days), 4)
         daily_demand = (
             forecast["predicted_total_quantity"] / request.horizon_days
             if forecast["data_sufficiency"] != "insufficient"
@@ -251,12 +264,27 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 if rmse is not None:
                     safety_stock = rmse * sqrt(lead_time)
                 required += safety_stock
-                suggested = max(required - product.current_stock, 0.0)
+                initial_quantity = max(required - available_stock, 0.0)
+                budget_cap = (product.budget / procurement_price
+                              if product.budget is not None and procurement_price is not None
+                              and procurement_price > 0 else initial_quantity)
+                upper = min(max(initial_quantity * 2.0, initial_quantity), budget_cap)
+                if procurement_price is not None and procurement_price > 0:
+                    candidates = np.linspace(0.0, upper, 101) if upper > 0 else np.array([0.0])
+                    scores = [evaluate_capi_objective(
+                        quantity=float(candidate), current_stock=available_stock,
+                        forecast_demand=forecast["predicted_total_quantity"],
+                        purchase_price=procurement_price,
+                        expiry_risk_quantity=product.expiry_risk_quantity,
+                    ).objective_value_j for candidate in candidates]
+                    suggested = float(candidates[int(np.argmin(scores))])
+                else:
+                    suggested = initial_quantity
                 recommendation_type = "replenish" if suggested > 0 else "no_action"
                 confidence = forecast["confidence"]
 
-        if suggested is not None and product.budget is not None and product.purchase_price is not None and product.purchase_price > 0:
-            affordable = product.budget / product.purchase_price
+        if suggested is not None and product.budget is not None and procurement_price is not None and procurement_price > 0:
+            affordable = product.budget / procurement_price
             if suggested > affordable:
                 suggested = max(affordable, 0.0)
                 recommendation_type = "budget_constrained"
@@ -277,7 +305,14 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if recommendation_type == "replenish"
             else "Insufficient lead-time or demand context is available."
         )
+        if product.market_price_is_stale:
+            reason += " The market observation is stale or uses a nonmatching unit; catalog purchase cost was used instead."
 
+        capi_result = evaluate_capi_objective(
+            quantity=float(suggested or 0.0), current_stock=available_stock,
+            forecast_demand=forecast["predicted_total_quantity"], purchase_price=procurement_price,
+            expiry_risk_quantity=product.expiry_risk_quantity,
+        ) if procurement_price is not None else None
         recommendations.append(ProcurementRecommendation(
             product_id=product.product_id,
             recommendation_type=recommendation_type,
@@ -292,6 +327,10 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 if forecast["data_sufficiency"] == "insufficient"
                 else forecast["model_or_rule"] + "_plus_lead_time"
             ),
+            expected_cost=round(float(suggested or 0.0) * procurement_price, 4) if procurement_price is not None else None,
+            stock_coverage_days=round((available_stock + float(suggested or 0.0)) / daily_demand, 2) if daily_demand is not None and daily_demand > 0 else None,
+            capi_objective_value=capi_result.objective_value_j if capi_result is not None else None,
+            suggested_market=(f"{product.market_name}, {product.market_area}" if product.market_name and product.market_area else None),
         ))
 
     return {

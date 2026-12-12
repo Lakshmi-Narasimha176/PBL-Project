@@ -32,7 +32,10 @@ class FlywayMySqlIntegrationTest {
             "sale_items",
             "stock_movements",
             "notifications",
-            "inventory_batches");
+            "inventory_batches",
+            "festival_events",
+            "market_prices",
+            "invoice_documents");
 
     @Autowired
     private Flyway flyway;
@@ -44,8 +47,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("9", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"),
+        assertEquals("13", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -55,7 +58,7 @@ class FlywayMySqlIntegrationTest {
                         + "WHERE table_schema = DATABASE() AND table_name IN "
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
-                        + "'notifications', 'inventory_batches')",
+                        + "'notifications', 'inventory_batches', 'festival_events', 'market_prices', 'invoice_documents')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -145,6 +148,13 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertTrue(batchIndexes.containsAll(List.of("PRIMARY", "ix_inventory_batches_shop_expiry",
                 "ix_inventory_batches_shop_product", "uq_inventory_batches_purchase_line")));
+
+        assertEquals(Set.of("market_area", "timezone", "latitude", "longitude"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shops' "
+                        + "AND column_name IN ('market_area','timezone','latitude','longitude')", String.class)));
+        assertEquals(Set.of("shop_id", "name", "start_date", "end_date", "demand_uplift", "notes"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='festival_events' "
+                        + "AND column_name IN ('shop_id','name','start_date','end_date','demand_uplift','notes')", String.class)));
 
         List<String> shopProfileColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "

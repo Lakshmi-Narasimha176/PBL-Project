@@ -1,0 +1,5 @@
+ALTER TABLE shops
+    ADD COLUMN market_area VARCHAR(120) NULL,
+    ADD COLUMN timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Kolkata',
+    ADD COLUMN latitude DECIMAL(10,7) NULL,
+    ADD COLUMN longitude DECIMAL(10,7) NULL;

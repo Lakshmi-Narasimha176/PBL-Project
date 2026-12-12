@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.Repository;
 
 public interface PurchaseRepository extends Repository<Purchase, Long> {
+    boolean existsByShop_IdAndInvoiceFingerprint(Long shopId, String fingerprint);
     Optional<Purchase> findByShop_IdAndId(Long shopId, Long id);
 
     List<Purchase> findAllByShop_IdOrderByPurchasedAtDesc(Long shopId);

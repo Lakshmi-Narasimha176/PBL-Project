@@ -21,6 +21,8 @@ const profile = {
   city: 'Pune',
   state: 'Maharashtra',
   pinCode: '411001',
+  marketArea: 'Pune Central',
+  timezone: 'Asia/Kolkata',
 };
 
 describe('SettingsPage', () => {
@@ -54,6 +56,8 @@ describe('SettingsPage', () => {
         shopName: 'Updated Corner Shop',
         emailAddress: 'owner@example.test',
         pinCode: '411001',
+        marketArea: 'Pune Central',
+        timezone: 'Asia/Kolkata',
       });
     });
   });

@@ -143,7 +143,7 @@ public class NotificationService {
     private static java.util.List<String> normalizeTypes(String type) {
         java.util.Set<String> supported = java.util.Set.of("LOW_STOCK", "OUT_OF_STOCK", "EXPIRY_WARNING",
                 "PURCHASE_CREATED", "PURCHASE_STATUS", "SUPPLIER_ALERT", "STOCK_ADJUSTMENT",
-                "AI_RECOMMENDATION", "SYSTEM");
+                "AI_RECOMMENDATION", "FESTIVAL_EVENT", "MARKET_PRICE_ALERT", "SYSTEM");
         if (type == null || type.isBlank()) return java.util.List.copyOf(supported);
         java.util.List<String> selected = java.util.Arrays.stream(type.split(","))
                 .map(value -> value.trim().toUpperCase(Locale.ROOT)).distinct().toList();

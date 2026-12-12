@@ -72,7 +72,11 @@ public final class AiDtos {
     public record ProcurementRecommendationsRequest(
             Integer leadTimeDays,
             Integer horizonDays,
-            BigDecimal availableBudget) {
+            BigDecimal availableBudget,
+            String marketArea) {
+        public ProcurementRecommendationsRequest(Integer leadTimeDays,Integer horizonDays,BigDecimal availableBudget) {
+            this(leadTimeDays,horizonDays,availableBudget,null);
+        }
     }
 
     public record ProcurementRecommendation(
@@ -84,7 +88,17 @@ public final class AiDtos {
             String reason,
             String confidence,
             @JsonAlias("data_sufficiency") String dataSufficiency,
-            @JsonAlias("model_or_rule") String modelOrRule) {
+            @JsonAlias("model_or_rule") String modelOrRule,
+            @JsonAlias("expected_cost") BigDecimal expectedCost,
+            @JsonAlias("stock_coverage_days") BigDecimal stockCoverageDays,
+            @JsonAlias("capi_objective_value") BigDecimal capiObjectiveValue,
+            @JsonAlias("suggested_market") String suggestedMarket) {
+        public ProcurementRecommendation(Long productId,String recommendationType,BigDecimal currentStock,
+                BigDecimal forecastDemand,BigDecimal suggestedQuantity,String reason,String confidence,
+                String dataSufficiency,String modelOrRule) {
+            this(productId,recommendationType,currentStock,forecastDemand,suggestedQuantity,reason,confidence,
+                    dataSufficiency,modelOrRule,null,null,null,null);
+        }
     }
 
     public record ProcurementRecommendationsResponse(

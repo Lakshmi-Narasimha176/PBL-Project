@@ -7,6 +7,10 @@ import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
 import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.InventoryBatchRepository;
+import com.smartstock.repositories.FestivalEventRepository;
+import com.smartstock.repositories.MarketPriceRepository;
+import com.smartstock.repositories.PurchaseItemRepository;
+import com.smartstock.repositories.ShopOwnerRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneOffset;
@@ -25,22 +29,34 @@ public class AiIntegrationService {
     private final ProductCatalogService productCatalogService;
     private final SaleItemRepository saleItemRepository;
     private final InventoryBatchRepository inventoryBatchRepository;
+    private final FestivalEventRepository festivalEventRepository;
+    private final MarketPriceRepository marketPriceRepository;
+    private final PurchaseItemRepository purchaseItemRepository;
+    private final ShopOwnerRepository shopOwnerRepository;
 
     @Autowired
     public AiIntegrationService(
             AiClient aiClient,
             ProductCatalogService productCatalogService,
             SaleItemRepository saleItemRepository,
-            InventoryBatchRepository inventoryBatchRepository) {
+            InventoryBatchRepository inventoryBatchRepository,
+            FestivalEventRepository festivalEventRepository,
+            MarketPriceRepository marketPriceRepository,
+            PurchaseItemRepository purchaseItemRepository,
+            ShopOwnerRepository shopOwnerRepository) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
         this.inventoryBatchRepository = inventoryBatchRepository;
+        this.festivalEventRepository = festivalEventRepository;
+        this.marketPriceRepository = marketPriceRepository;
+        this.purchaseItemRepository = purchaseItemRepository;
+        this.shopOwnerRepository = shopOwnerRepository;
     }
 
     public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
             SaleItemRepository saleItemRepository) {
-        this(aiClient, productCatalogService, saleItemRepository, null);
+        this(aiClient, productCatalogService, saleItemRepository, null, null, null, null, null);
     }
 
     public AiDtos.StatusResponse status() {
@@ -119,6 +135,10 @@ public class AiIntegrationService {
         }
 
         List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        String marketArea = request == null || request.marketArea() == null || request.marketArea().isBlank()
+                ? (shopOwnerRepository == null ? null : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
+                        .map(owner -> owner.getShop().getMarketArea()).orElse(null))
+                : request.marketArea().trim();
         List<Map<String, Object>> contexts = new ArrayList<>();
         for (ProductResponse product : products) {
             AiDtos.ProductContext context = productContext(product);
@@ -128,6 +148,32 @@ public class AiIntegrationService {
             }
             if (request != null && request.availableBudget() != null) {
                 map.put("budget", decimalText(request.availableBudget()));
+            }
+            if (purchaseItemRepository != null) {
+                map.put("outstanding_purchase_quantity", decimalText(purchaseItemRepository.outstandingQuantity(principal.shopId(), product.id())));
+            }
+            if (marketPriceRepository != null && marketArea != null && !marketArea.isBlank()) {
+                List<com.smartstock.entities.MarketPrice> localPrices = marketPriceRepository
+                        .findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
+                                principal.shopId(), product.name(), marketArea);
+                if (!localPrices.isEmpty()) {
+                    var latest = localPrices.getFirst();
+                    BigDecimal comparablePrice = comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit());
+                    boolean stalePrice = latest.getPriceDate().isBefore(java.time.LocalDate.now().minusDays(7));
+                    if (comparablePrice != null && !stalePrice) map.put("market_price", decimalText(comparablePrice));
+                    map.put("market_price_is_stale", stalePrice || comparablePrice == null);
+                    map.put("market_price_date", latest.getPriceDate().toString());
+                    map.put("market_price_source", latest.getSource());
+                    map.put("market_area", latest.getMarketArea());
+                    map.put("market_name", latest.getMarketName());
+                }
+            }
+            if (inventoryBatchRepository != null) {
+                map.put("expiry_risk_quantity", decimalText(inventoryBatchRepository
+                        .findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO).stream()
+                        .filter(batch -> batch.getProduct().getId().equals(product.id()))
+                        .filter(batch -> !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
+                        .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add)));
             }
             contexts.add(map);
         }
@@ -147,6 +193,12 @@ public class AiIntegrationService {
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
         payload.put("observations", observationsByProduct);
+        if (festivalEventRepository != null) {
+            payload.put("festivals", festivalEventRepository.findAllByShop_IdOrderByStartDateAsc(principal.shopId()).stream()
+                    .map(event -> Map.of("name", event.getName(), "start_date", event.getStartDate().toString(),
+                            "end_date", event.getEndDate().toString(), "demand_uplift", event.getDemandUplift()))
+                    .toList());
+        }
         return aiClient.post(
                 "/api/v1/ai/procurement-recommendations",
                 payload,
@@ -208,5 +260,16 @@ public class AiIntegrationService {
         return value == null
                 ? null
                 : value.setScale(4, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static BigDecimal comparableUnitPrice(BigDecimal price,String sourceUnit,String productUnit) {
+        String source=sourceUnit.toLowerCase(Locale.ROOT).replace(" ","");
+        String target=productUnit.toLowerCase(Locale.ROOT).replace(" ","");
+        if(source.equals(target)) return price;
+        if((source.equals("quintal")||source.equals("qtl"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.divide(BigDecimal.valueOf(100),8,RoundingMode.HALF_UP);
+        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("quintal")||target.equals("qtl"))) return price.multiply(BigDecimal.valueOf(100));
+        if((source.equals("g")||source.equals("gram")||source.equals("grams"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.multiply(BigDecimal.valueOf(1000));
+        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("g")||target.equals("gram")||target.equals("grams"))) return price.divide(BigDecimal.valueOf(1000),8,RoundingMode.HALF_UP);
+        return null;
     }
 }

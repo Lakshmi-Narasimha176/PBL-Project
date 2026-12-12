@@ -13,11 +13,13 @@ import com.smartstock.purchases.InvalidPurchaseException;
 import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
+import com.smartstock.purchases.DuplicateInvoiceException;
 import com.smartstock.sales.InvalidSaleException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
 import com.smartstock.notifications.NotificationNotFoundException;
+import com.smartstock.festivals.FestivalEventNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -34,6 +36,28 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(DuplicateInvoiceException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateInvoice() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Duplicate invoice", "An invoice with this supplier and invoice number already exists in this shop.", "DUPLICATE_INVOICE"));
+    }
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ProblemDetail> handleInvalidArgument(IllegalArgumentException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid request",
+                exception.getMessage(), "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ProblemDetail> handleUnavailable(IllegalStateException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(HttpStatus.SERVICE_UNAVAILABLE,
+                "Service unavailable", exception.getMessage(), "SERVICE_UNAVAILABLE"));
+    }
+    @ExceptionHandler(FestivalEventNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleFestivalNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,
+                "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_NOT_FOUND"));
+    }
+
     @ExceptionHandler(InvalidNotificationRequestException.class)
     ResponseEntity<ProblemDetail> handleInvalidNotification(InvalidNotificationRequestException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid notification request",

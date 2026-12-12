@@ -29,4 +29,9 @@ public class ShopProfileController {
             @Valid @RequestBody UpdateShopProfileRequest request) {
         return service.update(principal, request);
     }
+
+    @org.springframework.web.bind.annotation.PostMapping("/detect-location")
+    public ShopProfileResponse detectLocation(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
+        return service.detectLocation(principal);
+    }
 }

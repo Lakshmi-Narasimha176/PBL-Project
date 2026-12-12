@@ -83,7 +83,21 @@ All purchase, supplier, and dashboard routes require a bearer token. Shop owners
 
 Purchase creation, draft updates, receipt movements, product cost updates, and purchase state transitions run in database transactions. A received quantity increases stock only after confirmation; each increase is linked to its purchase item through the existing immutable `stock_movements` ledger. All purchase records and aggregations are tenant-scoped. The Flyway V5 migration extends the existing purchase tables rather than creating duplicate purchase entities.
 
-Supplier invoice review in the React client is a local preview/manual review workflow only. No OCR extraction service is connected and selected files are not uploaded or persisted.
+Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owners review and correct extracted supplier, invoice number/date, product matches, quantities, unit costs, discounts, and tax rates. Purchase creation is an explicit owner action. The confirmed original is uploaded to an authenticated purchase endpoint, stored outside static content with AES-GCM encryption at rest, and downloadable only within the owning shop. Set `INVOICE_ENCRYPTION_KEY` to base64 for a 32-byte key. Supplier plus normalized invoice number is fingerprinted per shop to reject duplicate invoices; the stored file hash also rejects duplicate file uploads.
+
+## Festival Intelligence
+
+- `GET/POST /api/v1/festivals`, `PUT/DELETE /api/v1/festivals/{id}` provide shop-scoped event management.
+- `GET /api/v1/festivals/overlapping?from=YYYY-MM-DD&to=YYYY-MM-DD` uses inclusive local-date overlap bounds.
+- Festival dates are `LocalDate`, interpreted against the persisted shop IANA timezone for reminders; no timestamp conversion is applied to date-only boundaries.
+- Upcoming events create a deduplicated `FESTIVAL_EVENT` notification. Standard notification read, delete, and clear-read endpoints apply.
+
+## Locality Market Prices
+
+- `GET /api/v1/market-prices?commodity=...&marketArea=...&from=...&to=...` returns shop-scoped price history, prior-observation deltas, source timestamps, and stale flags.
+- `POST /api/v1/market-prices` creates a manual observation; `POST /api/v1/market-prices/import` accepts CSV columns `commodity,market_area,market_name,price,unit,price_date,source`.
+- `POST /api/v1/market-prices/sync-agmarknet?state=...&district=...&commodity=...` fetches Government of India OGD AGMARKNET records when `DATA_GOV_IN_API_KEY` is configured.
+- `POST /api/v1/shop-profile/detect-location` is an explicit address lookup through the configured geocoder. Coordinates are cached on the shop and locality can be corrected in settings.
 
 ## AI & Procurement Intelligence (CAPI)
 

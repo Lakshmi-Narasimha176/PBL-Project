@@ -15,5 +15,11 @@ public record UpdateShopProfileRequest(
         @NotBlank @Size(max = 255) String fullAddress,
         @NotBlank @Size(max = 100) String city,
         @NotBlank @Size(max = 100) String state,
-        @NotBlank @Pattern(regexp = "^[1-9]\\d{5}$") String pinCode) {
+        @NotBlank @Pattern(regexp = "^[1-9]\\d{5}$") String pinCode,
+        @Size(max = 120) String marketArea,
+        @Size(max = 64) String timezone) {
+    public UpdateShopProfileRequest(String shopName, String ownerName, String phoneNumber, String emailAddress,
+            String shopCategory, String fullAddress, String city, String state, String pinCode) {
+        this(shopName, ownerName, phoneNumber, emailAddress, shopCategory, fullAddress, city, state, pinCode, "", "Asia/Kolkata");
+    }
 }

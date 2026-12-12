@@ -7,7 +7,8 @@ public enum NotificationCategory {
     PURCHASE_REMINDER("Purchase reminder", "↻"),
     SUPPLIER_ALERT("Supplier alert", "S"),
     SALES_INVENTORY("Sales & inventory", "⇅"),
-    AI_RECOMMENDATION("AI recommendation", "✦");
+    AI_RECOMMENDATION("AI recommendation", "✦"),
+    FESTIVAL_EVENT("Festival event", "✷");
 
     private final String label;
     private final String icon;

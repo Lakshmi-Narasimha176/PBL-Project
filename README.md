@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V9; additive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V13; additive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -71,7 +71,7 @@ cd frontend
 npm ci
 npm run dev
 ```
-The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard, purchase workflows, and persistent shop-profile settings. Supplier invoice files are previewed locally; OCR extraction is not connected.
+The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard, purchase workflows, festival calendar, locality market prices, and persistent shop-profile settings. Invoice OCR runs in the browser for owner review; the invoice is uploaded and encrypted at rest only after the owner confirms purchase creation. Configure `INVOICE_ENCRYPTION_KEY` with a base64-encoded 32-byte key before accepting invoice uploads.
 
 ## Running Tests
 
@@ -102,7 +102,7 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies all migrations V1–V9, including supplier records, notifications, inventory batches, and persistent shop-profile fields. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies all migrations V1–V13, including festival events, locality market prices, encrypted invoice metadata, and shop market-profile fields. Integration tests add uniquely named synthetic records for multiple shops.
 
 The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
 
@@ -110,10 +110,13 @@ The authenticated Settings workspace in React and JavaFX reads and saves shop na
 
 The live FastAPI endpoints currently implement:
 - **Inventory insights**: calculates stock coverage and a potential stockout date from recent sales, flags slow/non-moving and excess stock, evaluates expiring batch risk and estimated wastage, and produces actionable alerts. Batch and sales context is aggregated by the authenticated shop in Spring Boot.
+- **Festival intelligence**: each shop can create, edit, and delete local demand events with inclusive date ranges, timezone-aware reminder notifications, and per-event demand multipliers used by procurement.
+- **Market price intelligence**: shop owners set/correct market areas, request locality detection, add manual prices, import CSV history, and optionally sync AGMARKNET wholesale prices through the Government of India OGD API using `DATA_GOV_IN_API_KEY`. Prices include their source and observation time, unit-aware changes, and stale-data status.
+- **Invoice OCR**: PDF/image OCR suggests supplier, invoice fields, and multiple lines in the browser. Owners review or correct product matches, quantities, costs, discounts, and taxes before a purchase draft is created. Supplier-scoped invoice fingerprints prevent duplicates. Confirmed files are encrypted using AES-GCM and served only through authenticated shop-scoped purchase endpoints.
 - **Demand forecast**: aggregates daily observations, fills gaps as zero demand, and evaluates a chronological holdout against a trailing-mean baseline using MAE, RMSE, and WAPE before refitting on all history for the future forecast.
 - **Procurement recommendations**: uses the threshold gap when history is insufficient. With sufficient observations it estimates lead-time demand and adds a buffer based on the model's training residual RMSE. When supplied, budget and purchase price cap the suggested quantity.
 
-Inventory risk now feeds the CAPI weighted-cost evaluator when required verified inputs are available. It evaluates current exposure at zero incremental order quantity; it does not optimize order quantity. Forecast metrics are chronological holdout diagnostics against a trailing-mean baseline, not real-world validation. Representative historical shop data and segment/festival/multi-horizon validation remain pending. See `ai-service/README.md` for known limits, including batch quantities not being decremented as sales occur.
+Procurement evaluates a weighted cost objective over candidate quantities using lead-time demand, open purchase quantities, configured budget, festival event multipliers, comparable recent market prices, expiry exposure, and confidence. The suggested source is the latest market observation when available; it is not a supplier quote. Festival and price validation against representative real shop histories remains pending. Known limits include receipt batch quantities not being decremented as sales occur, missing supplier-specific lead-time/reliability records, and market-data availability depending on external OGD credentials or manual imports. See `ai-service/README.md` for forecasting and batch limitations.
 
 ## Security and Data Isolation
 

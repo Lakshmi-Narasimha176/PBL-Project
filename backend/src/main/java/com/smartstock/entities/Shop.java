@@ -46,6 +46,17 @@ public class Shop {
     @Column(name = "pin_code", length = 6)
     private String pinCode;
 
+    @Column(name = "market_area", length = 120)
+    private String marketArea;
+
+    @Column(nullable = false, length = 64)
+    private String timezone = "Asia/Kolkata";
+
+    @Column(precision = 10, scale = 7)
+    private java.math.BigDecimal latitude;
+    @Column(precision = 10, scale = 7)
+    private java.math.BigDecimal longitude;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt;
@@ -97,8 +108,14 @@ public class Shop {
         return pinCode;
     }
 
+    public String getMarketArea() { return marketArea; }
+    public String getTimezone() { return timezone == null || timezone.isBlank() ? "Asia/Kolkata" : timezone; }
+    public java.math.BigDecimal getLatitude() { return latitude; }
+    public java.math.BigDecimal getLongitude() { return longitude; }
+
     public void updateProfile(String name, String location, String category, String phone,
                               String city, String state, String pinCode) {
+        if (!java.util.Objects.equals(this.location, location)) { this.latitude = null; this.longitude = null; }
         this.name = name;
         this.location = location;
         this.shopCategory = category;
@@ -106,6 +123,21 @@ public class Shop {
         this.city = city;
         this.state = state;
         this.pinCode = pinCode;
+    }
+
+    public String geocodingQuery() {
+        return String.join(", ", java.util.stream.Stream.of(location, city, state, pinCode)
+                .filter(value -> value != null && !value.isBlank()).toList());
+    }
+
+    public void updateMarketProfile(String marketArea, String timezone) {
+        this.marketArea = marketArea;
+        this.timezone = timezone == null || timezone.isBlank() ? "Asia/Kolkata" : timezone;
+    }
+
+    public void setDetectedLocation(java.math.BigDecimal latitude, java.math.BigDecimal longitude, String marketArea) {
+        this.latitude = latitude; this.longitude = longitude;
+        if (marketArea != null && !marketArea.isBlank()) this.marketArea = marketArea;
     }
 
     public Instant getCreatedAt() {

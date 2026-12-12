@@ -26,9 +26,27 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/purchases")
 public class PurchaseController {
     private final PurchaseService service;
+    private final InvoiceDocumentService invoiceDocuments;
 
-    public PurchaseController(PurchaseService service) {
-        this.service = service;
+    public PurchaseController(PurchaseService service, InvoiceDocumentService invoiceDocuments) {
+        this.service = service; this.invoiceDocuments=invoiceDocuments;
+    }
+
+    @PostMapping(value="/{purchaseId}/invoice",consumes=org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public InvoiceDocumentResponse uploadInvoice(@AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @PathVariable Long purchaseId,@org.springframework.web.bind.annotation.RequestParam("file") org.springframework.web.multipart.MultipartFile file){
+        return invoiceDocuments.store(owner,purchaseId,file);
+    }
+
+    @GetMapping("/{purchaseId}/invoice")
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> downloadInvoice(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,@PathVariable Long purchaseId){
+        var invoice=invoiceDocuments.download(owner,purchaseId); var document=invoice.document();
+        return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.parseMediaType(document.getContentType()))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment().filename(document.getOriginalFilename()).build().toString())
+                .body(invoice.resource());
     }
 
     @PostMapping

@@ -7,6 +7,8 @@ import { SuppliersPage } from '../pages/SuppliersPage';
 import { NotificationsPage } from '../pages/NotificationsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { ReportsPage } from '../pages/ReportsPage';
+import { FestivalsPage } from '../pages/FestivalsPage';
+import { MarketPricesPage } from '../pages/MarketPricesPage';
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -59,6 +61,8 @@ export function App() {
             <Link to="/purchases">Purchases</Link>
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/reports">Reports</Link>
+            <Link to="/festivals">Festivals</Link>
+            <Link to="/market-prices">Market prices</Link>
             <Link to="/notifications">Notifications</Link>
             <Link to="/settings">Settings</Link>
             <span className="shop-name">{shopName}</span>
@@ -74,6 +78,8 @@ export function App() {
             <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/festivals" element={<FestivalsPage />} />
+            <Route path="/market-prices" element={<MarketPricesPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<HomePage />} />
