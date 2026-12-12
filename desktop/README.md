@@ -32,6 +32,10 @@ Before starting the backend, set its `SMARTSTOCK_JWT_SECRET` to a private Base64
 
 After signing in, use **Products & inventory** to search and manage shop products, review current stock and movement history, record reasoned stock adjustments, and deactivate products without removing their history. Purchase price is required for new or edited products; selling price is optional and is never defaulted. Product creation records an opening-stock movement, including a zero-quantity opening.
 
+The integrated Settings workspace loads and saves shop profile fields through the authenticated backend; appearance and display preferences remain explicitly session-local prototype controls.
+
+The signed-in Overview and Purchases workspaces also use authenticated backend data. Overview supports 7-, 30-, and 90-day sales/purchase charts. Purchases supports draft creation, ordering, partial/full receiving, payment updates, cancellation, and optional batch/expiry details when receiving stock.
+
 ## Billing prototype
 
 Select **Sales** in the signed-in desktop app to use authenticated shop products and the backend sales API. Billing loads active inventory, validates quantities against loaded stock, requires an explicit tax percentage, sends a flat discount amount, and uses persisted sales data for invoices. Sales history is authenticated and paginated. Ambiguous sale outcomes lock the cart until history is reviewed. The separate Billing prototype launcher still uses local sample products for UI demonstration only.
@@ -50,7 +54,7 @@ The standalone analytics launcher uses deterministic mock products and 90 days o
 
 Metric formulas, date-window behavior, movement thresholds, inventory valuation, and sample-risk rules are documented in [ANALYTICS-METRICS.md](./ANALYTICS-METRICS.md).
 
-The desktop client never connects directly to MySQL. Backend sales, purchases, supplier workflows, AI functionality, backend process management, and installers remain outside this frontend prototype.
+The desktop client never connects directly to MySQL. The standalone analytics, supplier-management, and notifications launchers described here are separate mock-data prototypes; they do not represent the backend-integrated workspaces in the signed-in application.
 
 ## Supplier management prototype
 

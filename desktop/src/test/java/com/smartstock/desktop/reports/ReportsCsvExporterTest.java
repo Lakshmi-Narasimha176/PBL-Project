@@ -18,4 +18,16 @@ class ReportsCsvExporterTest {
         assertEquals("\"Product\",\"Amount\",\"Date\"\r\n\"Milk, \"\"Fresh\"\"\",\"12.3456\",\"2026-12-06\"\r\n",
                 Files.readString(csv));
     }
+
+    @Test void neutralizesSpreadsheetFormulasWithoutChangingNumericValues() throws Exception {
+        Path csv = temp.resolve("untrusted.csv");
+        ReportsCsvExporter.write(csv, List.of("Product", "Amount"),
+                List.of(List.of("=HYPERLINK(\"https://example.test\")", "-12.50"),
+                        List.of("+cmd|' /C calc'!A0", "@SUM(A1:A2)")));
+
+        assertEquals("\"Product\",\"Amount\"\r\n"
+                        + "\"'=HYPERLINK(\"\"https://example.test\"\")\",\"-12.50\"\r\n"
+                        + "\"'+cmd|' /C calc'!A0\",\"'@SUM(A1:A2)\"\r\n",
+                Files.readString(csv));
+    }
 }

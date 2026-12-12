@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HomePage } from './HomePage';
 
@@ -55,6 +55,23 @@ describe('HomePage', () => {
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard?days=30', expect.any(Object));
     expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.any(Object));
-    expect(fetch).toHaveBeenCalledWith('/api/v1/festival-events', expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith('/api/v1/festivals', expect.any(Object));
+  });
+
+  it('reloads for the selected range and does not leave old data presented as current', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => Promise.resolve({
+      ok: true,
+      json: async () => String(input).includes('/dashboard') ? dashboard : { status: 'ok', service: 'backend' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Chart range'), { target: { value: '7' } });
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/dashboard?days=7', expect.any(Object)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/dashboard'))).toHaveLength(3));
   });
 });

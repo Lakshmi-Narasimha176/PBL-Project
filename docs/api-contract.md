@@ -21,12 +21,17 @@ Health checks disclose no environment, credentials, database details, or persona
 - `POST /api/v1/auth/register` is public and creates a shop plus one owner account. Owner emails are normalized to lowercase and unique; the shop name is not unique.
 - `POST /api/v1/auth/login` is public and returns a 15-minute signed bearer access token.
 - `GET /api/v1/auth/me` requires a bearer token and returns the owner and shop identified by its authenticated principal.
+- `GET /api/v1/shop-profile` returns the authenticated owner's shop profile. `PUT /api/v1/shop-profile` updates profile details for that same owner and shop; the API accepts no shop ID as an authorization scope. The owner email is globally unique and becomes the new sign-in email after a successful update.
 - Logout clears the in-memory desktop session. The desktop does not persist access tokens.
 - Only registration, login and health endpoints are public. All other routes require authentication.
 - Business controllers must derive the shop scope from `ShopOwnerPrincipal`; client-supplied shop IDs are not authorization. Business repository reads must include the authenticated shop ID.
 - The V2 Flyway migration adds `shop_owners`, a one-to-one relationship to existing shops, a unique normalized owner email, and a unique shop ownership constraint. V1 is unchanged.
 
 Registration requires a valid email and a 12-72 character password with lowercase, uppercase, numeric and symbol characters. Passwords are stored with BCrypt. Generate `SMARTSTOCK_JWT_SECRET` as a private Base64-encoded random key of at least 32 bytes before starting Spring.
+
+### Shop profile
+
+The authenticated shop-profile response contains shop name, owner name/email, contact number, category, address, city, state, and PIN code. Profile values are stored in the `shops` and `shop_owners` records. Updates validate required business details and Indian mobile/PIN formats; a duplicate owner email returns `409 DUPLICATE_EMAIL`. Profile records are selected using both owner and shop IDs from the verified token.
 
 ## Products and inventory
 
@@ -78,7 +83,21 @@ All purchase, supplier, and dashboard routes require a bearer token. Shop owners
 
 Purchase creation, draft updates, receipt movements, product cost updates, and purchase state transitions run in database transactions. A received quantity increases stock only after confirmation; each increase is linked to its purchase item through the existing immutable `stock_movements` ledger. All purchase records and aggregations are tenant-scoped. The Flyway V5 migration extends the existing purchase tables rather than creating duplicate purchase entities.
 
-Supplier invoice review in the React client is a local preview/manual review workflow only. No OCR extraction service is connected and selected files are not uploaded or persisted.
+Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owners review and correct extracted supplier, invoice number/date, product matches, quantities, unit costs, discounts, and tax rates. Purchase creation is an explicit owner action. The confirmed original is uploaded to an authenticated purchase endpoint, stored outside static content with AES-GCM encryption at rest, and downloadable only within the owning shop. Set `INVOICE_ENCRYPTION_KEY` to base64 for a 32-byte key. Supplier plus normalized invoice number is fingerprinted per shop to reject duplicate invoices; the stored file hash also rejects duplicate file uploads.
+
+## Festival Intelligence
+
+- `GET/POST /api/v1/festivals`, `PUT/DELETE /api/v1/festivals/{id}` provide shop-scoped event management.
+- `GET /api/v1/festivals/overlapping?from=YYYY-MM-DD&to=YYYY-MM-DD` uses inclusive local-date overlap bounds.
+- Festival dates are `LocalDate`, interpreted against the persisted shop IANA timezone for reminders; no timestamp conversion is applied to date-only boundaries.
+- Upcoming events create a deduplicated `FESTIVAL_EVENT` notification. Standard notification read, delete, and clear-read endpoints apply.
+
+## Locality Market Prices
+
+- `GET /api/v1/market-prices?commodity=...&marketArea=...&from=...&to=...` returns shop-scoped price history, prior-observation deltas, source timestamps, and stale flags.
+- `POST /api/v1/market-prices` creates a manual observation; `POST /api/v1/market-prices/import` accepts CSV columns `commodity,market_area,market_name,price,unit,price_date,source`.
+- `POST /api/v1/market-prices/sync-agmarknet?state=...&district=...&commodity=...` fetches Government of India OGD AGMARKNET records when `DATA_GOV_IN_API_KEY` is configured.
+- `POST /api/v1/shop-profile/detect-location` is an explicit address lookup through the configured geocoder. Coordinates are cached on the shop and locality can be corrected in settings.
 
 ## AI & Procurement Intelligence (CAPI)
 

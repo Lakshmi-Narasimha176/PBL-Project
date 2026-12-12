@@ -48,46 +48,19 @@ Health check endpoints:
 - `http://127.0.0.1:8000/health`
 - `http://127.0.0.1:8000/api/v1/health`
 
-## Research Framework: CAPI Optimization Objective
+## Implemented analytical behavior
 
-The CAPI research framework defines the following target cost objective:
+- **Inventory insights** computes 30-day calendar demand rate, stock coverage and an estimated stockout date when demand is positive. It flags slow and non-moving products, excess above a 90-day demand estimate, batch expiry within 30 days, estimated expiry wastage, and actionable alerts. It receives shop-scoped sales and batch context from Spring Boot.
+- **Demand forecast** aggregates duplicate dates and fills unobserved dates between the first and last transaction with zero demand. Fewer than 14 daily observations returns a trailing mean baseline with low confidence. Otherwise the final chronological holdout is evaluated against a training-window trailing-7-day-mean baseline; MAE, RMSE, and WAPE are reported for that holdout, and the production forecast is refit on all supplied history.
+- **Procurement recommendations** use a fixed threshold gap when history is insufficient. Otherwise they estimate lead-time demand and add a buffer based on the model's training residual RMSE. If both budget and purchase price are available, the suggested quantity is capped by the affordable quantity.
 
-$$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
+Inventory CAPI risk cost uses the transparent weighted objective in `app.services.capi` when purchase price, forecast demand, and batch-derived wastage inputs are available. It reports a risk evaluation at zero additional order quantity; it is not a search for an optimal order quantity. Seasonal and festival effects and supplier reliability are not modeled. Batch quantities are received quantities because the current batch ledger does not decrement quantities as sales occur; expiry exposure can therefore overstate remaining batch stock.
 
-Where:
-- $C_p$ (**Procurement cost**): Purchase price $\times$ procurement quantity.
-- $C_h$ (**Inventory holding cost**): Holding rate $\times$ purchase price $\times$ post-order stock.
-- $C_s$ (**Stockout and lost-sales cost**): Penalty margin $\times$ expected unmet demand.
-- $C_w$ (**Expiry and wastage cost**): Wastage cost for perishable inventory exceeding shelf life.
-- $\alpha, \beta, \gamma, \delta$: Configurable objective weights (defaults: $\alpha=1.0, \beta=0.15, \gamma=1.5, \delta=0.5$).
+## Evaluation limitations
 
-When input prices or demand values are unavailable, costs are reported as unavailable rather than fabricated.
+The reported forecast metrics are chronological holdout diagnostics for this request's supplied history and horizon, compared with a trailing-mean baseline. They are not a representative real-world validation study. No representative multi-shop historical dataset, stable/seasonal/volatile segment study, festival-specific evaluation, or multi-horizon aggregate report has been completed. Accuracy remains unvalidated for deployment; confidence and data-sufficiency labels describe input volume, not measured accuracy. The holdout excludes its future sales from model fitting, while the returned future forecast is fitted on all observations supplied up to the request cutoff.
 
-### Baseline Comparisons Supported
-1. **Fixed Reorder Threshold Baseline**: Suggests $\max(\text{low\_stock\_threshold} - \text{current\_stock}, 0)$.
-2. **Sales Velocity & Lead-Time Baseline**: Suggests $\max(\text{daily\_demand} \times \text{lead\_time} - \text{current\_stock}, 0)$.
-3. **Live procurement recommendation**: Uses verified demand forecasts and lead time when available, otherwise a transparent reorder-threshold fallback; the API also applies configured evidence-backed festival uplift for overlapping event days and respects an available budget. The weighted cost objective below is not yet connected to candidate-quantity optimization in the live endpoint.
-
-## Model Limitations & Data Requirements
-
-- **Without Sales History**:
-  - `inventory-insights`: Fully functional using configured `low_stock_threshold` and `current_stock`.
-  - `procurement-recommendations`: Operates on fixed threshold rules and budget bounds.
-  - `demand-forecast`: Returns `baseline_recent_average` with `data_sufficiency="insufficient"`, `confidence="low"`, and transparently explains that at least 14 daily observations are required.
-- **With >= 14 Daily Observations**:
-  - `demand-forecast`: Trains a Scikit-learn Linear Regression time trend model, generating horizon predictions and computing MAE, RMSE, and WAPE.
-  - `data_sufficiency`: `"limited"` for 14-29 observations, `"sufficient"` for >= 30 observations.
-
-## Context-Aware Extension Points
-
-The `app.services.capi.ContextAwareExtensionPoints` module provides decoupled interfaces, and the live API now receives configured festival uplift from Spring Boot. Other planned context sources include:
-- Local market price benchmarks
-- Seasonal demand indices
-- Seasonal crop calendars (festival occurrences are owner-configured in Spring Boot)
-- Weather risk factors
-- Supplier reliability scores and historical lead times
-- Product shelf life and expiry risk factors
-- Working capital limits
+To establish predictive performance, run rolling-origin backtests on representative real historical records across stable, seasonal, volatile, festival, and multiple-horizon cases; report dataset coverage, time range, per-segment and aggregate metrics against the same trailing-mean baseline, and document limitations. Do not use fabricated history to claim accuracy.
 
 ## Running Tests
 

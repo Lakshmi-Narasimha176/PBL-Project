@@ -147,12 +147,14 @@ public final class BillingView extends VBox {
 
     private void initializeView() {
         getStyleClass().add("billing-view");
+        setId("billing-root");
         setSpacing(16);
         setPadding(new Insets(28, 30, 34, 30));
         setMinWidth(0);
 
         getChildren().addAll(createHeader(), createInvoiceBar(), statusMessage,
                 createRecoveryPanel(), createWorkspace());
+        statusMessage.setId("billing-status");
         VBox.setVgrow(getChildren().get(getChildren().size() - 1), Priority.ALWAYS);
 
         startNewInvoice();
@@ -208,6 +210,7 @@ public final class BillingView extends VBox {
         Label invoiceCaption = new Label("CURRENT INVOICE");
         invoiceCaption.getStyleClass().add("billing-meta-caption");
         invoiceNumberLabel.getStyleClass().add("billing-invoice-number");
+        invoiceNumberLabel.setId("billing-invoice-number");
         invoiceDateLabel.getStyleClass().add("billing-meta-value");
         invoiceDetails.getChildren().addAll(invoiceCaption, invoiceNumberLabel, invoiceDateLabel);
         Region spacer = new Region();
@@ -218,9 +221,11 @@ public final class BillingView extends VBox {
         clearCartButton.getStyleClass().add("billing-danger-button");
         clearCartButton.setOnAction(event -> clearCartWithConfirmation());
         Button historyButton = new Button("Sales history");
+        historyButton.setId("billing-sales-history");
         historyButton.getStyleClass().add("billing-secondary-button");
         historyButton.setOnAction(event -> showSalesHistory());
         previewButton.getStyleClass().add("billing-secondary-button");
+        previewButton.setId("billing-preview-invoice");
         previewButton.setDisable(true);
         previewButton.setOnAction(event -> {
             if (completedInvoice != null) {
@@ -228,6 +233,7 @@ public final class BillingView extends VBox {
             }
         });
         printButton.getStyleClass().add("billing-secondary-button");
+        printButton.setId("billing-print-invoice");
         printButton.setDisable(true);
         printButton.setOnAction(event -> {
             if (completedInvoice != null) {
@@ -309,10 +315,12 @@ public final class BillingView extends VBox {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         catalogCountLabel.setText(products.size() + (backendApi == null ? " sample products" : " products"));
+        catalogCountLabel.setId("billing-catalog-count");
         catalogCountLabel.getStyleClass().add("billing-muted");
         heading.getChildren().addAll(title, spacer, catalogCountLabel);
 
         searchField.setPromptText("Search by product name or SKU");
+        searchField.setId("billing-product-search");
         searchField.getStyleClass().add("billing-input");
         categoryFilter.getStyleClass().add("billing-input");
         categoryFilter.setMaxWidth(Double.MAX_VALUE);
@@ -350,6 +358,7 @@ public final class BillingView extends VBox {
 
         configureCartColumns();
         cartTable.getStyleClass().addAll("product-table", "billing-cart-table");
+        cartTable.setId("billing-cart-table");
         cartTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         cartTable.setPlaceholder(new Label("Your cart is empty. Add products to begin."));
         cartTable.setPrefHeight(265);
@@ -424,6 +433,7 @@ public final class BillingView extends VBox {
         Button addButton = new Button(product.availableStock().signum() == 0 ? "Out of stock" : "+ Add to cart");
         addButton.setId("billing-add-product-" + product.id());
         addButton.getStyleClass().add("billing-add-button");
+        addButton.setId("billing-add-product-" + product.id());
         addButton.setMaxWidth(Double.MAX_VALUE);
         addButton.setDisable(product.availableStock().signum() == 0 || completedInvoice != null
                 || submittingSale.get() || saleOutcomeRequiresVerification);
@@ -492,6 +502,9 @@ public final class BillingView extends VBox {
                 if (empty || item == null) {
                     setGraphic(null);
                 } else {
+                    quantity.setId("billing-quantity-" + item.product().id());
+                    increase.setId("billing-quantity-increase-" + item.product().id());
+                    decrease.setId("billing-quantity-decrease-" + item.product().id());
                     quantity.setText(item.quantity().stripTrailingZeros().toPlainString());
                     setGraphic(controls);
                 }
@@ -563,6 +576,7 @@ public final class BillingView extends VBox {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         billDiscountField.getStyleClass().add("billing-input");
+        billDiscountField.setId("billing-discount-rate");
         billDiscountField.setPrefWidth(82);
         billDiscountField.setAlignment(Pos.CENTER_RIGHT);
         billDiscountField.textProperty().addListener((observable, previous, value) -> updateCart());
@@ -575,6 +589,7 @@ public final class BillingView extends VBox {
         Region taxSpacer = new Region();
         HBox.setHgrow(taxSpacer, Priority.ALWAYS);
         taxRateField.setPromptText("Required");
+        taxRateField.setId("billing-tax-rate");
         taxRateField.getStyleClass().add("billing-input");
         taxRateField.setPrefWidth(82);
         taxRateField.setAlignment(Pos.CENTER_RIGHT);
@@ -600,6 +615,7 @@ public final class BillingView extends VBox {
         Region receivedSpacer = new Region();
         HBox.setHgrow(receivedSpacer, Priority.ALWAYS);
         amountReceivedField.getStyleClass().add("billing-input");
+        amountReceivedField.setId("billing-amount-received");
         amountReceivedField.setPrefWidth(112);
         amountReceivedField.setAlignment(Pos.CENTER_RIGHT);
         amountReceivedField.textProperty().addListener((observable, previous, value) -> updateChange());
@@ -607,6 +623,7 @@ public final class BillingView extends VBox {
         HBox changeRow = summaryRow("Change due", changeValue);
 
         completeSaleButton.getStyleClass().add("billing-complete-button");
+        completeSaleButton.setId("billing-complete-sale");
         completeSaleButton.setMaxWidth(Double.MAX_VALUE);
         completeSaleButton.setOnAction(event -> completeSale());
         Label prototypeNote = new Label(backendApi == null

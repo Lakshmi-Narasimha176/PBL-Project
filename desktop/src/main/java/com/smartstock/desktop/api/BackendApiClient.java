@@ -104,6 +104,17 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<ShopSettingsProfile> shopProfile() {
+        return sendJson("GET", "/api/v1/shop-profile", null, ShopSettingsProfile.class, true);
+    }
+
+    @Override
+    public CompletableFuture<ShopSettingsProfile> updateShopProfile(UpdateShopProfileRequest request) {
+        return sendJson("PUT", "/api/v1/shop-profile", request, ShopSettingsProfile.class, true)
+                .thenApply(this::updateSessionProfile);
+    }
+
+    @Override
     public CompletableFuture<DashboardInfo> dashboard(int days) {
         if (days < 7 || days > 90) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Dashboard range must be 7 to 90 days."));
@@ -213,6 +224,12 @@ public final class BackendApiClient implements BackendApi {
     public CompletableFuture<SupplierPurchasePage> supplierPurchaseHistory(Long supplierId, int page, int size) {
         return sendJson("GET", "/api/v1/suppliers/" + supplierId + "/purchases?page=" + page + "&size=" + size,
                 null, SupplierPurchasePage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> purchases(String method, String suffix, Object body) {
+        return sendJson(method, "/api/v1/purchases" + suffix, body,
+                com.fasterxml.jackson.databind.JsonNode.class, true);
     }
 
     @Override
@@ -500,6 +517,22 @@ public final class BackendApiClient implements BackendApi {
                 response.shopLocation());
         session = new Session(response.accessToken(), expiresAt, profile);
         return profile;
+    }
+
+    private ShopSettingsProfile updateSessionProfile(ShopSettingsProfile updated) {
+        Session active = session;
+        if (active != null && active.profile().ownerId().equals(updated.ownerId())
+                && active.profile().shopId().equals(updated.shopId())) {
+            ShopProfile profile = new ShopProfile(
+                    updated.ownerId(),
+                    updated.ownerName(),
+                    updated.emailAddress(),
+                    updated.shopId(),
+                    updated.shopName(),
+                    updated.fullAddress());
+            session = new Session(active.accessToken(), active.expiresAt(), profile);
+        }
+        return updated;
     }
 
     private Optional<Session> activeSession() {

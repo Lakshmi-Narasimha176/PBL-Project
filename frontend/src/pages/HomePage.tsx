@@ -125,10 +125,14 @@ export function HomePage() {
   const [festivalError, setFestivalError] = useState('');
   const todayDate = indiaDateToday();
   const upcomingEvents = festivalEvents.filter((event) => event.endDate >= todayDate).slice(0, 4);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setData(null);
+    setSelected(null);
+    setBackendStatus('Checking');
     setError('');
     Promise.all([getDashboard(days, controller.signal), getBackendHealth(controller.signal)])
       .then(([dashboard, health]) => {
@@ -144,12 +148,12 @@ export function HomePage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     getFestivalEvents(controller.signal)
-      .then((events) => { setFestivalEvents(events); setFestivalError(''); })
+      .then((events) => { setFestivalEvents(Array.isArray(events) ? events : []); setFestivalError(''); })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setFestivalError(reason instanceof Error ? reason.message : 'Events unavailable.');
       });
     return () => controller.abort();
-  }, [days]);
+  }, [days, reloadCount]);
 
   return (
     <div className="workspace">
@@ -159,14 +163,20 @@ export function HomePage() {
           <h1>Dashboard</h1>
           <p className="intro">Current inventory, sales, and purchase activity from your shop records.</p>
         </div>
-        <label className="filter-control">
-          Chart range
-          <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
-            <option value={7}>7 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-          </select>
-        </label>
+        <div className="form-actions">
+          <label className="filter-control">
+            Chart range
+            <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+            </select>
+          </label>
+          <button type="button" className="button button-secondary" disabled={loading}
+            onClick={() => setReloadCount((count) => count + 1)}>
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
       <div className="status-row compact" aria-live="polite">
         <span className={`status-dot ${backendStatus === 'Connected' ? 'is-online' : ''}`} />
@@ -181,7 +191,7 @@ export function HomePage() {
         {upcomingEvents.length === 0
           ? <p className="empty-state">No upcoming events are configured.</p>
           : <ul className="summary-list">{upcomingEvents.map((event) => <li key={event.id}><span>{event.startDate} – {event.endDate}</span>
-              <p><strong>{event.eventName}</strong>{[event.city, event.state].filter(Boolean).length
+              <p><strong>{event.eventName ?? event.name}</strong>{[event.city, event.state].filter(Boolean).length
                 ? ` · ${[event.city, event.state].filter(Boolean).join(', ')}` : ''}</p></li>)}</ul>}
       </section>
       {loading && !data ? <div className="loading-panel" role="status">Loading shop data…</div> : null}

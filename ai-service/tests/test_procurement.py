@@ -3,11 +3,13 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.schemas.ai import (
+    DemandForecastRequest,
     DemandObservation,
+    FestivalContext,
     ProcurementRecommendationsRequest,
     ProductContext,
 )
-from app.services.ai_service import procurement_recommendations
+from app.services.ai_service import demand_forecast, procurement_recommendations
 from app.services.capi import (
     CapiObjectiveWeights,
     evaluate_capi_objective,
@@ -35,6 +37,57 @@ def test_procurement_is_threshold_only_without_history() -> None:
     assert recommendation.recommendation_type == "replenish"
     assert recommendation.suggested_quantity == 3.0
     assert recommendation.model_or_rule == "fixed_reorder_threshold"
+
+
+def test_festival_event_product_ids_limit_demand_uplift_to_associated_products() -> None:
+    start = date.today() - timedelta(days=35)
+    observations = {
+        str(product_id): [
+            DemandObservation(date=start + timedelta(days=offset), quantity=1.0)
+            for offset in range(35)
+        ]
+        for product_id in (1, 2)
+    }
+    festival_day = date.today() + timedelta(days=1)
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(
+            products=[
+                ProductContext(product_id=1, product_name="Linked product", unit="kg",
+                    current_stock=10, low_stock_threshold=1, lead_time_days=1, purchase_price=1),
+                ProductContext(product_id=2, product_name="Unlinked product", unit="kg",
+                    current_stock=10, low_stock_threshold=1, lead_time_days=1, purchase_price=1),
+            ],
+            horizon_days=7,
+            festivals=[FestivalContext(name="Local fair", start_date=festival_day,
+                end_date=festival_day, demand_uplift=2, product_ids=[1])],
+        ),
+        observations,
+    )
+
+    linked, unlinked = response["recommendations"]
+    assert linked.forecast_demand > unlinked.forecast_demand
+    assert unlinked.forecast_demand == 7.0
+
+
+def test_historical_product_festival_context_changes_forecast_and_explains_signal() -> None:
+    start = date.today() - timedelta(days=35)
+    observations = [
+        DemandObservation(date=start + timedelta(days=offset), quantity=1.0)
+        for offset in range(35)
+    ]
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[
+            ProductContext(product_id=7, product_name="Festival product", unit="kg",
+                current_stock=10, low_stock_threshold=1, lead_time_days=1, purchase_price=1,
+                festival_calendar_event="Diwali", festival_demand_factor=2,
+                festival_days_until=1, festival_duration_days=1, festival_confidence="medium")
+        ], horizon_days=7),
+        {"7": observations},
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.forecast_demand == 8.0
+    assert "Diwali" in recommendation.reason
 
 
 def test_procurement_honors_available_budget() -> None:
@@ -92,26 +145,50 @@ def test_procurement_with_lead_time_and_demand() -> None:
     assert rec.data_sufficiency in ("limited", "sufficient")
 
 
-def test_festival_uplift_adjusts_only_overlapping_forecast_and_lead_time_days() -> None:
+def test_procurement_adds_forecast_rmse_safety_stock_for_lead_time() -> None:
     start = date(2026, 1, 1)
-    observations = [DemandObservation(date=start + timedelta(days=i), quantity=10.0) for i in range(30)]
-    product = ProductContext(
-        product_id=8, product_name="Festival Rice", unit="kg", current_stock=0,
-        low_stock_threshold=2, lead_time_days=5, purchase_price=10,
-        festival_calendar_event="Ugadi", festival_demand_factor=2.0,
-        festival_days_until=3, festival_duration_days=2, festival_confidence="low",
-    )
+    observations = [
+        DemandObservation(date=start + timedelta(days=i), quantity=8.0 if i % 2 == 0 else 12.0)
+        for i in range(14)
+    ]
     response = procurement_recommendations(
-        ProcurementRecommendationsRequest(products=[product], horizon_days=30),
-        {"8": observations},
+        ProcurementRecommendationsRequest(
+            products=[
+                ProductContext(
+                    product_id=43,
+                    product_name="Alternating demand item",
+                    unit="kg",
+                    current_stock=0,
+                    low_stock_threshold=10,
+                    lead_time_days=3,
+                    purchase_price=8,
+                )
+            ],
+            horizon_days=30,
+        ),
+        {"43": observations},
     )
 
-    recommendation = response["recommendations"][0]
-    assert recommendation.forecast_demand == 320.0
-    assert recommendation.suggested_quantity == 70.0
-    assert "Ugadi" in recommendation.reason
-    assert "100.0%" in recommendation.reason
-    assert recommendation.confidence == "low"
+    rec = response["recommendations"][0]
+    forecast = demand_forecast(
+        DemandForecastRequest(
+            product=ProductContext(
+                product_id=43,
+                product_name="Alternating demand item",
+                unit="kg",
+                current_stock=0,
+                low_stock_threshold=10,
+                lead_time_days=3,
+                purchase_price=8,
+            ),
+            horizon_days=30,
+            observations=observations,
+        )
+    )
+    daily_demand = forecast["predicted_total_quantity"] / 30
+    rmse = forecast["evaluation_metrics"]["rmse"]
+    expected = (daily_demand * 3) + (rmse * 3.0 ** 0.5)
+    assert abs(rec.suggested_quantity - expected) < 0.0002
 
 
 def test_capi_cost_objective_evaluation() -> None:
@@ -145,6 +222,18 @@ def test_capi_objective_without_price_reports_unavailability() -> None:
     )
     assert breakdown.objective_value_j is None
     assert any("Purchase price is unavailable" in a for a in breakdown.assumptions)
+
+
+def test_capi_objective_calculates_verified_expiry_wastage_risk() -> None:
+    breakdown = evaluate_capi_objective(
+        quantity=20.0,
+        current_stock=10.0,
+        forecast_demand=35.0,
+        purchase_price=10.0,
+        expiry_risk_quantity=4.0,
+    )
+
+    assert breakdown.wastage_cost == 40.0
 
 
 def test_procurement_api_validation() -> None:

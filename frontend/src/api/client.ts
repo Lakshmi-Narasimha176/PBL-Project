@@ -28,7 +28,7 @@ export interface Product {
   lowStock: boolean;
 }
 
-export interface FestivalEvent {
+export interface ProductFestivalEvent {
   id: number;
   eventName: string;
   state: string | null;
@@ -38,7 +38,7 @@ export interface FestivalEvent {
   productIds: number[];
 }
 
-export interface FestivalEventRequest {
+export interface ProductFestivalEventRequest {
   eventName: string;
   state?: string;
   city?: string;
@@ -101,6 +101,47 @@ export interface SupplierRequest {
   paymentTerms?: string;
   additionalNotes?: string;
   active: boolean;
+}
+
+export interface ShopProfile {
+  ownerId: number;
+  ownerName: string;
+  emailAddress: string;
+  shopId: number;
+  shopName: string;
+  phoneNumber: string | null;
+  shopCategory: string | null;
+  fullAddress: string;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+  marketArea: string | null;
+  timezone: string;
+}
+
+export interface ShopProfileRequest {
+  ownerName: string;
+  emailAddress: string;
+  shopName: string;
+  phoneNumber: string;
+  shopCategory: string;
+  fullAddress: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  marketArea: string;
+  timezone: string;
+}
+
+export interface FestivalEvent {
+  id: number; name: string; startDate: string; endDate: string;
+  demandUplift: number; notes: string | null; createdAt: string; updatedAt: string;
+  eventName?: string; city?: string | null; state?: string | null;
+}
+export interface MarketPrice {
+  id: number; commodity: string; marketArea: string; marketName: string; price: number; unit: string;
+  priceDate: string; source: string; sourceTimestamp: string; stale: boolean;
+  changeFromPrevious: number | null; changePercent: number | null;
 }
 
 export interface Notification {
@@ -168,6 +209,7 @@ export interface Purchase {
   items: PurchaseItem[];
   createdAt: string;
   updatedAt: string;
+  invoiceDocumentAttached: boolean;
 }
 
 export interface Page<T> {
@@ -237,6 +279,32 @@ export interface DashboardData {
   inventoryByCategory: { category: string; productCount: number }[];
 }
 
+export interface ReportDaily {
+  date: string;
+  amount: number;
+  count: number;
+}
+
+export interface ReportsData {
+  from: string;
+  to: string;
+  sales: {
+    revenue: number;
+    transactionCount: number;
+    byDay: ReportDaily[];
+    byPaymentMethod: { method: string; amount: number; count: number }[];
+    bestSellers: { productId: number; name: string; sku: string | null; quantity: number; revenue: number }[];
+  };
+  purchases: {
+    expenditure: number;
+    purchaseCount: number;
+    byDay: ReportDaily[];
+    bySupplier: { supplier: string; amount: number; count: number }[];
+  };
+  costOfGoodsSoldAvailable: boolean;
+  profitUnavailableReason: string | null;
+}
+
 export interface PurchaseRequest {
   supplierId: number | null;
   purchasedAt: string;
@@ -296,25 +364,63 @@ export function registerOwner(input: {
   return request('/auth/register', { method: 'POST', body: JSON.stringify(input) });
 }
 
+export function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
+  return request('/shop-profile', { signal });
+}
+
+export function updateShopProfile(input: ShopProfileRequest): Promise<ShopProfile> {
+  return request('/shop-profile', { method: 'PUT', body: JSON.stringify(input) });
+}
+export function detectShopLocation(): Promise<ShopProfile> { return request('/shop-profile/detect-location', { method:'POST' }); }
+
+export function getFestivalEvents(signal?: AbortSignal): Promise<FestivalEvent[]> { return request('/festivals', { signal }); }
+export function saveFestivalEvent(input: Omit<FestivalEvent, 'id' | 'createdAt' | 'updatedAt'>, id?: number): Promise<FestivalEvent> {
+  return request(id ? `/festivals/${id}` : '/festivals', { method: id ? 'PUT' : 'POST', body: JSON.stringify(input) });
+}
+export function deleteFestivalEvent(id: number): Promise<void> { return request(`/festivals/${id}`, { method: 'DELETE' }); }
+export function getMarketPrices(commodity: string, marketArea: string, from?: string, to?: string, signal?: AbortSignal): Promise<MarketPrice[]> {
+  const query = new URLSearchParams({ commodity, marketArea }); if (from) query.set('from', from); if (to) query.set('to', to);
+  return request(`/market-prices?${query.toString()}`, { signal });
+}
+export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'>): Promise<MarketPrice> {
+  return request('/market-prices', { method: 'POST', body: JSON.stringify(input) });
+}
+export async function importMarketPriceCsv(file: File): Promise<number> {
+  const form = new FormData(); form.append('file', file);
+  const token = sessionStorage.getItem('smartstock.accessToken');
+  const response = await fetch(`${appConfig.apiBaseUrl}/market-prices/import`, { method:'POST', headers: token ? { Authorization:`Bearer ${token}` } : {}, body:form });
+  if (!response.ok) throw new Error(`Import failed (${response.status})`);
+  return (await response.json() as { importedCount:number }).importedCount;
+}
+export function syncAgmarknet(state: string, district: string, commodity: string): Promise<number> {
+  const query=new URLSearchParams({state,district,commodity});
+  return request<{importedCount:number}>(`/market-prices/sync-agmarknet?${query.toString()}`,{method:'POST'}).then(r=>r.importedCount);
+}
+
 export function getDashboard(days = 30, signal?: AbortSignal): Promise<DashboardData> {
   return request(`/dashboard?days=${days}`, { signal });
+}
+
+export function getReports(from: string, to: string, signal?: AbortSignal): Promise<ReportsData> {
+  const params = new URLSearchParams({ from, to });
+  return request(`/reports?${params.toString()}`, { signal });
 }
 
 export function getProducts(signal?: AbortSignal): Promise<Product[]> {
   return request('/products', { signal });
 }
 
-export function getFestivalEvents(signal?: AbortSignal): Promise<FestivalEvent[]> {
+export function getProductFestivalEvents(signal?: AbortSignal): Promise<ProductFestivalEvent[]> {
   return request('/festival-events', { signal });
 }
 
-export function saveFestivalEvent(input: FestivalEventRequest, id?: number): Promise<FestivalEvent> {
+export function saveProductFestivalEvent(input: ProductFestivalEventRequest, id?: number): Promise<ProductFestivalEvent> {
   return request(id ? `/festival-events/${id}` : '/festival-events', {
     method: id ? 'PUT' : 'POST', body: JSON.stringify(input),
   });
 }
 
-export function deleteFestivalEvent(id: number): Promise<void> {
+export function deleteProductFestivalEvent(id: number): Promise<void> {
   return request(`/festival-events/${id}`, { method: 'DELETE' });
 }
 
@@ -365,11 +471,11 @@ export function getUnreadNotificationCount(signal?: AbortSignal): Promise<number
 }
 
 export function markNotificationRead(id: number): Promise<Notification> {
-  return request(`/notifications/${id}/read`, { method: 'PATCH' });
+  return request(`/notifications/${id}/read`, { method: 'POST' });
 }
 
 export function markAllNotificationsRead(): Promise<number> {
-  return request<{ updatedCount: number }>('/notifications/read-all', { method: 'PATCH' })
+  return request<{ updatedCount: number }>('/notifications/read-all', { method: 'POST' })
     .then((result) => result.updatedCount);
 }
 
@@ -402,6 +508,17 @@ export function savePurchase(input: PurchaseRequest, id?: number): Promise<Purch
     method: id ? 'PUT' : 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export async function uploadPurchaseInvoice(id: number, file: File): Promise<void> {
+  const form=new FormData(); form.append('file',file); const token=sessionStorage.getItem('smartstock.accessToken');
+  const response=await fetch(`${appConfig.apiBaseUrl}/purchases/${id}/invoice`,{method:'POST',headers:token?{Authorization:`Bearer ${token}`}:{},body:form});
+  if(!response.ok){const body=await response.json().catch(()=>null) as {detail?:string}|null;throw new Error(body?.detail??`Invoice upload failed (${response.status})`);}
+}
+
+export async function getPurchaseInvoiceFile(id:number):Promise<Blob>{
+  const token=sessionStorage.getItem('smartstock.accessToken');const response=await fetch(`${appConfig.apiBaseUrl}/purchases/${id}/invoice`,{headers:token?{Authorization:`Bearer ${token}`}:{}});
+  if(!response.ok){const body=await response.json().catch(()=>null) as {detail?:string}|null;throw new Error(body?.detail??`Invoice download failed (${response.status})`);}return response.blob();
 }
 
 export function orderPurchase(id: number): Promise<Purchase> {

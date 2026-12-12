@@ -25,7 +25,8 @@ public record PurchaseResponse(
         BigDecimal totalAmount,
         List<Item> items,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        boolean invoiceDocumentAttached) {
 
     public record Item(
             Long id,

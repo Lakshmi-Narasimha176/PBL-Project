@@ -33,7 +33,7 @@ public interface SaleItemRepository extends Repository<SaleItem, Long> {
     @Query("select coalesce(sum(i.quantity * i.unitCostAtSale), 0), count(i), count(i.unitCostAtSale) "
             + "from SaleItem i where i.shop.id = :shopId and i.sale.shop.id = :shopId "
             + "and i.sale.soldAt >= :from and i.sale.soldAt < :to")
-    Object[] costSummary(@Param("shopId") Long shopId, @Param("from") java.time.Instant from,
+    List<Object[]> costSummary(@Param("shopId") Long shopId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to);
 
     @Query("select i.product.id, i.product.name, i.product.sku, sum(i.quantity), sum(i.lineTotal), "

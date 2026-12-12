@@ -6,6 +6,10 @@ spring:
     username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
   jpa:
     open-in-view: false
     hibernate:
@@ -39,6 +43,14 @@ logging:
     root: INFO
     org.springframework.security: WARN
 smartstock:
+  geocoding:
+    base-url: ${GEOCODING_BASE_URL:https://nominatim.openstreetmap.org}
+    user-agent: ${GEOCODING_USER_AGENT:SmartStock/1.0 locality lookup}
+  invoice:
+    storage-directory: ${INVOICE_STORAGE_DIRECTORY:./private-invoices}
+    encryption-key: ${INVOICE_ENCRYPTION_KEY:}
+  market:
+    data-gov-api-key: ${DATA_GOV_IN_API_KEY:}
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:

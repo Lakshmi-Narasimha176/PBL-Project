@@ -15,7 +15,7 @@ export function NotificationsPage() {
 
   async function load() {
     const controller = new AbortController(); setLoading(true);
-    const type = tab === 'inventory' ? 'LOW_STOCK,OUT_OF_STOCK,STOCK_ADJUSTMENT' : tab === 'purchase' ? 'PURCHASE_STATUS,SUPPLIER_ALERT' : tab === 'festival' ? 'FESTIVAL_DEMAND' : tab === 'system' ? 'SYSTEM' : undefined;
+    const type = tab === 'inventory' ? 'LOW_STOCK,OUT_OF_STOCK,STOCK_ADJUSTMENT' : tab === 'purchase' ? 'PURCHASE_STATUS,SUPPLIER_ALERT' : tab === 'festival' ? 'FESTIVAL_EVENT' : tab === 'system' ? 'SYSTEM' : undefined;
     const read = tab === 'unread' ? false : undefined;
     try {
       const [notificationPage, count] = await Promise.all([
@@ -41,7 +41,6 @@ export function NotificationsPage() {
       if (!notification.readAt) await markNotificationRead(notification.id);
       if (notification.relatedEntityType === 'PRODUCT') navigate('/');
       if (notification.relatedEntityType === 'PURCHASE') navigate(`/purchases/${notification.relatedEntityId}`);
-      if (notification.relatedEntityType === 'FESTIVAL_EVENT') navigate('/festivals');
       await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Notification could not be opened.'); }
   }

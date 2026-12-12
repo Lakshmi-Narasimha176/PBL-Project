@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { invoiceOcrProvider } from '../api/invoiceOcr';
@@ -8,12 +8,14 @@ import {
   getDashboard,
   getProducts,
   getPurchase,
+  getPurchaseInvoiceFile,
   getPurchases,
   getSuppliers,
   orderPurchase,
   receivePurchase,
   savePurchase,
   updatePurchasePayment,
+  uploadPurchaseInvoice,
 } from '../api/client';
 import type {
   Page,
@@ -278,7 +280,7 @@ function PurchaseForm({ products, suppliers, purchase, onSaved, onCreateSupplier
 interface OCRReviewProps {
   products: Product[];
   suppliers: Supplier[];
-  onCreate: (request: PurchaseRequest) => Promise<void>;
+  onCreate: (request: PurchaseRequest, file: File) => Promise<void>;
   onBack: () => void;
 }
 
@@ -287,15 +289,16 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
   const [supplierId, setSupplierId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
-  const [productId, setProductId] = useState('');
-  const [quantity, setQuantity] = useState(1);
-  const [unitCost, setUnitCost] = useState(0);
+  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const ocrController = useRef<AbortController | null>(null);
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    ocrController.current?.abort();
   }, [previewUrl]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -304,8 +307,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       setError('Choose an invoice file to preview first.');
       return;
     }
-    if (!productId) {
-      setError('Match the invoice product to an existing SmartStock product.');
+    if (lines.some((line) => !line.productId)) {
+      setError('Match every invoice line to an existing SmartStock product.');
       return;
     }
     setBusy(true);
@@ -320,8 +323,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         paymentMethod: null,
         notes: `Created from manually reviewed invoice file: ${file.name}`,
         additionalCharges: 0,
-        items: [{ productId: Number(productId), quantity, unitCost, discountAmount: 0, taxRate: 0 }],
-      });
+        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost, discountAmount:line.discountAmount, taxRate:line.taxRate })),
+      },file);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the purchase draft.');
     } finally {
@@ -329,26 +332,69 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     }
   }
 
-  function selectFile(event: ChangeEvent<HTMLInputElement>) {
-    setFile(event.target.files?.[0] ?? null);
+  async function selectFile(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0] ?? null;
+    ocrController.current?.abort();
+    setFile(selected);
     setError('');
+    setOcrStatus('');
+    if (!selected) return;
+    if (!selected.type.startsWith('image/') && selected.type !== 'application/pdf') {
+      setError('Choose a PDF or image file.');
+      setFile(null);
+      return;
+    }
+    if (selected.size > 20 * 1024 * 1024) {
+      setError('Invoice files must be 20 MB or smaller.');
+      setFile(null);
+      return;
+    }
+    const controller = new AbortController();
+    ocrController.current = controller;
+    setOcrStatus('Reading invoice locally…');
+    try {
+      const extraction = await invoiceOcrProvider.extract(selected, controller.signal);
+      if (controller.signal.aborted) return;
+      if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);
+      if (extraction.invoiceDate) setInvoiceDate(extraction.invoiceDate);
+      if (extraction.supplierName) {
+        const supplier = suppliers.find((item) => item.name.toLowerCase().includes(extraction.supplierName!.toLowerCase())
+          || extraction.supplierName!.toLowerCase().includes(item.name.toLowerCase()));
+        if (supplier) setSupplierId(String(supplier.id));
+      }
+      const extractedLines = extraction.items.map(item => {
+        const normalizedName=item.productName.toLowerCase().replace(/[^a-z0-9]/g,'');
+        const match=products.find(product=>{const name=product.name.toLowerCase().replace(/[^a-z0-9]/g,'');return name===normalizedName||name.includes(normalizedName)||normalizedName.includes(name);});
+        return {productId:match?String(match.id):'',quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,taxRate:item.taxRate??0};
+      });
+      if(extractedLines.length) setLines(extractedLines);
+      const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
+        .filter(Boolean).length + extraction.items.length;
+      setOcrStatus(fields ? `Read suggestions from ${extraction.items.length} item line(s). Verify every field before saving.`
+        : 'No fields could be read reliably. Enter invoice details manually.');
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setOcrStatus('');
+        setError(reason instanceof Error ? `Could not read this invoice: ${reason.message}` : 'Could not read this invoice. Enter details manually.');
+      }
+    }
   }
 
   return (
     <section className="workspace">
       <div className="page-heading"><div><p className="eyebrow">Invoice preparation</p><h1>Review invoice</h1>
-        <p className="intro">OCR is not connected. No information is extracted automatically; enter and verify invoice details manually.</p></div>
+        <p className="intro">Read invoice suggestions locally, then verify every field before creating a draft.</p></div>
         <button className="button button-secondary" type="button" onClick={onBack}>Back to history</button>
       </div>
       <div className="notice notice-info">
-        The selected file is previewed locally in this browser only and is not uploaded or stored.
-        {invoiceOcrProvider ? ' The configured OCR provider can supply suggestions for review.' : ' No OCR provider is configured; all fields below must be entered and checked manually.'}
+        The invoice file is processed in this browser and is not uploaded or stored. OCR suggestions can be incomplete or incorrect; verify all details against the original.
       </div>
       <div className="ocr-grid">
         <section className="panel">
           <h2>Invoice document</h2>
-          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={selectFile} /></label>
+          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
+          {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
           {file && previewUrl && file.type.startsWith('image/') && <img className="invoice-preview" src={previewUrl} alt="Selected invoice preview" />}
           {file && file.type === 'application/pdf' && <object className="invoice-preview pdf-preview" data={previewUrl} type="application/pdf" aria-label="Selected PDF invoice preview">
             <a href={previewUrl} target="_blank" rel="noreferrer">Open invoice PDF in a new tab</a>
@@ -361,21 +407,12 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           </select></label>
           <label>Invoice number<input maxLength={100} value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} /></label>
           <label>Invoice date<input type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} /></label>
-          <label>Match product<select value={productId} onChange={(event) => {
-            setProductId(event.target.value);
-            const product = products.find((item) => item.id === Number(event.target.value));
-            if (product?.purchasePrice != null) setUnitCost(product.purchasePrice);
-          }}>
-            <option value="">Choose existing product</option>{products.map((product) =>
-              <option key={product.id} value={product.id}>{productLabel(product)}</option>)}
-          </select></label>
-          <div className="form-grid">
-            <label>Quantity<input required type="number" min="0.0001" step="0.0001" value={quantity}
-              onChange={(event) => setQuantity(Number(event.target.value))} /></label>
-            <label>Unit cost<input required type="number" min="0" step="0.0001" value={unitCost}
-              onChange={(event) => setUnitCost(Number(event.target.value))} /></label>
-          </div>
-          <p className="field-hint">Calculated line total: {money(round4(quantity * unitCost))}. Review details before creating a draft.</p>
+          <h3>Invoice lines</h3>
+          {lines.map((line,index)=><div className="panel stack-form" key={index}><div className="section-heading"><h4>Line {index+1}</h4>{lines.length>1&&<button type="button" className="text-button" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
+            <label>Match product<select required value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Choose existing product</option>{products.map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
+            <div className="form-grid"><label>Quantity<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(event.target.value)}:item))}/></label><label>Unit cost<input required type="number" min="0" step="0.0001" value={line.unitCost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unitCost:Number(event.target.value)}:item))}/></label><label>Discount<input type="number" min="0" step="0.0001" value={line.discountAmount} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,discountAmount:Number(event.target.value)}:item))}/></label><label>Tax rate (%)<input type="number" min="0" step="0.01" value={line.taxRate*100} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,taxRate:Number(event.target.value)/100}:item))}/></label></div>
+            <p className="field-hint">Calculated line total: {money(round4(line.quantity*line.unitCost-line.discountAmount+(line.quantity*line.unitCost-line.discountAmount)*line.taxRate))}</p></div>)}
+          <button type="button" className="button button-secondary" onClick={()=>setLines(current=>[...current,{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}])}>Add invoice line</button>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Creating draft…' : 'Confirm details and create draft'}</button>
         </form>
@@ -491,8 +528,10 @@ export function PurchasesPage() {
     setRefresh((value) => value + 1);
   }
 
-  async function createFromReview(request: PurchaseRequest) {
+  async function createFromReview(request: PurchaseRequest, file: File) {
     const result = await savePurchase(request);
+    try { await uploadPurchaseInvoice(result.id,file); }
+    catch(error) { setFeedback(`Purchase #${result.id} was created, but invoice storage failed: ${error instanceof Error?error.message:'upload failed'}`); setView('history'); navigate(`/purchases/${result.id}`); setRefresh(value=>value+1); throw error; }
     showPurchase(result);
   }
 
@@ -511,6 +550,12 @@ export function PurchasesPage() {
     } finally {
       setActionBusy(false);
     }
+  }
+
+  async function downloadInvoice() {
+    if(!purchase)return;setError('');
+    try{const blob=await getPurchaseInvoiceFile(purchase.id);const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`purchase-${purchase.id}-invoice`;anchor.click();URL.revokeObjectURL(url);}
+    catch(reason){setError(reason instanceof Error?reason.message:'Invoice file could not be downloaded.');}
   }
 
   async function savePayment(event: FormEvent<HTMLFormElement>) {
@@ -558,7 +603,7 @@ export function PurchasesPage() {
         </div>
         <div className="content-grid">
           <section className="panel">
-            <div className="section-heading"><h2>Purchase information</h2></div>
+            <div className="section-heading"><h2>Purchase information</h2>{purchase.invoiceDocumentAttached&&<button type="button" className="button button-secondary" onClick={()=>void downloadInvoice()}>Download invoice file</button>}</div>
             <dl className="detail-list">
               <div><dt>Supplier</dt><dd>{purchase.supplierName ?? '—'}</dd></div>
               <div><dt>Purchase ID</dt><dd>#{purchase.id}</dd></div>
@@ -601,8 +646,10 @@ export function PurchasesPage() {
         <div className="content-grid">
           <section className="panel">
             <div className="section-heading"><div><h2>Receive stock</h2><p>Enter cumulative received quantity for each line. Repeating the same values will not add stock twice.</p></div></div>
-            {purchase.status === 'RECEIVED' || purchase.status === 'CANCELLED' ? (
-              <p className="empty-state">This purchase cannot receive more stock.</p>
+            {purchase.status !== 'ORDERED' && purchase.status !== 'PARTIALLY_RECEIVED' ? (
+              <p className="empty-state">{purchase.status === 'DRAFT'
+                ? 'Mark this purchase as ordered before receiving stock.'
+                : 'This purchase cannot receive more stock.'}</p>
             ) : (
               <form className="stack-form" onSubmit={receiveStock}>
                 {purchase.items.map((item) => <label key={item.id}>

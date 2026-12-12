@@ -31,7 +31,12 @@ class FlywayMySqlIntegrationTest {
             "sales",
             "sale_items",
             "stock_movements",
-            "notifications");
+            "notifications",
+            "inventory_batches",
+            "festival_events",
+            "festival_event_products",
+            "market_prices",
+            "invoice_documents");
 
     @Autowired
     private Flyway flyway;
@@ -43,13 +48,19 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("10", currentMigration.getVersion().getVersion());
+        assertEquals("17", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"),
+                java.util.Arrays.stream(flyway.info().applied())
+                        .map(info -> info.getVersion().getVersion())
+                        .toList());
 
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() AND table_name IN "
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
-                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', 'notifications')",
+                        + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
+                        + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
+                        + "'market_prices', 'invoice_documents')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -85,6 +96,13 @@ class FlywayMySqlIntegrationTest {
                         + "AND table_name = 'sale_items' AND column_name = 'unit_cost_at_sale'",
                 String.class);
         assertEquals(List.of("unit_cost_at_sale"), saleItemCostColumns);
+
+        List<String> registrationProfileColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'shops' AND column_name IN ('email_address', 'full_address') "
+                        + "ORDER BY column_name",
+                String.class);
+        assertEquals(List.of("email_address", "full_address"), registrationProfileColumns);
 
         List<String> purchaseColumns = jdbcTemplate.queryForList(
                 "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "
@@ -132,5 +150,33 @@ class FlywayMySqlIntegrationTest {
                         + "AND table_name = 'notifications' AND constraint_type = 'FOREIGN KEY'",
                 String.class);
         assertTrue(notificationForeignKeys.contains("fk_notifications_shop"));
+
+        List<String> batchColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'inventory_batches'",
+                String.class);
+        assertEquals(Set.of("id", "shop_id", "product_id", "purchase_item_id", "batch_number", "expiry_date",
+                "quantity", "created_at"), Set.copyOf(batchColumns));
+        List<String> batchIndexes = jdbcTemplate.queryForList(
+                "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'inventory_batches'",
+                String.class);
+        assertTrue(batchIndexes.containsAll(List.of("PRIMARY", "ix_inventory_batches_shop_expiry",
+                "ix_inventory_batches_shop_product", "uq_inventory_batches_purchase_line")));
+
+        assertEquals(Set.of("market_area", "timezone", "latitude", "longitude"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shops' "
+                        + "AND column_name IN ('market_area','timezone','latitude','longitude')", String.class)));
+        assertEquals(Set.of("shop_id", "name", "start_date", "end_date", "demand_uplift", "notes"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='festival_events' "
+                        + "AND column_name IN ('shop_id','name','start_date','end_date','demand_uplift','notes')", String.class)));
+
+        List<String> shopProfileColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'shops' AND column_name IN "
+                        + "('shop_category', 'phone_number', 'city', 'state', 'pin_code')",
+                String.class);
+        assertEquals(Set.of("shop_category", "phone_number", "city", "state", "pin_code"),
+                Set.copyOf(shopProfileColumns));
     }
 }

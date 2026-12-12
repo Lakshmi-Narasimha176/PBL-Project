@@ -9,6 +9,7 @@ import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDate;
 
 public final class AiDtos {
     private AiDtos() {
@@ -60,8 +61,23 @@ public final class AiDtos {
             BigDecimal forecastDemand,
             String reason,
             String confidence,
-            @JsonProperty("data_sufficiency")
-            String dataSufficiency) {
+            @JsonProperty("data_sufficiency") String dataSufficiency,
+            @JsonProperty("predicted_stockout_date") LocalDate predictedStockoutDate,
+            @JsonProperty("movement_status") String movementStatus,
+            @JsonProperty("excess_quantity") BigDecimal excessQuantity,
+            @JsonProperty("expiry_risk_quantity") BigDecimal expiryRiskQuantity,
+            @JsonProperty("estimated_wastage_cost") BigDecimal estimatedWastageCost,
+            @JsonProperty("expiry_risks") List<Map<String, Object>> expiryRisks,
+            @JsonProperty("actionable_alerts") List<String> actionableAlerts,
+            @JsonProperty("capi_risk_cost") BigDecimal capiRiskCost) {
+        public InventoryRisk(Long productId, String productName, String sku, String unit,
+                BigDecimal currentStock, BigDecimal lowStockThreshold, String riskType,
+                BigDecimal stockCoverageDays, BigDecimal forecastDemand, String reason,
+                String confidence, String dataSufficiency) {
+            this(productId, productName, sku, unit, currentStock, lowStockThreshold, riskType,
+                    stockCoverageDays, forecastDemand, reason, confidence, dataSufficiency,
+                    null, "unknown", null, BigDecimal.ZERO, null, List.of(), List.of(), null);
+        }
     }
 
     public record InventoryInsightsResponse(
@@ -109,7 +125,11 @@ public final class AiDtos {
             @Min(1) @Max(365)
             Integer horizonDays,
             @DecimalMin("0")
-            BigDecimal availableBudget) {
+            BigDecimal availableBudget,
+            String marketArea) {
+        public ProcurementRecommendationsRequest(Integer leadTimeDays, Integer horizonDays, BigDecimal availableBudget) {
+            this(leadTimeDays, horizonDays, availableBudget, null);
+        }
     }
 
     public record ProcurementRecommendation(
@@ -128,7 +148,17 @@ public final class AiDtos {
             @JsonProperty("data_sufficiency")
             String dataSufficiency,
             @JsonProperty("model_or_rule")
-            String modelOrRule) {
+            String modelOrRule,
+            @JsonProperty("expected_cost") BigDecimal expectedCost,
+            @JsonProperty("stock_coverage_days") BigDecimal stockCoverageDays,
+            @JsonProperty("capi_objective_value") BigDecimal capiObjectiveValue,
+            @JsonProperty("suggested_market") String suggestedMarket) {
+        public ProcurementRecommendation(Long productId, String recommendationType, BigDecimal currentStock,
+                BigDecimal forecastDemand, BigDecimal suggestedQuantity, String reason, String confidence,
+                String dataSufficiency, String modelOrRule) {
+            this(productId, recommendationType, currentStock, forecastDemand, suggestedQuantity, reason,
+                    confidence, dataSufficiency, modelOrRule, null, null, null, null);
+        }
     }
 
     public record ProcurementRecommendationsResponse(

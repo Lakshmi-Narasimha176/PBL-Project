@@ -4,10 +4,9 @@ import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.api.DashboardInfo;
 import com.smartstock.desktop.api.ShopProfile;
 import com.smartstock.desktop.notifications.ui.NotificationsCentreView;
-import com.smartstock.desktop.purchases.ui.PurchaseManagementView;
 import com.smartstock.desktop.reports.ui.ReportsView;
-import com.smartstock.desktop.settings.service.BackendSettingsService;
 import com.smartstock.desktop.settings.ui.SettingsView;
+import com.smartstock.desktop.settings.service.SettingsService;
 import com.smartstock.desktop.supplier.service.SupplierService;
 import com.smartstock.desktop.supplier.ui.SupplierManagementView;
 import com.smartstock.desktop.ui.component.BackendConnectionIndicator;
@@ -16,8 +15,13 @@ import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.chart.LineChart;
+import javafx.scene.chart.NumberAxis;
+import javafx.scene.chart.XYChart;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -27,35 +31,44 @@ import javafx.scene.layout.VBox;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
+import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.net.URL;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.CompletionException;
+import javafx.util.StringConverter;
 
 public final class DashboardView extends BorderPane implements DesktopScreen {
     private final BackendConnectionIndicator connectionIndicator;
     private final BackendApi backendApi;
-    private final ShopProfile profile;
+    private ShopProfile profile;
     private final Runnable onLogout;
     private final VBox pageContent = new VBox(26);
     private final List<NavigationButton> navigationButtons = new ArrayList<>();
     private final Label workspaceTitle = new Label("SMARTSTOCK  /  WORKSPACE");
+    private Label workspaceOwner;
+    private Label workspaceShop;
+    private Label overviewDescription;
     private final Map<String, Label> overviewValues = new LinkedHashMap<>();
+    private final ComboBox<Integer> chartRange = new ComboBox<>();
+    private final Button refreshDashboardButton = new Button("Refresh");
     private Label overviewStatus;
     private Label overviewSummary;
+    private VBox trendArea;
     private VBox recentActivity;
     private VBox alertList;
     private long overviewRequest;
+    private int dashboardDays = 30;
     private boolean closed;
     private SupplierManagementView supplierManagementView;
     private NotificationsCentreView notificationsCentreView;
     private SettingsView settingsView;
-    private BillingView billingView;
-    private PurchaseManagementView purchaseManagementView;
 
     public DashboardView(BackendApi backendApi, ShopProfile profile, Runnable onLogout) {
         this.backendApi = backendApi;
@@ -65,7 +78,6 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         addModuleStylesheet("/com/smartstock/desktop/supplier/supplier.css");
         addModuleStylesheet("/com/smartstock/desktop/notifications/notifications.css");
         addModuleStylesheet("/com/smartstock/desktop/settings/settings.css");
-        addModuleStylesheet("/com/smartstock/desktop/purchases/purchases.css");
         addModuleStylesheet("/com/smartstock/desktop/module-consistency.css");
         connectionIndicator = new BackendConnectionIndicator(backendApi);
         setLeft(createSidebar());
@@ -124,12 +136,12 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
         VBox shopSummary = new VBox(5);
-        Label owner = new Label(profile.ownerName());
-        owner.getStyleClass().add("sidebar-owner");
-        Label shop = new Label(profile.shopName());
-        shop.getStyleClass().add("sidebar-shop");
-        shop.setWrapText(true);
-        shopSummary.getChildren().addAll(owner, shop);
+        workspaceOwner = new Label(profile.ownerName());
+        workspaceOwner.getStyleClass().add("sidebar-owner");
+        workspaceShop = new Label(profile.shopName());
+        workspaceShop.getStyleClass().add("sidebar-shop");
+        workspaceShop.setWrapText(true);
+        shopSummary.getChildren().addAll(workspaceOwner, workspaceShop);
         Label workspaceLabel = new Label("SMARTER OPERATIONS\nONE CLEAR VIEW");
         workspaceLabel.getStyleClass().add("sidebar-footer");
         sidebar.getChildren().addAll(brand, sectionTitle, navigation, spacer, shopSummary, workspaceLabel);
@@ -185,14 +197,18 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showBilling();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
+        } else if ("Purchases".equals(selected.getTitle())) {
+            pageContent.getChildren().clear();
+            pageContent.setPadding(Insets.EMPTY);
+            PurchasesView purchasesView = new PurchasesView(backendApi);
+            VBox.setVgrow(purchasesView, Priority.ALWAYS);
+            pageContent.getChildren().add(purchasesView);
         } else if ("Suppliers".equals(selected.getTitle())) {
             showSuppliers();
         } else if ("Reports".equals(selected.getTitle())) {
             showReports();
         } else if ("Notifications".equals(selected.getTitle())) {
             showNotifications();
-        } else if ("Purchases".equals(selected.getTitle())) {
-            showPurchases();
         } else if ("Settings".equals(selected.getTitle())) {
             showSettings();
         } else {
@@ -233,15 +249,6 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         pageContent.getChildren().add(reportsView);
     }
 
-    private void showPurchases() {
-        if (purchaseManagementView == null) {
-            purchaseManagementView = new PurchaseManagementView(backendApi);
-        } else {
-            purchaseManagementView.refresh();
-        }
-        showIntegratedModule(purchaseManagementView);
-    }
-
     private void showSuppliers() {
         if (supplierManagementView == null) {
             supplierManagementView = new SupplierManagementView(new SupplierService(backendApi), true);
@@ -260,17 +267,30 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void showSettings() {
         if (settingsView == null) {
-            BackendSettingsService backendService = new BackendSettingsService(backendApi);
-            settingsView = new SettingsView(backendService, true);
-            // Load profile from backend on first open and refresh UI
-            backendService.refreshProfile()
-                    .whenComplete((loadedProfile, error) -> javafx.application.Platform.runLater(() -> {
-                        if (loadedProfile != null) {
-                            settingsView.reloadProfile(loadedProfile);
-                        }
-                    }));
+            settingsView = new SettingsView(
+                    new SettingsService(backendApi), true, this::updateOwnerProfile);
         }
         showIntegratedModule(settingsView);
+    }
+
+    private void updateOwnerProfile(com.smartstock.desktop.settings.model.ShopProfile updated) {
+        profile = new ShopProfile(
+                profile.ownerId(),
+                updated.getOwnerName(),
+                updated.getEmailAddress(),
+                profile.shopId(),
+                updated.getShopName(),
+                updated.getFullAddress());
+        if (workspaceOwner != null) {
+            workspaceOwner.setText(profile.ownerName());
+        }
+        if (workspaceShop != null) {
+            workspaceShop.setText(profile.shopName());
+        }
+        if (overviewDescription != null) {
+            overviewDescription.setText(
+                    "Live inventory, sales, and purchase activity for " + profile.shopName() + ".");
+        }
     }
 
     private void showIntegratedModule(javafx.scene.Node module) {
@@ -297,10 +317,40 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         eyebrow.getStyleClass().add("eyebrow");
         Label heading = new Label("Good to see you.");
         heading.getStyleClass().add("page-heading");
-        Label description = new Label("Live inventory, sales, and purchase activity for " + profile.shopName() + ".");
+        overviewDescription = new Label(
+                "Live inventory, sales, and purchase activity for " + profile.shopName() + ".");
+        Label description = overviewDescription;
         description.getStyleClass().add("page-description");
 
         VBox intro = new VBox(9, eyebrow, heading, description);
+        chartRange.setId("dashboard-chart-range");
+        chartRange.getItems().setAll(7, 30, 90);
+        chartRange.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(Integer days) {
+                return days == null ? "" : days + " days";
+            }
+
+            @Override
+            public Integer fromString(String value) {
+                return Integer.parseInt(value.replace(" days", ""));
+            }
+        });
+        chartRange.setValue(dashboardDays);
+        chartRange.setOnAction(event -> {
+            Integer selectedDays = chartRange.getValue();
+            if (selectedDays != null && selectedDays != dashboardDays) {
+                dashboardDays = selectedDays;
+                showOverview();
+            }
+        });
+        refreshDashboardButton.setId("dashboard-refresh");
+        refreshDashboardButton.getStyleClass().add("settings-secondary-button");
+        refreshDashboardButton.setOnAction(event -> showOverview());
+        HBox rangeControl = new HBox(8, new Label("Chart range"), chartRange, refreshDashboardButton);
+        rangeControl.setAlignment(Pos.CENTER_RIGHT);
+        HBox headingRow = new HBox(20, intro, new Region(), rangeControl);
+        HBox.setHgrow(headingRow.getChildren().get(1), Priority.ALWAYS);
         TilePane metrics = new TilePane();
         metrics.getStyleClass().add("metric-grid");
         metrics.setHgap(16);
@@ -335,7 +385,12 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         HBox.setHgrow(alertsCard, Priority.ALWAYS);
         HBox activity = new HBox(16, recentCard, alertsCard);
         activity.setFillHeight(true);
-        pageContent.getChildren().addAll(intro, overviewStatus, metrics, summaryCard, activity);
+        trendArea = new VBox(16);
+        trendArea.setId("dashboard-trends");
+        Label loadingTrends = new Label("Loading sales and purchase trends…");
+        loadingTrends.getStyleClass().add("setup-description");
+        trendArea.getChildren().add(loadingTrends);
+        pageContent.getChildren().addAll(headingRow, overviewStatus, metrics, trendArea, summaryCard, activity);
         loadOverview(requestId);
     }
 
@@ -367,18 +422,21 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
 
     private void loadOverview(long requestId) {
         try {
-            backendApi.dashboard(30).whenComplete((data, error) -> Platform.runLater(() -> {
+            backendApi.dashboard(dashboardDays).whenComplete((data, error) -> Platform.runLater(() -> {
                 if (closed || requestId != overviewRequest) return;
                 if (error != null || data == null) {
                     String message = error == null ? "The backend returned no dashboard data." : describe(error);
                     overviewStatus.setText("Dashboard unavailable: " + message);
                     overviewStatus.setStyle("-fx-text-fill: #a75434;");
+                    showTrendMessage("Trend data is unavailable.");
                     return;
                 }
                 if (data.inventory() == null || data.sales() == null || data.purchases() == null
-                        || data.summary() == null || data.recentTransactions() == null || data.alerts() == null) {
+                        || data.summary() == null || data.recentTransactions() == null || data.alerts() == null
+                        || data.salesTrend() == null || data.purchaseTrend() == null) {
                     overviewStatus.setText("Dashboard unavailable: the backend returned incomplete dashboard data.");
                     overviewStatus.setStyle("-fx-text-fill: #a75434;");
+                    showTrendMessage("Trend data is unavailable.");
                     return;
                 }
                 renderOverview(data);
@@ -386,6 +444,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         } catch (RuntimeException error) {
             overviewStatus.setText("Dashboard unavailable: " + describe(error));
             overviewStatus.setStyle("-fx-text-fill: #a75434;");
+            showTrendMessage("Trend data is unavailable.");
         }
     }
 
@@ -406,11 +465,183 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         DashboardInfo.BusinessSummary summary = data.summary();
         overviewSummary.setText(costNote + " " + summary.salesInsight() + " " + summary.purchaseInsight()
                 + " " + summary.bestSellerInsight());
+        renderTrends(data);
         fillRows(recentActivity, data.recentTransactions().stream()
                 .map(item -> item.type() + " · " + item.itemSummary() + " · " + money(item.amount())
                         + " · " + item.status()).toList(), "No recent transactions.");
         fillRows(alertList, data.alerts().stream()
                 .map(alert -> alert.title() + " — " + alert.detail()).toList(), "No active business alerts.");
+    }
+
+    private void renderTrends(DashboardInfo data) {
+        List<DashboardInfo.DailyMetric> sales = sortedMetrics(data.salesTrend());
+        List<DashboardInfo.DailyMetric> purchases = sortedMetrics(data.purchaseTrend());
+        Map<LocalDate, DashboardInfo.DailyMetric> salesByDate = indexByDate(sales);
+        Map<LocalDate, DashboardInfo.DailyMetric> purchasesByDate = indexByDate(purchases);
+        TreeSet<LocalDate> dates = new TreeSet<>();
+        dates.addAll(salesByDate.keySet());
+        dates.addAll(purchasesByDate.keySet());
+
+        HBox individualCharts = new HBox(16,
+                trendPanel("Daily sales", "dashboard-sales-trend", dates, salesByDate,
+                        List.of("Sales"), false),
+                trendPanel("Daily purchases", "dashboard-purchase-trend", dates, purchasesByDate,
+                        List.of("Purchases"), false));
+        HBox.setHgrow(individualCharts.getChildren().get(0), Priority.ALWAYS);
+        HBox.setHgrow(individualCharts.getChildren().get(1), Priority.ALWAYS);
+        VBox comparison = trendPanel("Sales versus purchases", "dashboard-sales-purchases-trend", dates,
+                salesByDate, purchasesByDate, List.of("Sales", "Purchases"), true);
+        trendArea.getChildren().setAll(individualCharts, comparison);
+    }
+
+    private VBox trendPanel(
+            String title,
+            String chartId,
+            TreeSet<LocalDate> dates,
+            Map<LocalDate, DashboardInfo.DailyMetric> first,
+            List<String> seriesNames,
+            boolean comparison) {
+        return trendPanel(title, chartId, dates, first, Map.of(), seriesNames, comparison);
+    }
+
+    private VBox trendPanel(
+            String title,
+            String chartId,
+            TreeSet<LocalDate> dates,
+            Map<LocalDate, DashboardInfo.DailyMetric> first,
+            Map<LocalDate, DashboardInfo.DailyMetric> second,
+            List<String> seriesNames,
+            boolean comparison) {
+        VBox panel = new VBox(10);
+        panel.getStyleClass().add("setup-card");
+        Label heading = new Label(title);
+        heading.getStyleClass().add("setup-title");
+        panel.getChildren().add(heading);
+
+        boolean hasActivity = first.values().stream().anyMatch(metric -> metric.amount().signum() > 0)
+                || second.values().stream().anyMatch(metric -> metric.amount().signum() > 0);
+        if (dates.isEmpty() || !hasActivity) {
+            Label emptyState = new Label("No recorded activity in this range.");
+            emptyState.getStyleClass().add("setup-description");
+            emptyState.setId(chartId + "-empty");
+            panel.getChildren().add(emptyState);
+            return panel;
+        }
+
+        LineChart<Number, Number> chart = createTrendChart(chartId, dates, first, second, seriesNames, comparison);
+        panel.getChildren().add(chart);
+        return panel;
+    }
+
+    private LineChart<Number, Number> createTrendChart(
+            String id,
+            TreeSet<LocalDate> dates,
+            Map<LocalDate, DashboardInfo.DailyMetric> first,
+            Map<LocalDate, DashboardInfo.DailyMetric> second,
+            List<String> seriesNames,
+            boolean comparison) {
+        List<LocalDate> orderedDates = List.copyOf(dates);
+        NumberAxis dateAxis = new NumberAxis();
+        dateAxis.setLabel("Date");
+        dateAxis.setAutoRanging(false);
+        dateAxis.setLowerBound(0);
+        dateAxis.setUpperBound(Math.max(1, orderedDates.size() - 1));
+        dateAxis.setTickUnit(Math.max(1, Math.ceil(Math.max(1, orderedDates.size() - 1) / 6.0)));
+        dateAxis.setTickLabelFormatter(new StringConverter<>() {
+            @Override
+            public String toString(Number index) {
+                int position = (int) Math.round(index.doubleValue());
+                if (position < 0 || position >= orderedDates.size()) {
+                    return "";
+                }
+                LocalDate date = orderedDates.get(position);
+                return "%02d-%02d".formatted(date.getMonthValue(), date.getDayOfMonth());
+            }
+
+            @Override
+            public Number fromString(String value) {
+                return 0;
+            }
+        });
+
+        NumberAxis amountAxis = new NumberAxis();
+        amountAxis.setLabel("Amount (₹)");
+        amountAxis.setForceZeroInRange(true);
+        amountAxis.setTickLabelFormatter(new StringConverter<>() {
+            private final DecimalFormat format =
+                    new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.ROOT));
+
+            @Override
+            public String toString(Number value) {
+                return format.format(value);
+            }
+
+            @Override
+            public Number fromString(String value) {
+                return 0;
+            }
+        });
+        LineChart<Number, Number> chart = new LineChart<>(dateAxis, amountAxis);
+        chart.setId(id);
+        chart.setAccessibleText(seriesNames.size() == 1
+                ? seriesNames.getFirst() + " trend for the selected date range."
+                : "Daily sales and purchases for the selected date range.");
+        chart.setAnimated(false);
+        chart.setCreateSymbols(true);
+        chart.setLegendVisible(comparison);
+        chart.setMinHeight(270);
+        chart.setPrefHeight(300);
+        chart.getData().add(createSeries(seriesNames.getFirst(), orderedDates, first));
+        if (comparison) {
+            chart.getData().add(createSeries(seriesNames.get(1), orderedDates, second));
+        }
+        return chart;
+    }
+
+    private static XYChart.Series<Number, Number> createSeries(
+            String name,
+            List<LocalDate> dates,
+            Map<LocalDate, DashboardInfo.DailyMetric> metrics) {
+        XYChart.Series<Number, Number> series = new XYChart.Series<>();
+        series.setName(name);
+        for (int index = 0; index < dates.size(); index++) {
+            LocalDate date = dates.get(index);
+            DashboardInfo.DailyMetric metric = metrics.get(date);
+            BigDecimal amount = metric == null || metric.amount() == null ? BigDecimal.ZERO : metric.amount();
+            XYChart.Data<Number, Number> point = new XYChart.Data<>(index, amount.doubleValue());
+            String tooltipText = "%s: %s (%d transactions)".formatted(
+                    date, money(amount), metric == null ? 0 : metric.transactions());
+            point.nodeProperty().addListener((observable, oldNode, node) -> {
+                if (node != null) {
+                    Tooltip.install(node, new Tooltip(tooltipText));
+                }
+            });
+            series.getData().add(point);
+        }
+        return series;
+    }
+
+    private static List<DashboardInfo.DailyMetric> sortedMetrics(List<DashboardInfo.DailyMetric> metrics) {
+        return metrics.stream()
+                .filter(metric -> metric.date() != null)
+                .sorted(java.util.Comparator.comparing(DashboardInfo.DailyMetric::date))
+                .toList();
+    }
+
+    private static Map<LocalDate, DashboardInfo.DailyMetric> indexByDate(
+            List<DashboardInfo.DailyMetric> metrics) {
+        Map<LocalDate, DashboardInfo.DailyMetric> indexed = new LinkedHashMap<>();
+        metrics.forEach(metric -> indexed.put(metric.date(), metric));
+        return indexed;
+    }
+
+    private void showTrendMessage(String message) {
+        if (trendArea == null) {
+            return;
+        }
+        Label status = new Label(message);
+        status.getStyleClass().add("setup-description");
+        trendArea.getChildren().setAll(status);
     }
 
     private static void fillRows(VBox target, List<String> rows, String emptyMessage) {

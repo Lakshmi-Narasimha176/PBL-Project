@@ -116,6 +116,41 @@ class BackendApiClientTest {
     }
 
     @Test
+    void shopProfileLoadsAndSavesThroughTheAuthenticatedBackend() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> updateBody = new AtomicReference<>();
+        startServer(exchange -> {
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/shop-profile".equals(exchange.getRequestURI().getPath())
+                    && "GET".equals(exchange.getRequestMethod())) {
+                respond(exchange, 200, shopSettingsProfileJson("Corner Shop"));
+            } else if ("/api/v1/shop-profile".equals(exchange.getRequestURI().getPath())
+                    && "PUT".equals(exchange.getRequestMethod())) {
+                updateBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 200, shopSettingsProfileJson("Updated Shop"));
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        assertEquals("Corner Shop", client.shopProfile().get(3, TimeUnit.SECONDS).shopName());
+        ShopSettingsProfile updated = client.updateShopProfile(new UpdateShopProfileRequest(
+                        "Updated Shop", "Updated Owner", "9876543210", "updated@example.com",
+                        "Grocery", "10 Market Road", "Pune", "Maharashtra", "411001"))
+                .get(3, TimeUnit.SECONDS);
+
+        assertEquals("Updated Shop", updated.shopName());
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertTrue(updateBody.get().contains("\"shopName\":\"Updated Shop\""));
+        assertEquals("Updated Shop", client.currentProfile().orElseThrow().shopName());
+        assertEquals("Updated Owner", client.currentProfile().orElseThrow().ownerName());
+    }
+
+    @Test
     void expiredAuthenticationResponseIsNotStored() throws Exception {
         startServer(exchange -> respond(exchange, 200, authResponse(Instant.now().minusSeconds(1))));
         BackendApiClient client = createClient();
@@ -902,5 +937,13 @@ class BackendApiClientTest {
                 {"ownerId":10,"ownerName":"Owner Name","ownerEmail":"owner@example.com",
                  "shopId":100,"shopName":"Corner Shop","shopLocation":"Main Street"}
                 """;
+    }
+
+    private static String shopSettingsProfileJson(String shopName) {
+        return """
+                {"ownerId":10,"ownerName":"Updated Owner","emailAddress":"updated@example.com",
+                 "shopId":100,"shopName":"%s","phoneNumber":"9876543210","shopCategory":"Grocery",
+                 "fullAddress":"10 Market Road","city":"Pune","state":"Maharashtra","pinCode":"411001"}
+                """.formatted(shopName);
     }
 }

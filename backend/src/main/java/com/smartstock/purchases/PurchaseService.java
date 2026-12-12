@@ -30,6 +30,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,6 +52,7 @@ public class PurchaseService {
     private final StockMovementRepository movements;
     private final NotificationService notifications;
     private final InventoryBatchRepository batches;
+    private final com.smartstock.repositories.InvoiceDocumentRepository invoiceDocuments;
 
     public PurchaseService(
             ShopRepository shops,
@@ -70,7 +75,6 @@ public class PurchaseService {
         this(shops, suppliers, products, purchases, items, movements, notifications, null);
     }
 
-    @Autowired
     public PurchaseService(
             ShopRepository shops,
             SupplierRepository suppliers,
@@ -80,6 +84,14 @@ public class PurchaseService {
             StockMovementRepository movements,
             NotificationService notifications,
             InventoryBatchRepository batches) {
+        this(shops,suppliers,products,purchases,items,movements,notifications,batches,null);
+    }
+
+    @Autowired
+    public PurchaseService(ShopRepository shops,SupplierRepository suppliers,ProductRepository products,
+            PurchaseRepository purchases,PurchaseItemRepository items,StockMovementRepository movements,
+            NotificationService notifications,InventoryBatchRepository batches,
+            com.smartstock.repositories.InvoiceDocumentRepository invoiceDocuments) {
         this.shops = shops;
         this.suppliers = suppliers;
         this.products = products;
@@ -88,15 +100,20 @@ public class PurchaseService {
         this.movements = movements;
         this.notifications = notifications;
         this.batches = batches;
+        this.invoiceDocuments=invoiceDocuments;
     }
 
     @Transactional
     public PurchaseResponse create(ShopOwnerPrincipal owner, PurchaseRequest request) {
         Shop shop = getOwnerShop(owner);
         Supplier supplier = findSupplier(owner.shopId(), request.supplierId());
+        String invoiceFingerprint = invoiceFingerprint(supplier, request.invoiceNumber());
+        if (invoiceFingerprint != null && purchases.existsByShop_IdAndInvoiceFingerprint(owner.shopId(), invoiceFingerprint)) {
+            throw new DuplicateInvoiceException();
+        }
         Map<Long, Product> lockedProducts = lockProducts(owner.shopId(), request.items());
         PurchaseTotals totals = calculateTotals(request);
-        Purchase purchase = purchases.save(new Purchase(
+        Purchase purchase = new Purchase(
                 shop,
                 supplier,
                 request.purchasedAt(),
@@ -109,7 +126,9 @@ public class PurchaseService {
                 totals.discount(),
                 totals.tax(),
                 request.additionalCharges(),
-                totals.total()));
+                totals.total());
+        purchase.setInvoiceFingerprint(invoiceFingerprint);
+        purchase = purchases.save(purchase);
         saveItems(owner.shopId(), shop, purchase, request.items(), lockedProducts);
         if (notifications != null) notifications.purchaseCreated(
                 shop, purchase.getId(), supplier == null ? null : supplier.getName());
@@ -121,6 +140,11 @@ public class PurchaseService {
         Purchase purchase = lockPurchase(owner.shopId(), purchaseId);
         ensureDraft(purchase);
         Supplier supplier = findSupplier(owner.shopId(), request.supplierId());
+        String invoiceFingerprint = invoiceFingerprint(supplier, request.invoiceNumber());
+        if (invoiceFingerprint != null && !invoiceFingerprint.equals(purchase.getInvoiceFingerprint())
+                && purchases.existsByShop_IdAndInvoiceFingerprint(owner.shopId(), invoiceFingerprint)) {
+            throw new DuplicateInvoiceException();
+        }
         Map<Long, Product> lockedProducts = lockProducts(owner.shopId(), request.items());
         PurchaseTotals totals = calculateTotals(request);
 
@@ -137,6 +161,7 @@ public class PurchaseService {
                 totals.tax(),
                 request.additionalCharges(),
                 totals.total());
+        purchase.setInvoiceFingerprint(invoiceFingerprint);
         purchases.save(purchase);
         items.deleteAllByShop_IdAndPurchase_Id(owner.shopId(), purchaseId);
         saveItems(owner.shopId(), purchase.getShop(), purchase, request.items(), lockedProducts);
@@ -164,6 +189,9 @@ public class PurchaseService {
         PurchaseStatus previousStatus = purchase.getStatus();
         if (purchase.getStatus() == PurchaseStatus.CANCELLED) {
             throw new InvalidPurchaseException("This purchase cannot receive additional stock.");
+        }
+        if (purchase.getStatus() == PurchaseStatus.DRAFT) {
+            throw new InvalidPurchaseException("Mark this purchase as ordered before receiving stock.");
         }
         List<PurchaseItem> purchaseItems = items.findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(
                 owner.shopId(), purchaseId);
@@ -370,7 +398,8 @@ public class PurchaseService {
                 purchase.getTotalAmount(),
                 responseItems,
                 purchase.getCreatedAt(),
-                purchase.getUpdatedAt());
+                purchase.getUpdatedAt(),
+                invoiceDocuments != null && invoiceDocuments.existsByShop_IdAndPurchase_Id(shopId,purchase.getId()));
     }
 
     private void saveItems(
@@ -474,6 +503,14 @@ public class PurchaseService {
 
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static String invoiceFingerprint(Supplier supplier, String invoiceNumber) {
+        String normalized=normalize(invoiceNumber);
+        if(normalized==null) return null;
+        String identity=(supplier==null?"no-supplier":supplier.getId().toString())+"|"+normalized.toLowerCase(java.util.Locale.ROOT);
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8))); }
+        catch(NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 is unavailable.",impossible); }
     }
 
     private static BigDecimal round(BigDecimal value) {

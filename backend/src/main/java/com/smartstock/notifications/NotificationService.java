@@ -52,6 +52,14 @@ public class NotificationService {
     public int markAllRead(Long shopId) { return notifications.markAllRead(shopId, Instant.now()); }
 
     @Transactional
+    public void delete(Long shopId, Long id) {
+        notifications.delete(get(shopId, id));
+    }
+
+    @Transactional
+    public int clearRead(Long shopId) { return notifications.clearRead(shopId); }
+
+    @Transactional
     public ShopNotification resolve(Long shopId, Long id) {
         ShopNotification notification = get(shopId, id);
         notification.resolve(Instant.now());
@@ -117,23 +125,25 @@ public class NotificationService {
     }
 
     @Transactional
-    public void festivalDemand(Shop shop, Long eventId, Long productId, String productName, String eventName,
-            LocalDate eventDate, BigDecimal demandChangePercent, BigDecimal suggestedAdditionalQuantity) {
+    public void festivalDemand(Shop shop, Long eventId, Long productId, String productName,
+            String eventName, LocalDate startDate, BigDecimal changePercent, BigDecimal additionalQuantity) {
         String key = "FESTIVAL_DEMAND:" + eventId + ":" + productId;
         if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
-        event(shop, "FESTIVAL_DEMAND", "Historical demand increase before " + eventName,
-                productName + " averaged a " + demandChangePercent.stripTrailingZeros().toPlainString()
-                        + "% increase during comparable configured event periods. "
-                        + "Historical incremental quantity was "
-                        + suggestedAdditionalQuantity.stripTrailingZeros().toPlainString() + ". "
-                        + "Review current stock and open orders before purchasing. Event date: " + eventDate + ".",
-                "INFORMATION", "FESTIVAL_EVENT", eventId, key);
+        event(shop, "FESTIVAL_DEMAND", "Festival demand signal: " + productName,
+                "Historical " + eventName + " sales indicate a " + changePercent.stripTrailingZeros().toPlainString()
+                        + "% increase in demand. Estimated additional demand is "
+                        + additionalQuantity.stripTrailingZeros().toPlainString() + " units from " + startDate + ".",
+                "WARNING", "FESTIVAL_EVENT", eventId, key);
     }
 
     @Transactional
     public void resolveFestivalEvent(Long shopId, Long eventId) {
-        notifications.findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
-                shopId, "FESTIVAL_EVENT", eventId).forEach(notification -> notification.resolve(Instant.now()));
+        for (ShopNotification notification : notifications
+                .findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+                        shopId, "FESTIVAL_EVENT", eventId)) {
+            notification.resolve(Instant.now());
+            notifications.save(notification);
+        }
     }
 
     private void ensureActive(Product product, String type, String key, String title, String message,
@@ -156,7 +166,7 @@ public class NotificationService {
     private static java.util.List<String> normalizeTypes(String type) {
         java.util.Set<String> supported = java.util.Set.of("LOW_STOCK", "OUT_OF_STOCK", "EXPIRY_WARNING",
                 "PURCHASE_CREATED", "PURCHASE_STATUS", "SUPPLIER_ALERT", "STOCK_ADJUSTMENT",
-                "AI_RECOMMENDATION", "FESTIVAL_DEMAND", "SYSTEM");
+                "AI_RECOMMENDATION", "FESTIVAL_EVENT", "FESTIVAL_DEMAND", "MARKET_PRICE_ALERT", "SYSTEM");
         if (type == null || type.isBlank()) return java.util.List.copyOf(supported);
         java.util.List<String> selected = java.util.Arrays.stream(type.split(","))
                 .map(value -> value.trim().toUpperCase(Locale.ROOT)).distinct().toList();

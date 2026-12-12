@@ -57,6 +57,9 @@ public class Purchase {
     @Column(name = "invoice_number", length = 100)
     private String invoiceNumber;
 
+    @Column(name = "invoice_fingerprint", length = 64)
+    private String invoiceFingerprint;
+
     @Column(name = "invoice_date")
     private LocalDate invoiceDate;
 
@@ -218,6 +221,8 @@ public class Purchase {
 
     public PurchaseStatus getStatus() { return status; }
     public String getInvoiceNumber() { return invoiceNumber; }
+    public String getInvoiceFingerprint() { return invoiceFingerprint; }
+    public void setInvoiceFingerprint(String fingerprint) { this.invoiceFingerprint = fingerprint; }
     public LocalDate getInvoiceDate() { return invoiceDate; }
     public PaymentStatus getPaymentStatus() { return paymentStatus; }
     public String getPaymentMethod() { return paymentMethod; }

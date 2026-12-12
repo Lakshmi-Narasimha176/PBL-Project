@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-@Service
+@Service("productFestivalEventService")
 public class FestivalEventService {
     private static final int MAX_EVENTS = 500;
     private static final int MAX_PRODUCTS_PER_EVENT = 100;

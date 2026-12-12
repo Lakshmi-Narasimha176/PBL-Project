@@ -13,13 +13,13 @@ import com.smartstock.purchases.InvalidPurchaseException;
 import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
+import com.smartstock.purchases.DuplicateInvoiceException;
 import com.smartstock.sales.InvalidSaleException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
 import com.smartstock.notifications.NotificationNotFoundException;
-import com.smartstock.festival.FestivalEventNotFoundException;
-import com.smartstock.festival.InvalidFestivalEventException;
+import com.smartstock.festivals.FestivalEventNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,21 +31,36 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
-    @ExceptionHandler(InvalidFestivalEventException.class)
-    ResponseEntity<ProblemDetail> handleInvalidFestivalEvent(InvalidFestivalEventException exception) {
-        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid festival event",
-                exception.getMessage(), "INVALID_FESTIVAL_EVENT"));
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    @ExceptionHandler(DuplicateInvoiceException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateInvoice() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Duplicate invoice", "An invoice with this supplier and invoice number already exists in this shop.", "DUPLICATE_INVOICE"));
+    }
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ProblemDetail> handleInvalidArgument(IllegalArgumentException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid request",
+                exception.getMessage(), "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ProblemDetail> handleUnavailable(IllegalStateException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(HttpStatus.SERVICE_UNAVAILABLE,
+                "Service unavailable", exception.getMessage(), "SERVICE_UNAVAILABLE"));
     }
     @ExceptionHandler(FestivalEventNotFoundException.class)
-    ResponseEntity<ProblemDetail> handleFestivalEventNotFound() {
+    ResponseEntity<ProblemDetail> handleFestivalNotFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,
-                "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_EVENT_NOT_FOUND"));
+                "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_NOT_FOUND"));
     }
+
     @ExceptionHandler(InvalidNotificationRequestException.class)
     ResponseEntity<ProblemDetail> handleInvalidNotification(InvalidNotificationRequestException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid notification request",
@@ -208,6 +223,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handleUnexpected(Exception exception) {
+        log.error("Unhandled API request failure", exception);
         return ResponseEntity.internalServerError().body(problem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Internal server error",

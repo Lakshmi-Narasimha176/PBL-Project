@@ -98,6 +98,6 @@ class NotificationServiceTest {
 
         org.junit.jupiter.api.Assertions.assertNotNull(alert.getResolvedAt());
         org.junit.jupiter.api.Assertions.assertNull(alert.getDeduplicationKey());
-        verify(repository, org.mockito.Mockito.times(1)).save(any(ShopNotification.class));
+        verify(repository, org.mockito.Mockito.times(2)).save(any(ShopNotification.class));
     }
 }

@@ -62,6 +62,11 @@ public class ShopOwner {
         return email;
     }
 
+    public void updateProfile(String ownerName, String email) {
+        this.ownerName = ownerName;
+        this.email = email;
+    }
+
     @JsonIgnore
     public String getPasswordHash() {
         return passwordHash;

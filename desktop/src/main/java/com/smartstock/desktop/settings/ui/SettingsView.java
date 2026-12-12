@@ -11,8 +11,8 @@ import com.smartstock.desktop.settings.model.ApplicationSettings.StockDisplayUni
 import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
 import com.smartstock.desktop.settings.model.ApplicationSettings.TimeFormat;
 import com.smartstock.desktop.settings.model.ShopProfile;
-import com.smartstock.desktop.settings.service.BackendSettingsService;
 import com.smartstock.desktop.settings.service.SettingsService;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -38,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
 
 public final class SettingsView extends BorderPane {
     private enum Section {
@@ -69,7 +71,6 @@ public final class SettingsView extends BorderPane {
             "North India", "South India", "East India", "West India", "Central India");
 
     private final SettingsService settingsService;
-    private BackendSettingsService backendSettingsService;
     private final ApplicationSettings settings;
     private final StackPane pageHost = new StackPane();
     private final Label breadcrumb = new Label();
@@ -78,11 +79,16 @@ public final class SettingsView extends BorderPane {
     private final Map<String, TextField> profileFields = new LinkedHashMap<>();
     private final Map<String, Label> profileErrors = new LinkedHashMap<>();
     private final Button profileEditButton = new Button("Edit Profile");
+    private final Button profileRefreshButton = new Button("Reload Profile");
     private final Button profileSaveButton = new Button("Save Changes");
     private final Button profileCancelButton = new Button("Cancel Changes");
     private final Label profileFeedback = new Label();
     private final boolean embedded;
+    private final Consumer<ShopProfile> onProfileUpdated;
     private boolean editingProfile;
+    private boolean loadingProfile;
+    private boolean savingProfile;
+    private int profileRequest;
 
     public SettingsView() {
         this(new SettingsService(), false);
@@ -97,8 +103,13 @@ public final class SettingsView extends BorderPane {
     }
 
     public SettingsView(SettingsService settingsService, boolean embedded) {
+        this(settingsService, embedded, ignored -> { });
+    }
+
+    public SettingsView(SettingsService settingsService, boolean embedded, Consumer<ShopProfile> onProfileUpdated) {
         this.settingsService = Objects.requireNonNull(settingsService);
         this.embedded = embedded;
+        this.onProfileUpdated = Objects.requireNonNull(onProfileUpdated);
         settings = settingsService.settings();
         getStyleClass().addAll("settings-shell", embedded ? "settings-embedded" : "settings-standalone",
                 "settings-theme-dark",
@@ -108,14 +119,7 @@ public final class SettingsView extends BorderPane {
         setCenter(createWorkspace());
         applyAppearance();
         showSection(Section.SHOP_PROFILE);
-    }
-
-    /**
-     * Constructor used when settings are backed by the live backend API.
-     */
-    public SettingsView(BackendSettingsService backendService, boolean embedded) {
-        this(new SettingsService(new com.smartstock.desktop.settings.data.MockSettingsRepository()), embedded);
-        this.backendSettingsService = backendService;
+        refreshProfile();
     }
 
     public SettingsService settingsService() {
@@ -124,19 +128,6 @@ public final class SettingsView extends BorderPane {
 
     public String locationPlaceholder() {
         return LOCATION_PLACEHOLDER;
-    }
-
-    /**
-     * Called from the main application after the backend profile loads asynchronously.
-     * Refreshes the displayed profile fields with live backend data.
-     */
-    public void reloadProfile(com.smartstock.desktop.settings.model.ShopProfile profile) {
-        // Clear the page cache so the profile page is rebuilt with fresh data
-        pages.remove(Section.SHOP_PROFILE);
-        // If the profile section is currently visible, re-show it
-        if (breadcrumb.getText().contains("SHOP PROFILE")) {
-            showSection(Section.SHOP_PROFILE);
-        }
     }
 
     private VBox createSidebar() {
@@ -175,11 +166,11 @@ public final class SettingsView extends BorderPane {
         VBox.setVgrow(spacer, Priority.ALWAYS);
         VBox prototypeNote = new VBox(6);
         prototypeNote.getStyleClass().add("settings-sidebar-note-card");
-        boolean isBackendBacked = backendSettingsService != null;
-        Label prototypeTitle = new Label(isBackendBacked ? "LIVE BACKEND" : "LOCAL PROTOTYPE");
+        Label prototypeTitle = new Label(settingsService.isBackendBacked()
+                ? "PROFILE CONNECTED" : "LOCAL PROTOTYPE");
         prototypeTitle.getStyleClass().add("settings-sidebar-note-title");
-        Label prototypeCopy = new Label(isBackendBacked
-                ? "Shop profile saved to your SmartStock account."
+        Label prototypeCopy = new Label(settingsService.isBackendBacked()
+                ? "Shop profile is saved to your account. Display preferences are local to this session."
                 : "Settings stay in memory for this session only.");
         prototypeCopy.getStyleClass().add("settings-sidebar-note-copy");
         prototypeCopy.setWrapText(true);
@@ -217,8 +208,8 @@ public final class SettingsView extends BorderPane {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        boolean isBackendBacked = backendSettingsService != null;
-        Label badge = new Label(isBackendBacked ? "LIVE BACKEND PROFILE" : "IN-MEMORY PROTOTYPE");
+        Label badge = new Label(settingsService.isBackendBacked()
+                ? "SHOP PROFILE CONNECTED" : "IN-MEMORY PROTOTYPE");
         badge.getStyleClass().add("settings-prototype-badge");
         topBar.getChildren().addAll(breadcrumb, spacer, badge);
         return topBar;
@@ -265,9 +256,7 @@ public final class SettingsView extends BorderPane {
         VBox profileCard = createProfileCard();
         VBox locationCard = createLocationCard();
         setEditingProfile(false);
-        com.smartstock.desktop.settings.model.ShopProfile profile = backendSettingsService != null
-                ? backendSettingsService.profile() : settingsService.profile();
-        loadProfileFields(profile);
+        loadProfileFields(settingsService.profile());
         page.getChildren().addAll(pageHeading(Section.SHOP_PROFILE, "YOUR BUSINESS"),
                 profileCard, locationCard);
         return page;
@@ -286,7 +275,10 @@ public final class SettingsView extends BorderPane {
         profileEditButton.setId("settings-profile-edit");
         profileEditButton.getStyleClass().add("settings-secondary-button");
         profileEditButton.setOnAction(event -> setEditingProfile(true));
-        cardHeader.getChildren().addAll(copy, spacer, profileEditButton);
+        profileRefreshButton.setId("settings-profile-refresh");
+        profileRefreshButton.getStyleClass().add("settings-secondary-button");
+        profileRefreshButton.setOnAction(event -> refreshProfile());
+        cardHeader.getChildren().addAll(copy, spacer, profileRefreshButton, profileEditButton);
 
         GridPane fields = profileFieldGrid();
         addProfileField(fields, 0, 0, "shopName", "Shop Name", "Green Basket Market");
@@ -414,62 +406,77 @@ public final class SettingsView extends BorderPane {
         profileSaveButton.setManaged(editing);
         profileCancelButton.setVisible(editing);
         profileCancelButton.setManaged(editing);
+        profileRefreshButton.setDisable(editing || loadingProfile || savingProfile);
+        profileEditButton.setDisable(editing || loadingProfile || savingProfile);
+        profileSaveButton.setDisable(loadingProfile || savingProfile);
+        profileCancelButton.setDisable(loadingProfile || savingProfile);
         if (editing) {
             setProfileFeedback("", false);
         }
+    }
+
+    private void refreshProfile() {
+        if (editingProfile || savingProfile || loadingProfile) {
+            return;
+        }
+        loadingProfile = true;
+        profileRequest++;
+        int requestId = profileRequest;
+        profileRefreshButton.setDisable(true);
+        profileEditButton.setDisable(true);
+        if (settingsService.isBackendBacked()) {
+            setProfileFeedback("Loading saved shop profile…", false);
+        }
+        settingsService.loadProfileAsync().whenComplete((profile, failure) -> runOnFxThread(() -> {
+            if (requestId != profileRequest) {
+                return;
+            }
+            loadingProfile = false;
+            profileRefreshButton.setDisable(false);
+            profileEditButton.setDisable(failure != null);
+            if (failure != null) {
+                setProfileFeedback("Shop profile could not be loaded: " + describe(failure), true);
+                return;
+            }
+            loadProfileFields(profile);
+            onProfileUpdated.accept(profile.copy());
+            setProfileFeedback("", false);
+        }));
     }
 
     private void saveProfile() {
         if (!editingProfile) {
             return;
         }
-        com.smartstock.desktop.settings.model.ShopProfile draft = readProfileFields();
-        // Use async backend save if available
-        if (backendSettingsService != null) {
-            final BackendSettingsService backendService = backendSettingsService;
-            profileSaveButton.setDisable(true);
-            setProfileFeedback("Saving…", false);
-            backendService.saveProfileAsync(draft).whenComplete((errors, error) ->
-                    javafx.application.Platform.runLater(() -> {
-                        profileSaveButton.setDisable(false);
-                        clearProfileErrors();
-                        if (error != null) {
-                            setProfileFeedback("Failed to save: " + error.getMessage(), true);
-                            return;
-                        }
-                        if (!errors.isEmpty()) {
-                            errors.forEach((field, msg) -> {
-                                if (field.startsWith("_")) {
-                                    setProfileFeedback(msg, true);
-                                } else {
-                                    showProfileError(field, msg);
-                                }
-                            });
-                            if (errors.values().stream().anyMatch(m -> !m.startsWith("Failed"))) {
-                                setProfileFeedback("Please correct the highlighted fields.", true);
-                            }
-                            return;
-                        }
-                        setEditingProfile(false);
-                        setProfileFeedback("Profile saved to your SmartStock account.", false);
-                    }));
-        } else {
-            Map<String, String> errors = settingsService.saveProfile(draft);
-            clearProfileErrors();
-            if (!errors.isEmpty()) {
-                errors.forEach(this::showProfileError);
-                setProfileFeedback("Please correct the highlighted fields.", true);
+        ShopProfile draft = readProfileFields();
+        Map<String, String> errors = settingsService.validateProfile(draft);
+        clearProfileErrors();
+        if (!errors.isEmpty()) {
+            errors.forEach(this::showProfileError);
+            setProfileFeedback("Please correct the highlighted fields.", true);
+            return;
+        }
+        savingProfile = true;
+        setEditingProfile(true);
+        setProfileFeedback("Saving shop profile…", false);
+        settingsService.saveProfileAsync(draft).whenComplete((saved, failure) -> runOnFxThread(() -> {
+            savingProfile = false;
+            if (failure != null) {
+                setEditingProfile(true);
+                setProfileFeedback("Shop profile could not be saved: " + describe(failure), true);
                 return;
             }
+            loadProfileFields(saved);
             setEditingProfile(false);
-            setProfileFeedback("Profile changes saved for this session.", false);
-        }
+            onProfileUpdated.accept(saved.copy());
+            setProfileFeedback(settingsService.isBackendBacked()
+                    ? "Changes saved to your shop account."
+                    : "Profile changes saved for this session.", false);
+        }));
     }
 
     private void cancelProfile() {
-        com.smartstock.desktop.settings.model.ShopProfile p = backendSettingsService != null
-                ? backendSettingsService.cancelProfileChanges() : settingsService.cancelProfileChanges();
-        loadProfileFields(p);
+        loadProfileFields(settingsService.cancelProfileChanges());
         setEditingProfile(false);
         setProfileFeedback("Unsaved profile changes were discarded.", false);
     }
@@ -500,6 +507,23 @@ public final class SettingsView extends BorderPane {
             profileFeedback.getStyleClass().add(
                     error ? "settings-feedback-error" : "settings-feedback-success");
         }
+    }
+
+    private static void runOnFxThread(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            Platform.runLater(action);
+        }
+    }
+
+    private static String describe(Throwable error) {
+        Throwable cause = error;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        String message = cause.getMessage();
+        return message == null || message.isBlank() ? "Please try again." : message;
     }
 
     private VBox createAppearancePage() {
