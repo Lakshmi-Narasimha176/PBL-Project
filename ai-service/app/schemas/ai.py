@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ProductContext(BaseModel):
@@ -14,6 +14,19 @@ class ProductContext(BaseModel):
     purchase_price: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=None, ge=1, le=365)
     budget: float | None = Field(default=None, ge=0)
+    festival_calendar_event: str | None = Field(default=None, min_length=1, max_length=120)
+    festival_demand_factor: float | None = Field(default=None, ge=0.1, le=10)
+    festival_days_until: int | None = Field(default=None, ge=0, le=365)
+    festival_duration_days: int | None = Field(default=None, ge=1, le=91)
+    festival_confidence: Literal["low", "medium", "high"] | None = None
+
+    @model_validator(mode="after")
+    def validate_festival_context(self):
+        context = (self.festival_calendar_event, self.festival_demand_factor,
+                   self.festival_days_until, self.festival_duration_days, self.festival_confidence)
+        if any(value is not None for value in context) and any(value is None for value in context):
+            raise ValueError("Festival context requires event name, factor, days until, and duration together.")
+        return self
 
 
 class DemandObservation(BaseModel):

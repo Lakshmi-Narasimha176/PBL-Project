@@ -28,6 +28,48 @@ export interface Product {
   lowStock: boolean;
 }
 
+export interface FestivalEvent {
+  id: number;
+  eventName: string;
+  state: string | null;
+  city: string | null;
+  startDate: string;
+  endDate: string;
+  productIds: number[];
+}
+
+export interface FestivalEventRequest {
+  eventName: string;
+  state?: string;
+  city?: string;
+  startDate: string;
+  endDate: string;
+  productIds: number[];
+}
+
+export interface FestivalProductSignal {
+  productId: number;
+  productName: string;
+  normalDailyQuantity: number | null;
+  eventDailyQuantity: number | null;
+  demandChangePercent: number | null;
+  direction: 'INCREASE' | 'DECREASE' | 'STABLE' | 'INSUFFICIENT_HISTORY';
+  historicalOccurrencesUsed: number;
+  confidence: 'high' | 'medium' | 'low';
+  suggestedAdditionalQuantity: number | null;
+  explanation: string;
+}
+
+export interface FestivalAnalysis {
+  eventId: number;
+  eventName: string;
+  startDate: string;
+  endDate: string;
+  historicalOccurrencesUsed: number;
+  dataSufficiency: 'SUFFICIENT' | 'INSUFFICIENT_HISTORY';
+  products: FestivalProductSignal[];
+}
+
 export interface Supplier {
   id: number;
   name: string;
@@ -66,7 +108,7 @@ export interface Notification {
   type: string;
   title: string;
   message: string;
-  severity: 'INFO' | 'SUCCESS' | 'WARNING' | 'CRITICAL';
+  severity: 'INFO' | 'INFORMATION' | 'SUCCESS' | 'WARNING' | 'CRITICAL';
   relatedEntityType: string | null;
   relatedEntityId: number | null;
   createdAt: string;
@@ -260,6 +302,24 @@ export function getDashboard(days = 30, signal?: AbortSignal): Promise<Dashboard
 
 export function getProducts(signal?: AbortSignal): Promise<Product[]> {
   return request('/products', { signal });
+}
+
+export function getFestivalEvents(signal?: AbortSignal): Promise<FestivalEvent[]> {
+  return request('/festival-events', { signal });
+}
+
+export function saveFestivalEvent(input: FestivalEventRequest, id?: number): Promise<FestivalEvent> {
+  return request(id ? `/festival-events/${id}` : '/festival-events', {
+    method: id ? 'PUT' : 'POST', body: JSON.stringify(input),
+  });
+}
+
+export function deleteFestivalEvent(id: number): Promise<void> {
+  return request(`/festival-events/${id}`, { method: 'DELETE' });
+}
+
+export function analyzeFestivalEvent(id: number, signal?: AbortSignal): Promise<FestivalAnalysis> {
+  return request(`/festival-events/${id}/analysis`, { signal });
 }
 
 export function getSuppliers(filters: { search?: string; active?: boolean } = {}, signal?: AbortSignal): Promise<Supplier[]> {

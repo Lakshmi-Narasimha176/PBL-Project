@@ -5,6 +5,7 @@ import { HomePage } from '../pages/HomePage';
 import { PurchasesPage } from '../pages/PurchasesPage';
 import { SuppliersPage } from '../pages/SuppliersPage';
 import { NotificationsPage } from '../pages/NotificationsPage';
+import { FestivalsPage } from '../pages/FestivalsPage';
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -50,6 +51,7 @@ export function App() {
             <Link to="/purchases">Purchases</Link>
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/notifications">Notifications</Link>
+            <Link to="/festivals">Festivals</Link>
             <span className="shop-name">{shopName}</span>
             <button type="button" className="text-button" onClick={signOut}>Sign out</button>
           </nav>
@@ -63,6 +65,7 @@ export function App() {
             <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/festivals" element={<FestivalsPage />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         ) : <AuthPage onAuthenticated={onAuthenticated} />}

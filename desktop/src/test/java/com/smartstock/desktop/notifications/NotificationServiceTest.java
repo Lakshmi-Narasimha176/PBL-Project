@@ -204,4 +204,30 @@ class NotificationServiceTest {
                 state.notifications().getFirst().timestamp());
         assertEquals(1, state.statistics().unreadNotifications());
     }
+
+    @Test
+    void festivalDemandNotificationsAppearInAiRecommendationsFilter() {
+        NotificationInfo info = new NotificationInfo(18L, "FESTIVAL_DEMAND", "Ugadi demand", "Historical uplift",
+                "INFORMATION", "FESTIVAL_EVENT", 55L, Instant.parse("2026-12-06T08:00:00Z"), null, null);
+        java.util.concurrent.atomic.AtomicReference<String> requestedTypes = new java.util.concurrent.atomic.AtomicReference<>();
+        BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listNotifications")) {
+                        requestedTypes.set((String) args[2]);
+                        return CompletableFuture.completedFuture(new NotificationPage(List.of(info), 1L, 1, 0, 20, null));
+                    }
+                    if (method.getName().equals("notificationSummary")) {
+                        return CompletableFuture.completedFuture(new NotificationSummary(1, 1, 0, 0));
+                    }
+                    return CompletableFuture.failedFuture(new UnsupportedOperationException(method.getName()));
+                });
+
+        NotificationService remote = new NotificationService(api);
+        var state = remote.refresh(0, 20, "", NotificationCategory.AI_RECOMMENDATION, null,
+                NotificationReadFilter.ALL).join();
+
+        assertEquals("AI_RECOMMENDATION,FESTIVAL_DEMAND", requestedTypes.get());
+        assertEquals(NotificationCategory.AI_RECOMMENDATION, state.notifications().getFirst().category());
+        assertEquals("18", state.notifications().getFirst().id());
+    }
 }

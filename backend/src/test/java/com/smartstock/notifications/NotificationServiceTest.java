@@ -12,6 +12,8 @@ import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopNotification;
 import com.smartstock.repositories.NotificationRepository;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -67,5 +69,35 @@ class NotificationServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals("OUT_OF_STOCK", saved.getValue().getType());
         org.junit.jupiter.api.Assertions.assertEquals("CRITICAL", saved.getValue().getSeverity());
         org.junit.jupiter.api.Assertions.assertEquals(shop, saved.getValue().getShop());
+    }
+
+    @Test
+    void festivalDemandAlertIsDeduplicatedAndResolvedWhenEventChanges() {
+        Shop shop = new Shop("Corner Shop", "Pune");
+        ReflectionTestUtils.setField(shop, "id", 100L);
+        when(repository.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(
+                100L, "FESTIVAL_DEMAND:55:7")).thenReturn(Optional.empty());
+
+        service.festivalDemand(shop, 55L, 7L, "Rice", "Ugadi", LocalDate.parse("2027-04-01"),
+                new BigDecimal("40.00"), new BigDecimal("3.5000"));
+        var saved = org.mockito.ArgumentCaptor.forClass(ShopNotification.class);
+        verify(repository).save(saved.capture());
+        ShopNotification alert = saved.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals("FESTIVAL_DEMAND", alert.getType());
+        org.junit.jupiter.api.Assertions.assertEquals("FESTIVAL_EVENT", alert.getRelatedEntityType());
+        org.junit.jupiter.api.Assertions.assertEquals("FESTIVAL_DEMAND:55:7", alert.getDeduplicationKey());
+        org.junit.jupiter.api.Assertions.assertTrue(alert.getMessage().contains("40% increase"));
+
+        when(repository.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(
+                100L, "FESTIVAL_DEMAND:55:7")).thenReturn(Optional.of(alert));
+        service.festivalDemand(shop, 55L, 7L, "Rice", "Ugadi", LocalDate.parse("2027-04-01"),
+                new BigDecimal("40.00"), new BigDecimal("3.5000"));
+        when(repository.findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+                100L, "FESTIVAL_EVENT", 55L)).thenReturn(List.of(alert));
+        service.resolveFestivalEvent(100L, 55L);
+
+        org.junit.jupiter.api.Assertions.assertNotNull(alert.getResolvedAt());
+        org.junit.jupiter.api.Assertions.assertNull(alert.getDeduplicationKey());
+        verify(repository, org.mockito.Mockito.times(1)).save(any(ShopNotification.class));
     }
 }

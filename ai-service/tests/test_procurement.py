@@ -92,6 +92,28 @@ def test_procurement_with_lead_time_and_demand() -> None:
     assert rec.data_sufficiency in ("limited", "sufficient")
 
 
+def test_festival_uplift_adjusts_only_overlapping_forecast_and_lead_time_days() -> None:
+    start = date(2026, 1, 1)
+    observations = [DemandObservation(date=start + timedelta(days=i), quantity=10.0) for i in range(30)]
+    product = ProductContext(
+        product_id=8, product_name="Festival Rice", unit="kg", current_stock=0,
+        low_stock_threshold=2, lead_time_days=5, purchase_price=10,
+        festival_calendar_event="Ugadi", festival_demand_factor=2.0,
+        festival_days_until=3, festival_duration_days=2, festival_confidence="low",
+    )
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product], horizon_days=30),
+        {"8": observations},
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.forecast_demand == 320.0
+    assert recommendation.suggested_quantity == 70.0
+    assert "Ugadi" in recommendation.reason
+    assert "100.0%" in recommendation.reason
+    assert recommendation.confidence == "low"
+
+
 def test_capi_cost_objective_evaluation() -> None:
     # J = alpha * Cp + beta * Ch + gamma * Cs + delta * Cw
     weights = CapiObjectiveWeights(alpha=1.0, beta=0.10, gamma=2.0, delta=0.5)

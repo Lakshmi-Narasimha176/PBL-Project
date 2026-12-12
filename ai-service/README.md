@@ -50,7 +50,7 @@ Health check endpoints:
 
 ## Research Framework: CAPI Optimization Objective
 
-The procurement intelligence engine implements the CAPI cost objective:
+The CAPI research framework defines the following target cost objective:
 
 $$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
 
@@ -66,7 +66,7 @@ When input prices or demand values are unavailable, costs are reported as unavai
 ### Baseline Comparisons Supported
 1. **Fixed Reorder Threshold Baseline**: Suggests $\max(\text{low\_stock\_threshold} - \text{current\_stock}, 0)$.
 2. **Sales Velocity & Lead-Time Baseline**: Suggests $\max(\text{daily\_demand} \times \text{lead\_time} - \text{current\_stock}, 0)$.
-3. **CAPI Context-Aware Recommendation**: Combines lead-time demand, buffer safety stock, available purchasing budget constraints, and cost minimization.
+3. **Live procurement recommendation**: Uses verified demand forecasts and lead time when available, otherwise a transparent reorder-threshold fallback; the API also applies configured evidence-backed festival uplift for overlapping event days and respects an available budget. The weighted cost objective below is not yet connected to candidate-quantity optimization in the live endpoint.
 
 ## Model Limitations & Data Requirements
 
@@ -80,10 +80,10 @@ When input prices or demand values are unavailable, costs are reported as unavai
 
 ## Context-Aware Extension Points
 
-The `app.services.capi.ContextAwareExtensionPoints` module provides decoupled interfaces for future integration of:
+The `app.services.capi.ContextAwareExtensionPoints` module provides decoupled interfaces, and the live API now receives configured festival uplift from Spring Boot. Other planned context sources include:
 - Local market price benchmarks
 - Seasonal demand indices
-- Indian festival and regional calendar events
+- Seasonal crop calendars (festival occurrences are owner-configured in Spring Boot)
 - Weather risk factors
 - Supplier reliability scores and historical lead times
 - Product shelf life and expiry risk factors

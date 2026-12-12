@@ -6,6 +6,7 @@ import com.smartstock.entities.ShopNotification;
 import com.smartstock.repositories.NotificationRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Locale;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -115,6 +116,26 @@ public class NotificationService {
                 "WARNING", "SUPPLIER", supplierId, null);
     }
 
+    @Transactional
+    public void festivalDemand(Shop shop, Long eventId, Long productId, String productName, String eventName,
+            LocalDate eventDate, BigDecimal demandChangePercent, BigDecimal suggestedAdditionalQuantity) {
+        String key = "FESTIVAL_DEMAND:" + eventId + ":" + productId;
+        if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
+        event(shop, "FESTIVAL_DEMAND", "Historical demand increase before " + eventName,
+                productName + " averaged a " + demandChangePercent.stripTrailingZeros().toPlainString()
+                        + "% increase during comparable configured event periods. "
+                        + "Historical incremental quantity was "
+                        + suggestedAdditionalQuantity.stripTrailingZeros().toPlainString() + ". "
+                        + "Review current stock and open orders before purchasing. Event date: " + eventDate + ".",
+                "INFORMATION", "FESTIVAL_EVENT", eventId, key);
+    }
+
+    @Transactional
+    public void resolveFestivalEvent(Long shopId, Long eventId) {
+        notifications.findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+                shopId, "FESTIVAL_EVENT", eventId).forEach(notification -> notification.resolve(Instant.now()));
+    }
+
     private void ensureActive(Product product, String type, String key, String title, String message,
             String severity, BigDecimal stock) {
         Long shopId = product.getShop().getId();
@@ -135,7 +156,7 @@ public class NotificationService {
     private static java.util.List<String> normalizeTypes(String type) {
         java.util.Set<String> supported = java.util.Set.of("LOW_STOCK", "OUT_OF_STOCK", "EXPIRY_WARNING",
                 "PURCHASE_CREATED", "PURCHASE_STATUS", "SUPPLIER_ALERT", "STOCK_ADJUSTMENT",
-                "AI_RECOMMENDATION", "SYSTEM");
+                "AI_RECOMMENDATION", "FESTIVAL_DEMAND", "SYSTEM");
         if (type == null || type.isBlank()) return java.util.List.copyOf(supported);
         java.util.List<String> selected = java.util.Arrays.stream(type.split(","))
                 .map(value -> value.trim().toUpperCase(Locale.ROOT)).distinct().toList();

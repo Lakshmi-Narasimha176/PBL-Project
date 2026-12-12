@@ -71,7 +71,7 @@ cd frontend
 npm ci
 npm run dev
 ```
-The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard and purchase workflows. Supplier invoice files are previewed locally; OCR extraction is not connected.
+The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard, purchase and supplier workflows, notifications, and the owner-configured festival event calendar. Supplier invoice files are previewed locally; OCR extraction is not connected.
 
 ## Running Tests
 
@@ -91,7 +91,7 @@ mvn -f desktop/pom.xml clean test
 ## AI Model Capabilities & Limitations
 
 ### CAPI Research Framework Objective
-The procurement intelligence engine implements the CAPI cost objective:
+The CAPI research framework defines the following target cost objective:
 
 $$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
 
@@ -111,6 +111,12 @@ Where:
 - **Linear Trend Demand Forecasting**: Requires at least 14 daily sales observations to train a Scikit-learn Linear Regression model. Returns MAE, RMSE, and WAPE evaluation metrics.
 - **Lead-Time Velocity Replenishment**: Recommends quantities based on predicted daily velocity multiplied by lead time plus buffer stock.
 - **Stockout Risk Forecasting**: Identifies products where projected sales within the supplier lead time will deplete remaining stock.
+
+### Festival and seasonal event intelligence
+- Owners can configure event occurrences with explicit dates, region, and relevant shop products in the React workspace.
+- Historical event-period demand is compared with the preceding 28-day baseline. Product-level signals require at least two comparable event occurrences with a non-zero baseline; insufficient history produces no fabricated estimate.
+- Evidence-backed festival uplift is passed through the authenticated Spring Boot integration to FastAPI for overlapping event and procurement lead-time days. The displayed incremental quantity does not account for current inventory or outstanding purchase orders.
+- Lunar dates are not generated automatically. Crop-season calendars, geocoding/locality prices, and full weighted CAPI cost optimization remain unimplemented.
 
 ## Security and Data Isolation
 

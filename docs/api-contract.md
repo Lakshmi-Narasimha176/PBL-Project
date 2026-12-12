@@ -84,6 +84,18 @@ Supplier invoice review in the React client is a local preview/manual review wor
 
 All AI endpoints below require an authenticated Bearer token. The authenticated shop scope is obtained directly from `ShopOwnerPrincipal`. Client-supplied shop IDs are never accepted or used.
 
+### Festival event calendar
+
+- `GET /api/v1/festival-events` lists configured event occurrences for the authenticated shop.
+- `POST /api/v1/festival-events` creates an occurrence with `eventName`, `startDate`, `endDate`, optional `state` and `city`, and up to 100 shop-owned `productIds`.
+- `PUT /api/v1/festival-events/{eventId}` updates an occurrence; `DELETE` removes it and its product associations.
+- Dates are explicit owner-entered local calendar dates. The service does not infer lunar festival dates or add a default calendar.
+- Sales instants are mapped to India Standard Time (`Asia/Kolkata`) when applying event and comparison date boundaries.
+- `GET /api/v1/festival-events/{eventId}/analysis` compares associated product sales during matching earlier occurrences (same event name, state and city) with sales in the 28 days before each occurrence. It requires at least two comparable occurrences and a positive normal-period baseline for product-level estimates. Missing evidence returns null estimates and `INSUFFICIENT_HISTORY`.
+- Suggested additional quantity is the historical incremental event-period quantity only. It is not a purchase order quantity and does not account for current inventory, open orders, supplier lead time, budget, or expiry.
+- Creating or editing a future occurrence generates a deduplicated `FESTIVAL_DEMAND` notification for products with sufficient history and observed increases.
+- The procurement endpoint passes an event factor to the AI service only for an upcoming configured event with sufficient product-level evidence. The factor adjusts demand only for event days inside the forecast/lead-time window; low-confidence event history keeps recommendation confidence low.
+
 ### GET /api/v1/ai/status
 Checks analytical service health and supported capabilities.
 - Response: `{"status": "ok", "supported_capabilities": ["inventory-insights", "demand-forecast", "procurement-recommendations"]}`
@@ -176,6 +188,7 @@ Generates context-aware replenishment suggestions across the authenticated shop'
   }
   ```
 - Accounts for available purchasing budget and marks constrained quantities with `recommendation_type="budget_constrained"`.
+- When configured event history is available, the service applies the observed event uplift for overlapping event days and explains the event signal. It does not apply event adjustments when general sales history is insufficient for the forecast.
 
 ## Errors
 

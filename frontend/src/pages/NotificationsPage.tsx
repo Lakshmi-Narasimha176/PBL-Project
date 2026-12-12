@@ -6,7 +6,7 @@ import { clearReadNotifications, deleteNotification, getNotifications, markAllNo
 export function NotificationsPage() {
   const navigate = useNavigate();
   const [page, setPage] = useState<Page<Notification> | null>(null);
-  const [tab, setTab] = useState<'all' | 'unread' | 'inventory' | 'purchase' | 'system'>('all');
+  const [tab, setTab] = useState<'all' | 'unread' | 'inventory' | 'purchase' | 'festival' | 'system'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,7 +15,7 @@ export function NotificationsPage() {
 
   async function load() {
     const controller = new AbortController(); setLoading(true);
-    const type = tab === 'inventory' ? 'LOW_STOCK,OUT_OF_STOCK,STOCK_ADJUSTMENT' : tab === 'purchase' ? 'PURCHASE_STATUS,SUPPLIER_ALERT' : tab === 'system' ? 'SYSTEM' : undefined;
+    const type = tab === 'inventory' ? 'LOW_STOCK,OUT_OF_STOCK,STOCK_ADJUSTMENT' : tab === 'purchase' ? 'PURCHASE_STATUS,SUPPLIER_ALERT' : tab === 'festival' ? 'FESTIVAL_DEMAND' : tab === 'system' ? 'SYSTEM' : undefined;
     const read = tab === 'unread' ? false : undefined;
     try {
       const [notificationPage, count] = await Promise.all([
@@ -41,6 +41,7 @@ export function NotificationsPage() {
       if (!notification.readAt) await markNotificationRead(notification.id);
       if (notification.relatedEntityType === 'PRODUCT') navigate('/');
       if (notification.relatedEntityType === 'PURCHASE') navigate(`/purchases/${notification.relatedEntityId}`);
+      if (notification.relatedEntityType === 'FESTIVAL_EVENT') navigate('/festivals');
       await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Notification could not be opened.'); }
   }
@@ -57,7 +58,7 @@ export function NotificationsPage() {
     <section className="panel">
       <div className="inline-form"><label>Search<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search notifications" /></label></div>
       <div className="action-buttons">
-        {(['all','unread','inventory','purchase','system'] as const).map((value) => <button key={value} type="button" className={tab === value ? 'button button-primary' : 'button button-secondary'} onClick={() => setTab(value)}>{value[0].toUpperCase()+value.slice(1)}</button>)}
+        {(['all','unread','inventory','purchase','festival','system'] as const).map((value) => <button key={value} type="button" className={tab === value ? 'button button-primary' : 'button button-secondary'} onClick={() => setTab(value)}>{value[0].toUpperCase()+value.slice(1)}</button>)}
       </div>
     </section>
     <section className="panel">

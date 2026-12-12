@@ -12,6 +12,14 @@ public interface SaleItemRepository extends Repository<SaleItem, Long> {
     List<SaleItem> findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(Long shopId, Long productId);
     List<SaleItem> findAllByShop_IdOrderBySale_SoldAtAsc(Long shopId);
 
+    @Query("select i.product.id, coalesce(sum(i.quantity), 0) from SaleItem i "
+            + "where i.shop.id = :shopId and i.sale.shop.id = :shopId "
+            + "and i.sale.soldAt >= :from and i.sale.soldAt < :to and i.product.id in :productIds "
+            + "group by i.product.id")
+    List<Object[]> quantitiesByProductAndPeriod(@Param("shopId") Long shopId,
+            @Param("from") java.time.Instant from, @Param("to") java.time.Instant to,
+            @Param("productIds") List<Long> productIds);
+
     SaleItem save(SaleItem saleItem);
     List<SaleItem> saveAll(Iterable<SaleItem> items);
 

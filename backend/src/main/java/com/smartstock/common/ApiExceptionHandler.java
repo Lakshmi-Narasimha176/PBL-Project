@@ -18,6 +18,8 @@ import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
 import com.smartstock.notifications.NotificationNotFoundException;
+import com.smartstock.festival.FestivalEventNotFoundException;
+import com.smartstock.festival.InvalidFestivalEventException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -34,6 +36,16 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidFestivalEventException.class)
+    ResponseEntity<ProblemDetail> handleInvalidFestivalEvent(InvalidFestivalEventException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid festival event",
+                exception.getMessage(), "INVALID_FESTIVAL_EVENT"));
+    }
+    @ExceptionHandler(FestivalEventNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleFestivalEventNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,
+                "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_EVENT_NOT_FOUND"));
+    }
     @ExceptionHandler(InvalidNotificationRequestException.class)
     ResponseEntity<ProblemDetail> handleInvalidNotification(InvalidNotificationRequestException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid notification request",

@@ -14,6 +14,8 @@ public interface NotificationRepository extends Repository<ShopNotification, Lon
     ShopNotification save(ShopNotification notification);
     Optional<ShopNotification> findByShop_IdAndId(Long shopId, Long id);
     Optional<ShopNotification> findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(Long shopId, String key);
+    java.util.List<ShopNotification> findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+            Long shopId, String relatedEntityType, Long relatedEntityId);
 
     @Query("select n from ShopNotification n where n.shop.id = :shopId "
             + "and n.type in :types "

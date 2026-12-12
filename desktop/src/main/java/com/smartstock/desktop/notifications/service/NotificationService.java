@@ -166,6 +166,7 @@ public final class NotificationService {
             case "PURCHASE_CREATED", "PURCHASE_STATUS" -> NotificationCategory.PURCHASE_REMINDER;
             case "SUPPLIER_ALERT" -> NotificationCategory.SUPPLIER_ALERT;
             case "STOCK_ADJUSTMENT" -> NotificationCategory.SALES_INVENTORY;
+            case "FESTIVAL_DEMAND" -> NotificationCategory.AI_RECOMMENDATION;
             default -> NotificationCategory.AI_RECOMMENDATION;
         };
     }
@@ -179,7 +180,7 @@ public final class NotificationService {
             case PURCHASE_REMINDER -> "PURCHASE_CREATED,PURCHASE_STATUS";
             case SUPPLIER_ALERT -> "SUPPLIER_ALERT";
             case SALES_INVENTORY -> "STOCK_ADJUSTMENT";
-            case AI_RECOMMENDATION -> "AI_RECOMMENDATION";
+            case AI_RECOMMENDATION -> "AI_RECOMMENDATION,FESTIVAL_DEMAND";
         };
     }
 

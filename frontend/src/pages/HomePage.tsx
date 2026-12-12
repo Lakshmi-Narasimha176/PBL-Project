@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getBackendHealth, getDashboard } from '../api/client';
-import type { DashboardData } from '../api/client';
+import { getBackendHealth, getDashboard, getFestivalEvents } from '../api/client';
+import type { DashboardData, FestivalEvent } from '../api/client';
 
 const currency = new Intl.NumberFormat(undefined, {
   style: 'currency',
@@ -17,6 +17,14 @@ function money(amount: number) {
 
 function number(amount: number) {
   return quantityFormat.format(amount);
+}
+
+function indiaDateToday() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((value) => value.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 function TrendChart({ title, data }: { title: string; data: DashboardData['salesTrend'] }) {
@@ -113,6 +121,10 @@ export function HomePage() {
   const [days, setDays] = useState(30);
   const [backendStatus, setBackendStatus] = useState('Checking');
   const [selected, setSelected] = useState<DashboardData['recentTransactions'][number] | null>(null);
+  const [festivalEvents, setFestivalEvents] = useState<FestivalEvent[]>([]);
+  const [festivalError, setFestivalError] = useState('');
+  const todayDate = indiaDateToday();
+  const upcomingEvents = festivalEvents.filter((event) => event.endDate >= todayDate).slice(0, 4);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,6 +142,11 @@ export function HomePage() {
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
+      });
+    getFestivalEvents(controller.signal)
+      .then((events) => { setFestivalEvents(events); setFestivalError(''); })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setFestivalError(reason instanceof Error ? reason.message : 'Events unavailable.');
       });
     return () => controller.abort();
   }, [days]);
@@ -156,6 +173,17 @@ export function HomePage() {
         <span>Backend: {backendStatus}</span>
       </div>
       {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {festivalError && <div className="notice notice-error" role="status">Festival calendar unavailable: {festivalError}</div>}
+      <section className="panel">
+        <div className="section-heading"><div><h2>Upcoming configured events</h2>
+          <p>Dates are owner-entered. Demand recommendations require matching historical sales evidence.</p></div>
+          <Link className="text-button" to="/festivals">Manage event calendar</Link></div>
+        {upcomingEvents.length === 0
+          ? <p className="empty-state">No upcoming events are configured.</p>
+          : <ul className="summary-list">{upcomingEvents.map((event) => <li key={event.id}><span>{event.startDate} – {event.endDate}</span>
+              <p><strong>{event.eventName}</strong>{[event.city, event.state].filter(Boolean).length
+                ? ` · ${[event.city, event.state].filter(Boolean).join(', ')}` : ''}</p></li>)}</ul>}
+      </section>
       {loading && !data ? <div className="loading-panel" role="status">Loading shop data…</div> : null}
       {data && (
         <>

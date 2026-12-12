@@ -42,7 +42,8 @@ describe('HomePage', () => {
       const url = String(input);
       return Promise.resolve({
         ok: true,
-        json: async () => url.includes('/dashboard') ? dashboard : { status: 'ok', service: 'backend' },
+        json: async () => url.includes('/dashboard') ? dashboard
+          : url.includes('/festival-events') ? [] : { status: 'ok', service: 'backend' },
       });
     }));
 
@@ -54,5 +55,6 @@ describe('HomePage', () => {
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard?days=30', expect.any(Object));
     expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith('/api/v1/festival-events', expect.any(Object));
   });
 });

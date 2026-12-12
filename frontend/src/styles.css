@@ -158,6 +158,9 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
 .detail-list dd { margin: 0; color: #29382e; font-size: .85rem; overflow-wrap: anywhere; }
 .icon-button { min-width: 32px; min-height: 32px; border: 1px solid #e0e7df; border-radius: 8px; color: #6b776f; background: #fff; font-size: 1.2rem; cursor: pointer; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.event-product-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; max-height: 220px; overflow: auto; margin-top: 10px; padding: 12px; border: 1px solid #e2e8e1; border-radius: 10px; }
+.event-product-picker label { display: flex; align-items: center; gap: 8px; color: #536158; font-size: .85rem; }
+.event-product-picker input { width: auto; }
 .pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; color: #738078; font-size: .82rem; }
 .pagination > div { display: flex; gap: 8px; }
 .ocr-grid { grid-template-columns: minmax(0, 1fr) minmax(320px, .9fr); }

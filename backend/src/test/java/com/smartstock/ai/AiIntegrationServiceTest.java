@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.festival.FestivalEventService;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
@@ -152,5 +153,37 @@ class AiIntegrationServiceTest {
 
         verify(productCatalogService).listProducts(OWNER, null);
         verify(saleItemRepository).findAllByShop_IdOrderBySale_SoldAtAsc(100L);
+    }
+
+    @Test
+    void procurementRecommendationsPassesOnlyHistoricalFestivalContextToAi() {
+        ProductResponse product = new ProductResponse(7L, "Rice", "RICE-1", "Pantry", "kg",
+                new BigDecimal("2.50"), new BigDecimal("3.00"), new BigDecimal("5.00"),
+                true, new BigDecimal("12.00"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
+        FestivalEventService festivalEvents = org.mockito.Mockito.mock(FestivalEventService.class);
+        when(festivalEvents.procurementContext(OWNER, 30)).thenReturn(Map.of(7L,
+                new FestivalEventService.FestivalProcurementContext("Ugadi", new BigDecimal("1.5000"), 4, 2, "low")));
+        AiIntegrationService integrated = new AiIntegrationService(
+                aiClient, productCatalogService, saleItemRepository, festivalEvents);
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", List.of()));
+
+        integrated.procurementRecommendations(OWNER,
+                new AiDtos.ProcurementRecommendationsRequest(7, 30, null));
+
+        verify(aiClient).post(eq("/api/v1/ai/procurement-recommendations"), payloadCaptor.capture(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contexts = (List<Map<String, Object>>) payload.get("products");
+        assertEquals("Ugadi", contexts.get(0).get("festival_calendar_event"));
+        assertEquals("1.5000", contexts.get(0).get("festival_demand_factor"));
+        assertEquals(4, contexts.get(0).get("festival_days_until"));
+        assertEquals(2, contexts.get(0).get("festival_duration_days"));
+        assertEquals("low", contexts.get(0).get("festival_confidence"));
     }
 }

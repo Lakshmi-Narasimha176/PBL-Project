@@ -1,6 +1,7 @@
 package com.smartstock.ai;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.festival.FestivalEventService;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
@@ -21,14 +22,22 @@ public class AiIntegrationService {
     private final AiClient aiClient;
     private final ProductCatalogService productCatalogService;
     private final SaleItemRepository saleItemRepository;
+    private final FestivalEventService festivalEvents;
 
     public AiIntegrationService(
             AiClient aiClient,
             ProductCatalogService productCatalogService,
             SaleItemRepository saleItemRepository) {
+        this(aiClient, productCatalogService, saleItemRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
+            SaleItemRepository saleItemRepository, FestivalEventService festivalEvents) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
+        this.festivalEvents = festivalEvents;
     }
 
     public AiDtos.StatusResponse status() {
@@ -82,6 +91,8 @@ public class AiIntegrationService {
         }
 
         List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        Map<Long, FestivalEventService.FestivalProcurementContext> festivalContext = festivalEvents == null
+                ? Map.of() : festivalEvents.procurementContext(principal, horizonDays);
         List<Map<String, Object>> contexts = new ArrayList<>();
         for (ProductResponse product : products) {
             AiDtos.ProductContext context = productContext(product);
@@ -91,6 +102,14 @@ public class AiIntegrationService {
             }
             if (request != null && request.availableBudget() != null) {
                 map.put("budget", decimalText(request.availableBudget()));
+            }
+            FestivalEventService.FestivalProcurementContext festival = festivalContext.get(product.id());
+            if (festival != null) {
+                map.put("festival_calendar_event", festival.eventName());
+                map.put("festival_demand_factor", decimalText(festival.demandFactor()));
+                map.put("festival_days_until", festival.daysUntil());
+                map.put("festival_duration_days", festival.durationDays());
+                map.put("festival_confidence", festival.confidence());
             }
             contexts.add(map);
         }

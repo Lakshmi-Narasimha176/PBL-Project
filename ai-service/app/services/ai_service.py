@@ -136,6 +136,22 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if forecast["data_sufficiency"] != "insufficient"
             else None
         )
+        event_factor = product.festival_demand_factor
+        event_days_until = product.festival_days_until
+        event_duration = min(product.festival_duration_days or 0, request.horizon_days)
+        event_is_relevant = (
+            daily_demand is not None
+            and event_factor is not None
+            and event_days_until is not None
+            and event_days_until < request.horizon_days
+        )
+        event_days_in_horizon = (
+            min(event_duration, request.horizon_days - event_days_until)
+            if event_is_relevant else 0
+        )
+        forecast_total = forecast["predicted_total_quantity"] if daily_demand is not None else None
+        if forecast_total is not None and event_days_in_horizon > 0:
+            forecast_total += daily_demand * (event_factor - 1.0) * event_days_in_horizon
 
         if forecast["data_sufficiency"] == "insufficient":
             suggested = max(product.low_stock_threshold - product.current_stock, 0.0)
@@ -149,6 +165,12 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 confidence = "low"
             else:
                 required = daily_demand * lead_time
+                event_days_in_lead_time = (
+                    min(event_duration, lead_time - event_days_until)
+                    if event_is_relevant and event_days_until < lead_time else 0
+                )
+                if event_days_in_lead_time > 0:
+                    required += daily_demand * (event_factor - 1.0) * event_days_in_lead_time
                 suggested = max(required - product.current_stock, 0.0)
                 recommendation_type = "replenish" if suggested > 0 else "no_action"
                 confidence = forecast["confidence"]
@@ -162,6 +184,11 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             recommendation_type = "stockout_risk"
 
         reason = (
+            f"Historical {product.festival_calendar_event} sales indicate an event-period uplift of "
+            f"{((event_factor - 1.0) * 100):.1f}%; this forecast accounts for the configured event dates. "
+            if event_is_relevant and event_days_in_horizon > 0
+            else ""
+        ) + (
             "Available purchasing budget constrains the suggested procurement quantity to affordable limits."
             if recommendation_type == "budget_constrained"
             else "Current stock is at or below zero, indicating critical stockout risk."
@@ -175,12 +202,14 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if recommendation_type == "replenish"
             else "Insufficient lead-time or demand context is available."
         )
+        if event_is_relevant and product.festival_confidence == "low":
+            confidence = "low"
 
         recommendations.append(ProcurementRecommendation(
             product_id=product.product_id,
             recommendation_type=recommendation_type,
             current_stock=product.current_stock,
-            forecast_demand=round(daily_demand * request.horizon_days, 4) if daily_demand is not None else None,
+            forecast_demand=round(forecast_total, 4) if forecast_total is not None else None,
             suggested_quantity=round(suggested, 4) if suggested is not None else None,
             reason=reason,
             confidence=confidence,
