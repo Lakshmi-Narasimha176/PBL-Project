@@ -58,7 +58,7 @@ public class FestivalEventController {
     public record EventRequest(@NotBlank @Size(max = 120) String eventName,
             @Size(max = 100) String state, @Size(max = 100) String city,
             @NotNull LocalDate startDate, @NotNull LocalDate endDate,
-            @NotNull @Size(max = 100) List<Long> productIds) {
+            @NotNull @Size(min = 1, max = 100) List<Long> productIds) {
         FestivalEventService.FestivalEventRequest toServiceRequest() {
             return new FestivalEventService.FestivalEventRequest(eventName, state, city, startDate, endDate, productIds);
         }

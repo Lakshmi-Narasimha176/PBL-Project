@@ -69,6 +69,26 @@ def test_festival_event_product_ids_limit_demand_uplift_to_associated_products()
     assert unlinked.forecast_demand == 7.0
 
 
+def test_festival_event_without_product_associations_does_not_change_any_product_forecast() -> None:
+    start = date.today() - timedelta(days=35)
+    observations = [
+        DemandObservation(date=start + timedelta(days=offset), quantity=1.0)
+        for offset in range(35)
+    ]
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(
+            products=[ProductContext(product_id=3, product_name="Rice", unit="kg",
+                current_stock=10, low_stock_threshold=1, lead_time_days=1, purchase_price=1)],
+            horizon_days=7,
+            festivals=[FestivalContext(name="Unassociated event", start_date=date.today() + timedelta(days=1),
+                end_date=date.today() + timedelta(days=1), demand_uplift=4)],
+        ),
+        {"3": observations},
+    )
+
+    assert response["recommendations"][0].forecast_demand == 7.0
+
+
 def test_historical_product_festival_context_changes_forecast_and_explains_signal() -> None:
     start = date.today() - timedelta(days=35)
     observations = [

@@ -116,7 +116,7 @@ class FestivalContext(BaseModel):
     start_date: date
     end_date: date
     demand_uplift: float = Field(ge=0, le=10)
-    product_ids: list[int] | None = Field(default=None, max_length=100)
+    product_ids: list[int] = Field(default_factory=list, max_length=100)
 
 
 class ProcurementRecommendation(BaseModel):

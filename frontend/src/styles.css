@@ -97,6 +97,9 @@ textarea { resize: vertical; }
 .form-actions, .action-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; }
 .action-buttons { margin-top: 16px; justify-content: flex-start; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.stack-form label input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; vertical-align: middle; }
+.stack-form fieldset { min-width: 0; border: 1px solid #d6dfd6; border-radius: 9px; padding: 14px; }
+.stack-form fieldset legend { padding: 0 6px; color: #34463a; font-weight: 700; }
 .field-wide { grid-column: 1 / -1; }
 .supplier-quick-add { margin: 12px 0 24px; }
 .inline-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }

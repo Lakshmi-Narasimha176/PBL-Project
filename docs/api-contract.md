@@ -91,6 +91,7 @@ Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owner
 - `GET /api/v1/festivals/overlapping?from=YYYY-MM-DD&to=YYYY-MM-DD` uses inclusive local-date overlap bounds.
 - Festival dates are `LocalDate`, interpreted against the persisted shop IANA timezone for reminders; no timestamp conversion is applied to date-only boundaries.
 - Upcoming events create a deduplicated `FESTIVAL_EVENT` notification. Standard notification read, delete, and clear-read endpoints apply.
+- This general calendar endpoint does not send a blanket multiplier into CAPI. Product-specific procurement signals use `/api/v1/festival-events` below.
 
 ## Locality Market Prices
 
@@ -113,7 +114,8 @@ All AI endpoints below require an authenticated Bearer token. The authenticated 
 - `GET /api/v1/festival-events/{eventId}/analysis` compares associated product sales during matching earlier occurrences (same event name, state and city) with sales in the 28 days before each occurrence. It requires at least two comparable occurrences and a positive normal-period baseline for product-level estimates. Missing evidence returns null estimates and `INSUFFICIENT_HISTORY`.
 - Suggested additional quantity is the historical incremental event-period quantity only. It is not a purchase order quantity and does not account for current inventory, open orders, supplier lead time, budget, or expiry.
 - Creating or editing a future occurrence generates a deduplicated `FESTIVAL_DEMAND` notification for products with sufficient history and observed increases.
-- The procurement endpoint passes an event factor to the AI service only for an upcoming configured event with sufficient product-level evidence. The factor adjusts demand only for event days inside the forecast/lead-time window; low-confidence event history keeps recommendation confidence low.
+- At least one product ID is required for a product-scoped occurrence. The React Festivals workspace requires owners to select products and displays each selected product's historical signal. An unassociated legacy calendar event is never treated as an all-products multiplier.
+- The procurement endpoint passes a historical event factor to the AI service only for an upcoming configured event with sufficient sales evidence for an associated product. The factor adjusts demand only for that product and the event dates inside the forecast/lead-time window; low-confidence event history keeps recommendation confidence low.
 
 ### GET /api/v1/ai/status
 Checks analytical service health and supported capabilities.

@@ -12,7 +12,9 @@ import com.smartstock.auth.AuthTestSecret;
 import com.smartstock.auth.JwtTokenService;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
+import com.smartstock.entities.Product;
 import com.smartstock.repositories.MarketPriceRepository;
+import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import com.smartstock.repositories.ShopRepository;
 import java.time.Instant;
@@ -52,6 +54,7 @@ class MarketFestivalMySqlIntegrationTest {
     @Autowired ShopRepository shops;
     @Autowired ShopOwnerRepository owners;
     @Autowired MarketPriceRepository marketPrices;
+    @Autowired ProductRepository products;
 
     private Shop shop;
     private Shop otherShop;
@@ -145,6 +148,44 @@ class MarketFestivalMySqlIntegrationTest {
                 shop.getId(), "Tomato", "Sarjapur").size());
         assertEquals(0, marketPrices.findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
                 otherShop.getId(), "Tomato", "Sarjapur").size());
+    }
+
+    @Test
+    void productFestivalEventsRequireShopOwnedProductsAndRemainTenantScoped() throws Exception {
+        Product product = products.save(new Product(shop, "Festival rice " + UUID.randomUUID(),
+                "FEST-RICE-" + UUID.randomUUID(), "Food", "kg", new java.math.BigDecimal("10.0000"),
+                new java.math.BigDecimal("15.0000"), new java.math.BigDecimal("2.0000")));
+        String eventBody = """
+                {"eventName":"Ugadi","state":"Karnataka","city":"Bengaluru",
+                 "startDate":"2030-04-01","endDate":"2030-04-01","productIds":[%d]}
+                """.formatted(product.getId());
+        String eventJson = mockMvc.perform(post("/api/v1/festival-events")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .contentType(MediaType.APPLICATION_JSON).content(eventBody))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.productIds[0]").value(product.getId()))
+                .andReturn().getResponse().getContentAsString();
+        long eventId = objectMapper.readTree(eventJson).path("id").asLong();
+
+        mockMvc.perform(get("/api/v1/festival-events")
+                        .header("Authorization", "Bearer " + token(otherOwner, otherShop)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/v1/festival-events/{id}/analysis", eventId)
+                        .header("Authorization", "Bearer " + token(otherOwner, otherShop)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/festival-events")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(eventBody.replace("[%d]".formatted(product.getId()), "[]")))
+                .andExpect(status().isBadRequest());
+        Product foreignProduct = products.save(new Product(otherShop, "Foreign festival rice " + UUID.randomUUID(),
+                "FOREIGN-FEST-RICE-" + UUID.randomUUID(), "Food", "kg", new java.math.BigDecimal("10.0000"),
+                new java.math.BigDecimal("15.0000"), new java.math.BigDecimal("2.0000")));
+        mockMvc.perform(post("/api/v1/festival-events")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(eventBody.replace("[%d]".formatted(product.getId()),
+                                "[%d]".formatted(foreignProduct.getId()))))
+                .andExpect(status().isNotFound());
     }
 
     private String token(ShopOwner account, Shop scope) {

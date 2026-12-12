@@ -55,7 +55,8 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(HttpStatus.SERVICE_UNAVAILABLE,
                 "Service unavailable", exception.getMessage(), "SERVICE_UNAVAILABLE"));
     }
-    @ExceptionHandler(FestivalEventNotFoundException.class)
+    @ExceptionHandler({FestivalEventNotFoundException.class,
+            com.smartstock.festival.FestivalEventNotFoundException.class})
     ResponseEntity<ProblemDetail> handleFestivalNotFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,
                 "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_NOT_FOUND"));

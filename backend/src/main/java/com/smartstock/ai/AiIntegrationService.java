@@ -32,7 +32,6 @@ public class AiIntegrationService {
     private final ProductCatalogService productCatalogService;
     private final SaleItemRepository saleItemRepository;
     private final InventoryBatchRepository inventoryBatchRepository;
-    private final FestivalEventRepository festivalEventRepository;
     private final MarketPriceRepository marketPriceRepository;
     private final PurchaseItemRepository purchaseItemRepository;
     private final ShopOwnerRepository shopOwnerRepository;
@@ -53,7 +52,6 @@ public class AiIntegrationService {
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
         this.inventoryBatchRepository = inventoryBatchRepository;
-        this.festivalEventRepository = festivalEventRepository;
         this.marketPriceRepository = marketPriceRepository;
         this.purchaseItemRepository = purchaseItemRepository;
         this.shopOwnerRepository = shopOwnerRepository;
@@ -223,13 +221,6 @@ public class AiIntegrationService {
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
         payload.put("observations", observationsByProduct);
-        if (festivalEventRepository != null) {
-            payload.put("festivals", festivalEventRepository.findAllByShop_IdOrderByStartDateAsc(principal.shopId()).stream()
-                    .map(event -> Map.of("name", event.getName(), "start_date", event.getStartDate().toString(),
-                            "end_date", event.getEndDate().toString(), "demand_uplift", event.getDemandUplift(),
-                            "product_ids", event.getProductIds().stream().sorted().toList()))
-                    .toList());
-        }
         return aiClient.post(
                 "/api/v1/ai/procurement-recommendations",
                 payload,

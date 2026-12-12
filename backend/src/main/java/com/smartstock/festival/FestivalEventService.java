@@ -221,17 +221,24 @@ public class FestivalEventService {
                 || java.time.temporal.ChronoUnit.DAYS.between(request.startDate(), request.endDate()) > 90) {
             throw new InvalidFestivalEventException("Provide an event name and valid dates no more than 91 days apart.");
         }
-        if (request.productIds() == null || request.productIds().size() > MAX_PRODUCTS_PER_EVENT
+        if (request.productIds() == null || request.productIds().isEmpty()
+                || request.productIds().size() > MAX_PRODUCTS_PER_EVENT
                 || request.productIds().stream().anyMatch(id -> id == null || id <= 0)) {
-            throw new InvalidFestivalEventException("Select up to 100 valid products for the event.");
+            throw new InvalidFestivalEventException("Select between 1 and 100 valid products for the event.");
         }
         if (request.state() != null && request.state().trim().length() > 100
                 || request.city() != null && request.city().trim().length() > 100) {
             throw new InvalidFestivalEventException("State and city must be 100 characters or fewer.");
         }
         Set<Long> productIds = normalizedProductIds(request.productIds());
-        if (!productIds.isEmpty() && products.findAllByShop_IdAndIdInOrderByNameAsc(owner.shopId(),
-                productIds.stream().toList()).size() != productIds.size()) throw new ProductNotFoundException();
+        if (!productIds.isEmpty()) {
+            List<com.smartstock.entities.Product> selectedProducts = products.findAllByShop_IdAndIdInOrderByNameAsc(
+                    owner.shopId(), productIds.stream().toList());
+            if (selectedProducts.size() != productIds.size()
+                    || selectedProducts.stream().anyMatch(product -> !product.isActive())) {
+                throw new ProductNotFoundException();
+            }
+        }
     }
 
     private FestivalEvent find(ShopOwnerPrincipal owner, Long id) {

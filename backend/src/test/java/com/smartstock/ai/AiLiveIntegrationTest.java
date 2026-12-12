@@ -1,5 +1,7 @@
 package com.smartstock.ai;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,7 +29,9 @@ import com.smartstock.repositories.StockMovementRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +44,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -59,6 +65,7 @@ class AiLiveIntegrationTest {
     }
 
     @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
     @Autowired JwtEncoder jwtEncoder;
     @Autowired ShopRepository shops;
     @Autowired ShopOwnerRepository owners;
@@ -131,33 +138,81 @@ class AiLiveIntegrationTest {
     void liveProcurementRequestUsesPersistedFestivalAndLocalMarketContext() throws Exception {
         shop.updateMarketProfile("Sarjapur", "Asia/Kolkata");
         shops.save(shop);
-        LocalDate todayUtc = LocalDate.now(ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(ZoneId.of(shop.getTimezone()));
+        Product unlinkedProduct = products.save(new Product(shop, "Unlinked festival product " + product.getSku(),
+                "UNLINKED-" + product.getSku(), "Food", "each", new BigDecimal("3.0000"),
+                new BigDecimal("10.0000"), new BigDecimal("5.0000")));
+        movements.save(new StockMovement(shop, unlinkedProduct, StockMovementType.OPENING,
+                new BigDecimal("10.0000"), unlinkedProduct.getUnit(), null, null, "AI integration opening"));
         marketPrices.save(new MarketPrice(shop, product.getName(), "Sarjapur", "Sarjapur APMC",
-                new BigDecimal("2.5000"), product.getUnit(), todayUtc, "Integration market fixture", Instant.now()));
-        festivalEvents.save(new FestivalEvent(shop, "Integration demand event", todayUtc.plusDays(1),
-                todayUtc.plusDays(1), new BigDecimal("2.0000"), "Live procurement fixture"));
-
+                new BigDecimal("2.5000"), product.getUnit(), today, "Integration market fixture", Instant.now()));
+        for (int yearsAgo : List.of(2, 1)) {
+            LocalDate previousEventDate = today.minusYears(yearsAgo);
+            festivalEvents.save(new FestivalEvent(shop, "Ugadi", "Karnataka", "Bengaluru",
+                    previousEventDate, previousEventDate, Set.of(product.getId(), unlinkedProduct.getId())));
+            for (int daysBefore = 28; daysBefore >= 1; daysBefore--) {
+                recordFestivalHistoryDay(previousEventDate.minusDays(daysBefore), unlinkedProduct, 1, 1);
+            }
+            recordFestivalHistoryDay(previousEventDate, unlinkedProduct, 4, 1);
+        }
         for (int daysAgo = 14; daysAgo >= 1; daysAgo--) {
             Sale sale = sales.save(new Sale(shop, Instant.now().minusSeconds(daysAgo * 86_400L),
                     BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.TEN, "CASH"));
             saleItems.save(new SaleItem(shop, sale, product, 1, BigDecimal.ONE, product.getUnit(),
                     BigDecimal.TEN, BigDecimal.TEN, new BigDecimal("3.0000")));
+            saleItems.save(new SaleItem(shop, sale, unlinkedProduct, 2, BigDecimal.ONE, unlinkedProduct.getUnit(),
+                    BigDecimal.TEN, BigDecimal.TEN, new BigDecimal("3.0000")));
         }
 
-        mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
+        JsonNode baseline = requestLiveProcurement();
+        festivalEvents.save(new FestivalEvent(shop, "Ugadi", "Karnataka", "Bengaluru",
+                today.plusDays(1), today.plusDays(1), Set.of(product.getId())));
+
+        JsonNode withFestival = requestLiveProcurement();
+        assertEquals(product.getId().longValue(), recommendation(withFestival, product.getId()).path("product_id").asLong());
+        assertEquals(unlinkedProduct.getId().longValue(),
+                recommendation(withFestival, unlinkedProduct.getId()).path("product_id").asLong());
+        assertEquals("Sarjapur APMC, Sarjapur",
+                recommendation(withFestival, product.getId()).path("suggested_market").asText());
+        assertTrue(recommendation(withFestival, product.getId()).path("reason").asText()
+                .contains("Historical Ugadi sales"));
+        assertTrue(recommendation(withFestival, product.getId()).path("forecast_demand").asDouble()
+                > recommendation(baseline, product.getId()).path("forecast_demand").asDouble());
+        assertEquals(recommendation(baseline, unlinkedProduct.getId()).path("forecast_demand").asDouble(),
+                recommendation(withFestival, unlinkedProduct.getId()).path("forecast_demand").asDouble(), 0.0001);
+        assertTrue(recommendation(withFestival, product.getId()).path("expected_cost").isNumber());
+    }
+
+    private JsonNode requestLiveProcurement() throws Exception {
+        String body = mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
                         .header("Authorization", "Bearer " + token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"leadTimeDays":2,"horizonDays":7,"availableBudget":100,
                                  "marketArea":"Sarjapur"}
                                 """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.recommendations[0].product_id").value(product.getId()))
-                .andExpect(jsonPath("$.recommendations[0].suggested_market")
-                        .value("Sarjapur APMC, Sarjapur"))
-                .andExpect(jsonPath("$.recommendations[0].forecast_demand")
-                        .value(org.hamcrest.Matchers.greaterThan(7.0)))
-                .andExpect(jsonPath("$.recommendations[0].expected_cost").isNumber());
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body);
+    }
+
+    private JsonNode recommendation(JsonNode response, Long productId) {
+        for (JsonNode recommendation : response.path("recommendations")) {
+            if (recommendation.path("product_id").asLong() == productId) return recommendation;
+        }
+        throw new AssertionError("No procurement recommendation for product " + productId);
+    }
+
+    private void recordFestivalHistoryDay(LocalDate day, Product unlinkedProduct,
+            int linkedQuantity, int unlinkedQuantity) {
+        Instant soldAt = day.atTime(12, 0).atZone(ZoneId.of(shop.getTimezone())).toInstant();
+        BigDecimal total = BigDecimal.valueOf((linkedQuantity + unlinkedQuantity) * 10L);
+        Sale sale = sales.save(new Sale(shop, soldAt, total, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, total, "CASH"));
+        saleItems.save(new SaleItem(shop, sale, product, 1, BigDecimal.valueOf(linkedQuantity), product.getUnit(),
+                BigDecimal.TEN, BigDecimal.valueOf(linkedQuantity * 10L), new BigDecimal("3.0000")));
+        saleItems.save(new SaleItem(shop, sale, unlinkedProduct, 2, BigDecimal.valueOf(unlinkedQuantity),
+                unlinkedProduct.getUnit(), BigDecimal.TEN, BigDecimal.valueOf(unlinkedQuantity * 10L),
+                new BigDecimal("3.0000")));
     }
 
     private String token() {

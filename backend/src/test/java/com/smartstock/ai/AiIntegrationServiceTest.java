@@ -1,6 +1,7 @@
 package com.smartstock.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -178,6 +179,8 @@ class AiIntegrationServiceTest {
                 eq(AiDtos.ProcurementRecommendationsResponse.class));
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        assertFalse(payload.containsKey("festivals"),
+                "CAPI receives historical factors only on product contexts; legacy blanket event multipliers are excluded.");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> contexts = (List<Map<String, Object>>) payload.get("products");
         assertEquals("Ugadi", contexts.get(0).get("festival_calendar_event"));

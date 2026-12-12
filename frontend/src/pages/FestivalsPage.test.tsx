@@ -3,33 +3,65 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { FestivalsPage } from './FestivalsPage';
 
-afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
-describe('FestivalsPage',()=>{
-  it('creates, edits and deletes persisted events through the authenticated API',async()=>{
-    sessionStorage.setItem('smartstock.accessToken','token');
-    let event:Record<string,unknown>|null=null;
-    const fetchMock=vi.fn(async(_url:RequestInfo|URL,init?:RequestInit)=>{
-      const method=init?.method??'GET';
-      if(method==='POST'||method==='PUT') event={...(JSON.parse(String(init?.body))),id:1,createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z'};
-      if(method==='DELETE')event=null;
-      return {ok:true,status:200,json:async()=>method==='DELETE'?null:event?[event]:[]} as Response;
+describe('FestivalsPage', () => {
+  it('associates selected products, shows historical signals, and edits/deletes the event', async () => {
+    sessionStorage.setItem('smartstock.accessToken', 'token');
+    const product = { id: 7, name: 'Rice', sku: 'RICE', category: 'Grains', unit: 'kg',
+      purchasePrice: 10, sellingPrice: 15, lowStockThreshold: 2, active: true, currentStock: 20, lowStock: false };
+    let events: Array<Record<string, unknown>> = [];
+    const analysis = { eventId: 1, eventName: 'Ugadi', startDate: '2027-04-01', endDate: '2027-04-01',
+      historicalOccurrencesUsed: 2, dataSufficiency: 'SUFFICIENT', products: [{ productId: 7,
+        productName: 'Rice', normalDailyQuantity: 1, eventDailyQuantity: 2, demandChangePercent: 100,
+        direction: 'INCREASE', historicalOccurrencesUsed: 2, confidence: 'low',
+        suggestedAdditionalQuantity: 1, explanation: 'Historical same-product comparison.' }] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/products')) return { ok: true, status: 200, json: async () => [product] } as Response;
+      if (url.endsWith('/analysis')) return { ok: true, status: 200, json: async () => analysis } as Response;
+      if (url.endsWith('/festival-events') && method === 'GET') {
+        return { ok: true, status: 200, json: async () => events } as Response;
+      }
+      if (url.endsWith('/festival-events') && method === 'POST') {
+        events = [{ ...JSON.parse(String(init?.body)), id: 1 }];
+        return { ok: true, status: 201, json: async () => events[0] } as Response;
+      }
+      if (url.endsWith('/festival-events/1') && method === 'PUT') {
+        events = [{ ...JSON.parse(String(init?.body)), id: 1 }];
+        return { ok: true, status: 200, json: async () => events[0] } as Response;
+      }
+      if (url.endsWith('/festival-events/1') && method === 'DELETE') {
+        events = [];
+        return { ok: true, status: 204, json: async () => null } as Response;
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`);
     });
-    vi.stubGlobal('fetch',fetchMock);render(<MemoryRouter><FestivalsPage/></MemoryRouter>);
-    fireEvent.change(await screen.findByLabelText('Event name'),{target:{value:'Diwali'}});
-    fireEvent.change(screen.getByLabelText('Start date'),{target:{value:'2027-10-10'}});
-    fireEvent.change(screen.getByLabelText('End date'),{target:{value:'2027-10-12'}});
-    fireEvent.click(screen.getByRole('button',{name:'Add event'}));
-    expect(await screen.findByText('Diwali')).toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='POST')).toBe(true);
-    fireEvent.click(screen.getByRole('button',{name:'Edit'}));
-    fireEvent.change(screen.getByLabelText('Event name'),{target:{value:'Deepavali'}});
-    fireEvent.click(screen.getByRole('button',{name:'Save event'}));
-    expect(await screen.findByText('Deepavali')).toBeInTheDocument();
-    vi.stubGlobal('confirm',()=>true);
-    fireEvent.click(screen.getByRole('button',{name:'Delete'}));
-    await waitFor(()=>expect(screen.getByText('No festival events saved yet.')).toBeInTheDocument());
-    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='PUT')).toBe(true);
-    expect(fetchMock.mock.calls.some(([,init])=>init?.method==='DELETE')).toBe(true);
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter><FestivalsPage /></MemoryRouter>);
+
+    fireEvent.change(await screen.findByLabelText('Event name'), { target: { value: 'Ugadi' } });
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-04-01' } });
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-04-01' } });
+    fireEvent.click(screen.getByLabelText('Rice · Grains'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
+
+    expect(await screen.findByRole('heading', { name: 'Ugadi' })).toBeInTheDocument();
+    expect(await screen.findByText('100.0%')).toBeInTheDocument();
+    const createCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({ productIds: [7], startDate: '2027-04-01' });
+    expect(screen.queryByLabelText('Demand multiplier')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Event name'), { target: { value: 'Deepavali' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+    expect(await screen.findByRole('heading', { name: 'Deepavali' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true);
+
+    vi.stubGlobal('confirm', () => true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.getByText('No festival events saved yet.')).toBeInTheDocument());
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
   });
 });

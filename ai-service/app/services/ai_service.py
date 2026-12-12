@@ -243,7 +243,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             day = future_start + timedelta(days=index)
             multipliers = [festival.demand_uplift for festival in request.festivals
                            if festival.start_date <= day <= festival.end_date
-                           and (not festival.product_ids or product.product_id in festival.product_ids)]
+                           and festival.demand_uplift > 0
+                           and product.product_id in festival.product_ids]
             if (product.festival_demand_factor is not None
                     and historical_festival_start <= index < historical_festival_end):
                 multipliers.append(product.festival_demand_factor)
