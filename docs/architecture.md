@@ -16,9 +16,9 @@ flowchart LR
 - **MySQL 8**: Stores shop-scoped operational records (products, inventory movements, sales, purchases, suppliers, and shop-profile details). Schema migrations are versioned with Flyway; V5 extends existing purchase tables for draft, payment, and receiving workflows, and V9 adds persistent profile fields without rewriting earlier migrations.
 - **FastAPI AI Service (Python 3.12)**: Analytical and predictive computation service implementing the Context-Aware Procurement Intelligence (CAPI) framework. It performs purely in-memory analytics using Pandas, NumPy, and Scikit-learn, and has zero direct database access.
 
-## CAPI Framework & Procurement Optimization
+## Procurement recommendations and CAPI status
 
-The AI service operates under the CAPI optimization objective:
+The proposed CAPI optimization objective is:
 
 $$\min J = \alpha C_p + \beta C_h + \gamma C_s + \delta C_w$$
 
@@ -29,20 +29,13 @@ Where:
 - $C_w$: Perishable expiry and wastage cost.
 - $\alpha, \beta, \gamma, \delta$: Configurable objective weights.
 
-The system transparently supports comparisons against:
+The live recommendation endpoint does not optimize this weighted objective. It currently uses:
 1. Fixed reorder threshold baseline.
 2. Sales velocity and lead-time baseline.
-3. CAPI context-aware recommendation with budget constraints.
+3. Outstanding ordered/partially received quantities deducted from stock need.
+4. An optional shop-wide request budget allocated across products using latest recorded product purchase cost.
 
-### Context-Aware Extension Points
-A decoupled interface (`ContextAwareExtensionPoints`) reserves extension boundaries for:
-- Local market prices
-- Seasonal demand
-- Indian festivals and regional calendars
-- Weather risk factors
-- Supplier lead times and reliability
-- Product shelf life and expiry
-- Available working capital
+The live path does not currently have reliable integrations for local market prices, festival/seasonal calendars, supplier-specific availability/current pricing/lead times, weather, or expiry risk. Shop location exists in the profile but is not connected to a market-data source. Lead time and available budget are optional inputs to a recommendation request; the budget is not persisted. AI suggestions are not converted automatically into purchase records; purchase creation remains a separate user workflow. `ContextAwareExtensionPoints` in `app.services.capi` is an extension interface, not a live input source.
 
 ## Data and Tenant Boundaries
 

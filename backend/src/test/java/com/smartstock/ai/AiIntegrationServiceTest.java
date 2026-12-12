@@ -2,6 +2,7 @@ package com.smartstock.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -10,11 +11,13 @@ import static org.mockito.Mockito.when;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.entities.Product;
+import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.Shop;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
+import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.SaleItemRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -43,6 +46,9 @@ class AiIntegrationServiceTest {
     @Mock
     private SaleItemRepository saleItemRepository;
 
+    @Mock
+    private PurchaseItemRepository purchaseItemRepository;
+
     @Captor
     private ArgumentCaptor<Object> payloadCaptor;
 
@@ -50,7 +56,8 @@ class AiIntegrationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository);
+        service = new AiIntegrationService(
+                aiClient, productCatalogService, saleItemRepository, purchaseItemRepository);
     }
 
     @Test
@@ -107,7 +114,8 @@ class AiIntegrationServiceTest {
         when(aiClient.post(eq("/api/v1/ai/demand-forecast"), any(), eq(AiDtos.DemandForecastResponse.class)))
                 .thenReturn(new AiDtos.DemandForecastResponse(
                         7L, 30, List.of(new BigDecimal("5.00")), new BigDecimal("150.00"),
-                        "low", "medium", "sufficient", "linear_regression", Map.of(), "Verified history"));
+                        "low", "medium", "sufficient", "linear_regression", Map.of(),
+                        "unvalidated_predictive_accuracy", "Verified history"));
 
         AiDtos.DemandForecastResponse response = service.demandForecast(
                 OWNER, new AiDtos.DemandForecastRequest(7L, 30));
@@ -142,6 +150,9 @@ class AiIntegrationServiceTest {
     @Test
     void procurementRecommendationsScopesToShopAndAcceptsBudget() {
         when(productCatalogService.listProducts(OWNER, null)).thenReturn(Collections.emptyList());
+        when(purchaseItemRepository.outstandingQuantitiesByShop(
+                100L, List.of(PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED)))
+                .thenReturn(Collections.emptyList());
         when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L)).thenReturn(Collections.emptyList());
         when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(), eq(AiDtos.ProcurementRecommendationsResponse.class)))
                 .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", Collections.emptyList()));
@@ -151,6 +162,42 @@ class AiIntegrationServiceTest {
         assertNotNull(response);
 
         verify(productCatalogService).listProducts(OWNER, null);
+        verify(purchaseItemRepository).outstandingQuantitiesByShop(
+                100L, List.of(PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED));
         verify(saleItemRepository).findAllByShop_IdOrderBySale_SoldAtAsc(100L);
+    }
+
+    @Test
+    void procurementPayloadIncludesShopScopedOutstandingStockAndOneBudget() {
+        ProductResponse product = new ProductResponse(
+                7L, "Rice", "RICE-1", "Pantry", "kg", new BigDecimal("2.50"),
+                new BigDecimal("3.00"), new BigDecimal("5.00"), true, new BigDecimal("2.00"), false);
+        when(productCatalogService.listProducts(OWNER, null)).thenReturn(List.of(product));
+        when(purchaseItemRepository.outstandingQuantitiesByShop(
+                100L, List.of(PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED)))
+                .thenReturn(List.<Object[]>of(new Object[] {7L, new BigDecimal("4.00")}));
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(100L))
+                .thenReturn(Collections.emptyList());
+        when(aiClient.post(
+                eq("/api/v1/ai/procurement-recommendations"),
+                any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse(
+                        "2026-11-25T12:00:00Z", Collections.emptyList()));
+
+        service.procurementRecommendations(
+                OWNER, new AiDtos.ProcurementRecommendationsRequest(7, 30, new BigDecimal("50.00")));
+
+        verify(aiClient).post(
+                eq("/api/v1/ai/procurement-recommendations"),
+                payloadCaptor.capture(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        assertEquals("50.0000", payload.get("available_budget"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contexts = (List<Map<String, Object>>) payload.get("products");
+        assertEquals("4.0000", contexts.get(0).get("on_order_quantity"));
+        assertNull(contexts.get(0).get("budget"));
     }
 }

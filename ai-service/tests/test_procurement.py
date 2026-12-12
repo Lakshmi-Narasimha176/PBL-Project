@@ -61,6 +61,81 @@ def test_procurement_honors_available_budget() -> None:
     assert recommendation.suggested_quantity == 5.0
 
 
+def test_procurement_deducts_stock_already_on_order() -> None:
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[
+            ProductContext(
+                product_id=1,
+                product_name="Rice",
+                unit="kg",
+                current_stock=2,
+                on_order_quantity=5,
+                low_stock_threshold=10,
+            )
+        ]),
+        {},
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.suggested_quantity == 3.0
+    assert "Open orders of 5 kg are deducted" in recommendation.reason
+
+
+def test_procurement_enforces_one_shop_wide_budget_across_products() -> None:
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(
+            products=[
+                ProductContext(
+                    product_id=1,
+                    product_name="Rice",
+                    unit="kg",
+                    current_stock=0,
+                    low_stock_threshold=10,
+                    purchase_price=10,
+                ),
+                ProductContext(
+                    product_id=2,
+                    product_name="Lentils",
+                    unit="kg",
+                    current_stock=0,
+                    low_stock_threshold=10,
+                    purchase_price=10,
+                ),
+            ],
+            available_budget=50,
+        ),
+        {},
+    )
+
+    quantities = [recommendation.suggested_quantity for recommendation in response["recommendations"]]
+    assert quantities == [5.0, 0.0]
+    assert sum(quantity * 10 for quantity in quantities) <= 50
+    assert response["recommendations"][1].recommendation_type == "budget_constrained"
+
+
+def test_procurement_with_budget_does_not_recommend_unpriced_products() -> None:
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(
+            products=[
+                ProductContext(
+                    product_id=1,
+                    product_name="Rice",
+                    unit="kg",
+                    current_stock=0,
+                    low_stock_threshold=10,
+                )
+            ],
+            available_budget=50,
+        ),
+        {},
+    )
+
+    recommendation = response["recommendations"][0]
+    assert recommendation.suggested_quantity == 0
+    assert recommendation.recommendation_type == "budget_constrained"
+    assert "no valid purchase price" in recommendation.reason
+
+
 def test_procurement_with_lead_time_and_demand() -> None:
     start = date(2026, 1, 1)
     observations = [

@@ -80,6 +80,85 @@ def test_forecast_deterministic_analytical_behavior() -> None:
     assert result1["evaluation_metrics"] == result2["evaluation_metrics"]
 
 
+def test_forecast_metrics_use_chronological_holdout_and_baseline() -> None:
+    start = date(2026, 1, 1)
+    observations = [
+        DemandObservation(date=start + timedelta(days=index), quantity=10.0 + index)
+        for index in range(20)
+    ]
+    response = demand_forecast(DemandForecastRequest(
+        product=ProductContext(
+            product_id=1,
+            product_name="Rice",
+            unit="kg",
+            current_stock=10,
+            low_stock_threshold=5,
+        ),
+        horizon_days=7,
+        observations=observations,
+    ))
+
+    metrics = response["evaluation_metrics"]
+    assert metrics["mae"] == 0
+    assert metrics["rmse"] == 0
+    assert metrics["baseline_mae"] > metrics["mae"]
+    assert metrics["baseline_rmse"] > metrics["rmse"]
+    assert "chronological observations as a holdout" in response["reason"]
+    assert response["accuracy_status"] == "unvalidated_predictive_accuracy"
+
+
+def test_forecast_backtests_constant_trend_and_volatile_patterns() -> None:
+    start = date(2026, 1, 1)
+    patterns = {
+        "constant": [20.0] * 30,
+        "trend": [float(index) + 5.0 for index in range(30)],
+        "volatile": [10.0 if index % 2 == 0 else 30.0 for index in range(30)],
+    }
+
+    for product_id, (name, quantities) in enumerate(patterns.items(), start=1):
+        response = demand_forecast(DemandForecastRequest(
+            product=ProductContext(
+                product_id=product_id,
+                product_name=name,
+                unit="each",
+                current_stock=10,
+                low_stock_threshold=5,
+            ),
+            horizon_days=7,
+            observations=[
+                DemandObservation(date=start + timedelta(days=index), quantity=quantity)
+                for index, quantity in enumerate(quantities)
+            ],
+        ))
+        metrics = response["evaluation_metrics"]
+        assert metrics["mae"] is not None
+        assert metrics["rmse"] is not None
+        assert metrics["baseline_mae"] is not None
+        assert metrics["baseline_rmse"] is not None
+        assert response["accuracy_status"] == "unvalidated_predictive_accuracy"
+
+
+def test_forecast_counts_no_sale_days_as_zero_demand() -> None:
+    start = date(2026, 1, 1)
+    response = demand_forecast(DemandForecastRequest(
+        product=ProductContext(
+            product_id=1,
+            product_name="Oil",
+            unit="L",
+            current_stock=10,
+            low_stock_threshold=5,
+        ),
+        horizon_days=1,
+        observations=[
+            DemandObservation(date=start, quantity=10),
+            DemandObservation(date=start + timedelta(days=2), quantity=10),
+        ],
+    ))
+
+    assert response["data_sufficiency"] == "insufficient"
+    assert abs(response["predicted_total_quantity"] - (20 / 3)) < 0.0001
+
+
 def test_forecast_api_input_validation() -> None:
     # Invalid horizon (must be between 1 and 365)
     response = client.post("/api/v1/ai/demand-forecast", json={

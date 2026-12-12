@@ -10,6 +10,7 @@ class ProductContext(BaseModel):
     sku: str | None = Field(default=None, max_length=100)
     unit: str = Field(min_length=1, max_length=32)
     current_stock: float = Field(ge=0)
+    on_order_quantity: float = Field(default=0, ge=0)
     low_stock_threshold: float = Field(ge=0)
     purchase_price: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=None, ge=1, le=365)
@@ -64,12 +65,14 @@ class DemandForecastResponse(BaseModel):
     data_sufficiency: Literal["sufficient", "limited", "insufficient"]
     model_or_rule: str
     evaluation_metrics: dict[str, float | None]
+    accuracy_status: Literal["unvalidated_predictive_accuracy"]
     reason: str
 
 
 class ProcurementRecommendationsRequest(BaseModel):
     products: list[ProductContext] = Field(max_length=500)
     horizon_days: int = Field(default=30, ge=1, le=365)
+    available_budget: float | None = Field(default=None, ge=0)
     observations: dict[str, list[DemandObservation]] = Field(default_factory=dict)
 
 

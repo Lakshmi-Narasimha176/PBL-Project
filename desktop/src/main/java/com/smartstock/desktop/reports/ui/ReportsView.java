@@ -39,6 +39,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
+import javafx.print.PrinterJob;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 
@@ -81,9 +82,12 @@ public final class ReportsView extends VBox {
         filters.setAlignment(Pos.CENTER_LEFT);
         Button export = new Button("Export current table CSV");
         export.setOnAction(event -> exportCurrent());
+        Button print = new Button("Print current report");
+        print.setOnAction(event -> printCurrent());
+        print.setId("reports-print-button");
         exportTable.getSelectionModel().selectFirst();
         exportTable.setPromptText("Choose report table");
-        HBox actions = new HBox(12, filters, exportTable, export);
+        HBox actions = new HBox(12, filters, exportTable, export, print);
         actions.setAlignment(Pos.CENTER_LEFT);
         status.setWrapText(true);
         status.setId("reports-status");
@@ -119,7 +123,8 @@ public final class ReportsView extends VBox {
                 column("Purchases", ReportsInfo.Daily::count));
         columns(suppliers, column("Supplier", ReportsInfo.SupplierPurchases::supplier), column("Recorded purchase value", r -> r.amount()),
                 column("Purchases", ReportsInfo.SupplierPurchases::count));
-        columns(inventory, column("Product", InventoryRow::name), column("Available stock", InventoryRow::stock),
+        columns(inventory, column("Product", InventoryRow::name), column("SKU", InventoryRow::sku),
+                column("Available stock", InventoryRow::stock),
                 column("Purchase cost / unit", r -> r.unitCost() == null ? "Unavailable" : r.unitCost()),
                 column("Stock valuation", r -> r.valuation() == null ? "Unavailable" : r.valuation()),
                 column("Status", InventoryRow::status));
@@ -258,7 +263,7 @@ public final class ReportsView extends VBox {
                     BigDecimal unitCost = product.purchasePrice();
                     BigDecimal valuation = unitCost == null ? null
                             : stock.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
-                    return new InventoryRow(product.name(), stock, unitCost, valuation,
+                    return new InventoryRow(product.name(), product.sku() == null ? "" : product.sku(), stock, unitCost, valuation,
                             product.lowStock() ? "Low stock" : "Available");
                 }).toList();
         inventory.setItems(FXCollections.observableArrayList(inventoryRows));
@@ -339,6 +344,28 @@ public final class ReportsView extends VBox {
         }
     }
 
+    private void printCurrent() {
+        PrinterJob job = PrinterJob.createPrinterJob();
+        if (job == null) {
+            status.setText("Could not print reports: no printer is available.");
+            return;
+        }
+        if (job.showPrintDialog(getScene() == null ? null : getScene().getWindow())) {
+            try {
+                boolean printed = job.printPage(tabs);
+                if (!printed) {
+                    status.setText("Could not print the current report.");
+                    return;
+                }
+                status.setText("Sent the current report to the printer.");
+            } catch (RuntimeException exception) {
+                status.setText("Could not print reports: " + rootMessage(exception));
+            } finally {
+                job.endJob();
+            }
+        }
+    }
+
     private static BigDecimal zero(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }
     private static String money(BigDecimal value) {
         return java.text.NumberFormat.getCurrencyInstance(new Locale("en", "IN")).format(value);
@@ -350,7 +377,7 @@ public final class ReportsView extends VBox {
         return root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage();
     }
 
-    private record InventoryRow(String name, BigDecimal stock, BigDecimal unitCost, BigDecimal valuation, String status) {}
+    private record InventoryRow(String name, String sku, BigDecimal stock, BigDecimal unitCost, BigDecimal valuation, String status) {}
     private record ProfitRow(String name, String revenue, String cost, String profit) {}
     private record ColumnDef<T>(String title, Function<T, ?> value) {}
 }

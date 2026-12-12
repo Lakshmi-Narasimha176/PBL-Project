@@ -1,9 +1,11 @@
 package com.smartstock.ai;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
+import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.SaleItemRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -21,14 +24,17 @@ public class AiIntegrationService {
     private final AiClient aiClient;
     private final ProductCatalogService productCatalogService;
     private final SaleItemRepository saleItemRepository;
+    private final PurchaseItemRepository purchaseItemRepository;
 
     public AiIntegrationService(
             AiClient aiClient,
             ProductCatalogService productCatalogService,
-            SaleItemRepository saleItemRepository) {
+            SaleItemRepository saleItemRepository,
+            PurchaseItemRepository purchaseItemRepository) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
+        this.purchaseItemRepository = purchaseItemRepository;
     }
 
     public AiDtos.StatusResponse status() {
@@ -82,15 +88,20 @@ public class AiIntegrationService {
         }
 
         List<ProductResponse> products = productCatalogService.listProducts(principal, null);
+        Map<Long, BigDecimal> outstandingByProduct = purchaseItemRepository.outstandingQuantitiesByShop(
+                        principal.shopId(),
+                        List.of(PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED))
+                .stream()
+                .collect(Collectors.toMap(
+                        row -> ((Number) row[0]).longValue(),
+                        row -> (BigDecimal) row[1]));
         List<Map<String, Object>> contexts = new ArrayList<>();
         for (ProductResponse product : products) {
-            AiDtos.ProductContext context = productContext(product);
+            AiDtos.ProductContext context = productContext(
+                    product, outstandingByProduct.getOrDefault(product.id(), BigDecimal.ZERO));
             Map<String, Object> map = asProductContextMap(context);
             if (request != null && request.leadTimeDays() != null) {
                 map.put("lead_time_days", request.leadTimeDays());
-            }
-            if (request != null && request.availableBudget() != null) {
-                map.put("budget", decimalText(request.availableBudget()));
             }
             contexts.add(map);
         }
@@ -109,6 +120,10 @@ public class AiIntegrationService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
+        payload.put("available_budget",
+                request == null || request.availableBudget() == null
+                        ? null
+                        : decimalText(request.availableBudget()));
         payload.put("observations", observationsByProduct);
         return aiClient.post(
                 "/api/v1/ai/procurement-recommendations",
@@ -117,12 +132,17 @@ public class AiIntegrationService {
     }
 
     private AiDtos.ProductContext productContext(ProductResponse product) {
+        return productContext(product, BigDecimal.ZERO);
+    }
+
+    private AiDtos.ProductContext productContext(ProductResponse product, BigDecimal onOrderQuantity) {
         return new AiDtos.ProductContext(
                 product.id(),
                 product.name(),
                 product.sku(),
                 product.unit(),
                 product.currentStock(),
+                onOrderQuantity,
                 product.lowStockThreshold(),
                 product.purchasePrice(),
                 null,
@@ -136,6 +156,7 @@ public class AiIntegrationService {
         map.put("sku", context.sku());
         map.put("unit", context.unit());
         map.put("current_stock", decimalText(context.currentStock()));
+        map.put("on_order_quantity", decimalText(context.onOrderQuantity()));
         map.put("low_stock_threshold", decimalText(context.lowStockThreshold()));
         map.put("purchase_price", context.purchasePrice() == null ? null : decimalText(context.purchasePrice()));
         map.put("lead_time_days", context.leadTimeDays());

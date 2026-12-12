@@ -116,4 +116,20 @@ describe('ReportsPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Reports service unavailable.');
     expect(screen.queryByText('Billed sales total')).not.toBeInTheDocument();
   });
+
+  it('shows an invalid-range error and does not call report APIs', async () => {
+    vi.mocked(getReports).mockResolvedValue(reports);
+    vi.mocked(getProducts).mockResolvedValue(products);
+
+    render(<MemoryRouter><ReportsPage /></MemoryRouter>);
+    const from = await screen.findByLabelText('From date (UTC)');
+    const to = screen.getByLabelText('To date (UTC)');
+    await screen.findByRole('heading', { name: 'Sales report' });
+    const callsBeforeInvalidRange = vi.mocked(getReports).mock.calls.length;
+    fireEvent.change(to, { target: { value: '2026-01-01' } });
+    fireEvent.change(from, { target: { value: '2026-02-01' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a valid date range.');
+    expect(vi.mocked(getReports)).toHaveBeenCalledTimes(callsBeforeInvalidRange);
+  });
 });

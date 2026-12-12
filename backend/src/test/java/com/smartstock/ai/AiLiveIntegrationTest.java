@@ -98,6 +98,7 @@ class AiLiveIntegrationTest {
                 .andExpect(jsonPath("$.forecast_horizon_days").value(7))
                 .andExpect(jsonPath("$.data_sufficiency").value("insufficient"))
                 .andExpect(jsonPath("$.model_or_rule").value("baseline_recent_average"))
+                .andExpect(jsonPath("$.accuracy_status").value("unvalidated_predictive_accuracy"))
                 .andExpect(jsonPath("$.predicted_total_quantity").value(0));
 
         mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
@@ -110,7 +111,7 @@ class AiLiveIntegrationTest {
                 .andExpect(jsonPath("$.recommendations[0].product_id").value(product.getId()))
                 .andExpect(jsonPath("$.recommendations[0].data_sufficiency").value("insufficient"))
                 .andExpect(jsonPath("$.recommendations[0].recommendation_type").value("budget_constrained"))
-                .andExpect(jsonPath("$.recommendations[0].suggested_quantity").value(2.6667));
+                .andExpect(jsonPath("$.recommendations[0].suggested_quantity").value(2.6666));
     }
 
     private String token() {

@@ -126,7 +126,8 @@ class AiControllerTest {
         when(aiIntegrationService.demandForecast(eq(OWNER), any()))
                 .thenReturn(new AiDtos.DemandForecastResponse(
                         1L, 30, List.of(new BigDecimal("2.5")), new BigDecimal("75.0"),
-                        "low", "high", "sufficient", "linear_regression", Collections.emptyMap(), "Clear trend"));
+                        "low", "high", "sufficient", "linear_regression", Collections.emptyMap(),
+                        "unvalidated_predictive_accuracy", "Clear trend"));
 
         mockMvc.perform(post("/api/v1/ai/demand-forecast")
                         .header("Authorization", "Bearer " + token())

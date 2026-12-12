@@ -301,6 +301,7 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                             detailLabel("Predicted total", decimal(response.predictedTotalQuantity())),
                             detailLabel("Confidence", response.confidence()),
                             detailLabel("Data sufficiency", response.dataSufficiency()),
+                            detailLabel("Accuracy status", response.accuracyStatus()),
                             detailLabel("Uncertainty", response.uncertainty()),
                             detailLabel("Explanation", response.reason()));
                 });

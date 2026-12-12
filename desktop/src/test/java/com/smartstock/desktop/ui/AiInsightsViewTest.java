@@ -219,7 +219,8 @@ class AiInsightsViewTest {
             return CompletableFuture.completedFuture(
                     new AiDtos.DemandForecastResponse(
                             1L, 30, BigDecimal.valueOf(50.0),
-                            "none", "medium", "sufficient", "linear_regression_time_trend", "Trend observed"));
+                            "none", "medium", "sufficient", "linear_regression_time_trend",
+                            "unvalidated_predictive_accuracy", "Trend observed"));
         }
 
         @Override

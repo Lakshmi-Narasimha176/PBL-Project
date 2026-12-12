@@ -108,6 +108,7 @@ class ReportsLiveE2ETest {
         assertEquals(todaySales.count(), displayed.count());
         assertEquals(1, daily.getItems().stream().mapToLong(ReportsInfo.Daily::count).sum());
         assertNotNull(findNode(reports, "reports-export-table"));
+        assertNotNull(findNode(reports, "reports-print-button"));
 
         runOnFxThread(() -> {
             dashboard.close();
