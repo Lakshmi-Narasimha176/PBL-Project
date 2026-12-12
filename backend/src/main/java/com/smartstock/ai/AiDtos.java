@@ -9,6 +9,7 @@ import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDate;
 
 public final class AiDtos {
     private AiDtos() {
@@ -60,8 +61,23 @@ public final class AiDtos {
             BigDecimal forecastDemand,
             String reason,
             String confidence,
-            @JsonProperty("data_sufficiency")
-            String dataSufficiency) {
+            @JsonProperty("data_sufficiency") String dataSufficiency,
+            @JsonProperty("predicted_stockout_date") LocalDate predictedStockoutDate,
+            @JsonProperty("movement_status") String movementStatus,
+            @JsonProperty("excess_quantity") BigDecimal excessQuantity,
+            @JsonProperty("expiry_risk_quantity") BigDecimal expiryRiskQuantity,
+            @JsonProperty("estimated_wastage_cost") BigDecimal estimatedWastageCost,
+            @JsonProperty("expiry_risks") List<Map<String, Object>> expiryRisks,
+            @JsonProperty("actionable_alerts") List<String> actionableAlerts,
+            @JsonProperty("capi_risk_cost") BigDecimal capiRiskCost) {
+        public InventoryRisk(Long productId, String productName, String sku, String unit,
+                BigDecimal currentStock, BigDecimal lowStockThreshold, String riskType,
+                BigDecimal stockCoverageDays, BigDecimal forecastDemand, String reason,
+                String confidence, String dataSufficiency) {
+            this(productId, productName, sku, unit, currentStock, lowStockThreshold, riskType,
+                    stockCoverageDays, forecastDemand, reason, confidence, dataSufficiency,
+                    null, "unknown", null, BigDecimal.ZERO, null, List.of(), List.of(), null);
+        }
     }
 
     public record InventoryInsightsResponse(

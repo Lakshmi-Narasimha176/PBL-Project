@@ -21,8 +21,16 @@ class DemandObservation(BaseModel):
     quantity: float = Field(ge=0)
 
 
+class InventoryBatchContext(BaseModel):
+    batch_number: str | None = Field(default=None, max_length=100)
+    expiry_date: date
+    quantity: float = Field(ge=0)
+
+
 class InventoryInsightsRequest(BaseModel):
     products: list[ProductContext] = Field(max_length=500)
+    observations: dict[str, list[DemandObservation]] = Field(default_factory=dict)
+    batches: dict[str, list[InventoryBatchContext]] = Field(default_factory=dict)
 
 
 class InventoryRisk(BaseModel):
@@ -38,6 +46,14 @@ class InventoryRisk(BaseModel):
     reason: str
     confidence: Literal["high", "medium", "low"]
     data_sufficiency: Literal["sufficient", "limited", "insufficient"]
+    predicted_stockout_date: date | None = None
+    movement_status: Literal["fast_moving", "steady", "slow_moving", "non_moving", "unknown"] = "unknown"
+    excess_quantity: float | None = None
+    expiry_risk_quantity: float = 0
+    estimated_wastage_cost: float | None = None
+    expiry_risks: list[dict] = Field(default_factory=list)
+    actionable_alerts: list[str] = Field(default_factory=list)
+    capi_risk_cost: float | None = None
 
 
 class InventoryInsightsResponse(BaseModel):
@@ -63,7 +79,7 @@ class DemandForecastResponse(BaseModel):
     confidence: Literal["high", "medium", "low"]
     data_sufficiency: Literal["sufficient", "limited", "insufficient"]
     model_or_rule: str
-    evaluation_metrics: dict[str, float | None]
+    evaluation_metrics: dict[str, float | None | dict[str, float | None]]
     reason: str
 
 

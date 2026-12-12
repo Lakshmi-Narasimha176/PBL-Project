@@ -3,6 +3,8 @@ package com.smartstock.desktop.api;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Map;
 import java.util.List;
 
 public final class AiDtos {
@@ -26,7 +28,23 @@ public final class AiDtos {
             @JsonAlias("forecast_demand") BigDecimal forecastDemand,
             String reason,
             String confidence,
-            @JsonAlias("data_sufficiency") String dataSufficiency) {
+            @JsonAlias("data_sufficiency") String dataSufficiency,
+            @JsonAlias("stock_coverage_days") BigDecimal stockCoverageDays,
+            @JsonAlias("predicted_stockout_date") LocalDate predictedStockoutDate,
+            @JsonAlias("movement_status") String movementStatus,
+            @JsonAlias("excess_quantity") BigDecimal excessQuantity,
+            @JsonAlias("expiry_risk_quantity") BigDecimal expiryRiskQuantity,
+            @JsonAlias("estimated_wastage_cost") BigDecimal estimatedWastageCost,
+            @JsonAlias("expiry_risks") List<Map<String, Object>> expiryRisks,
+            @JsonAlias("actionable_alerts") List<String> actionableAlerts,
+            @JsonAlias("capi_risk_cost") BigDecimal capiRiskCost) {
+        public InventoryRisk(Long productId, String productName, String sku, String unit,
+                BigDecimal currentStock, BigDecimal lowStockThreshold, String riskType,
+                BigDecimal forecastDemand, String reason, String confidence, String dataSufficiency) {
+            this(productId, productName, sku, unit, currentStock, lowStockThreshold, riskType,
+                    forecastDemand, reason, confidence, dataSufficiency, null, null, "unknown",
+                    null, BigDecimal.ZERO, null, List.of(), List.of(), null);
+        }
     }
 
     public record InventoryInsightsResponse(

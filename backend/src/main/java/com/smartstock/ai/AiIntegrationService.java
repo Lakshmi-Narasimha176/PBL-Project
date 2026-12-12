@@ -2,9 +2,11 @@ package com.smartstock.ai;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.entities.SaleItem;
+import com.smartstock.entities.InventoryBatch;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
 import com.smartstock.repositories.SaleItemRepository;
+import com.smartstock.repositories.InventoryBatchRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneOffset;
@@ -15,20 +17,30 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class AiIntegrationService {
     private final AiClient aiClient;
     private final ProductCatalogService productCatalogService;
     private final SaleItemRepository saleItemRepository;
+    private final InventoryBatchRepository inventoryBatchRepository;
 
+    @Autowired
     public AiIntegrationService(
             AiClient aiClient,
             ProductCatalogService productCatalogService,
-            SaleItemRepository saleItemRepository) {
+            SaleItemRepository saleItemRepository,
+            InventoryBatchRepository inventoryBatchRepository) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
+        this.inventoryBatchRepository = inventoryBatchRepository;
+    }
+
+    public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
+            SaleItemRepository saleItemRepository) {
+        this(aiClient, productCatalogService, saleItemRepository, null);
     }
 
     public AiDtos.StatusResponse status() {
@@ -41,9 +53,34 @@ public class AiIntegrationService {
                 .map(this::productContext)
                 .map(context -> asProductContextMap(context))
                 .toList();
+        Map<String, Object> observations = new LinkedHashMap<>();
+        List<SaleItem> inventorySales = saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(principal.shopId());
+        for (SaleItem item : inventorySales == null ? List.<SaleItem>of() : inventorySales) {
+            String key = item.getProduct().getId().toString();
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> daily = (List<Map<String, Object>>) observations.computeIfAbsent(key, ignored -> new ArrayList<Map<String, Object>>());
+            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC).format(DateTimeFormatter.ISO_LOCAL_DATE);
+            mergeObservation(daily, day, item.getQuantity());
+        }
+        Map<String, Object> batches = new LinkedHashMap<>();
+        for (InventoryBatch batch : inventoryBatchRepository == null ? List.<InventoryBatch>of()
+                : inventoryBatchRepository.findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO)) {
+            String key = batch.getProduct().getId().toString();
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> productBatches = (List<Map<String, Object>>) batches.computeIfAbsent(key, ignored -> new ArrayList<Map<String, Object>>());
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("batch_number", batch.getBatchNumber());
+            item.put("expiry_date", batch.getExpiryDate().toString());
+            item.put("quantity", decimalText(batch.getQuantity()));
+            productBatches.add(item);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("products", contexts);
+        payload.put("observations", observations);
+        payload.put("batches", batches);
         return aiClient.post(
                 "/api/v1/ai/inventory-insights",
-                Map.of("products", contexts),
+                payload,
                 AiDtos.InventoryInsightsResponse.class);
     }
 

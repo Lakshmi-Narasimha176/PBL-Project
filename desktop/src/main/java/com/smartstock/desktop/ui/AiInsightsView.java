@@ -371,13 +371,22 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                         + response.lowStockCount() + " low stock · "
                         + response.outOfStockCount() + " out of stock"));
         for (AiDtos.InventoryRisk risk : response.risks()) {
-            if (!"healthy".equals(risk.riskType())) {
+            if (!"healthy".equals(risk.riskType())
+                    || (risk.actionableAlerts() != null && !risk.actionableAlerts().isEmpty())
+                    || (risk.movementStatus() != null && !"steady".equals(risk.movementStatus())
+                            && !"unknown".equals(risk.movementStatus()))) {
                 inventoryCards.getChildren().add(summaryCard(
                         risk.productName() + " — " + risk.riskType().replace('_', ' '),
                         "Stock " + decimal(risk.currentStock())
                                 + " " + risk.unit()
                                 + " · Threshold " + decimal(risk.lowStockThreshold())
+                                + (risk.stockCoverageDays() == null ? "" : " · Coverage " + decimal(risk.stockCoverageDays()) + " days")
+                                + (risk.predictedStockoutDate() == null ? "" : " · Possible stockout " + risk.predictedStockoutDate())
+                                + (risk.movementStatus() == null ? "" : " · Movement " + risk.movementStatus().replace('_', ' '))
+                                + (risk.excessQuantity() == null || risk.excessQuantity().signum() <= 0 ? "" : " · Excess " + decimal(risk.excessQuantity()))
+                                + (risk.estimatedWastageCost() == null ? "" : " · Potential wastage cost " + decimal(risk.estimatedWastageCost()))
                                 + ". " + risk.reason()
+                                + (risk.actionableAlerts() == null || risk.actionableAlerts().isEmpty() ? "" : " Actions: " + String.join(" ", risk.actionableAlerts()))
                                 + " Confidence: " + risk.confidence()
                                 + "; data: " + risk.dataSufficiency()));
             }

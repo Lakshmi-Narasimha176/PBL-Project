@@ -9,5 +9,6 @@ import org.springframework.data.repository.Repository;
 public interface InventoryBatchRepository extends Repository<InventoryBatch, Long> {
     InventoryBatch save(InventoryBatch batch);
     List<InventoryBatch> findAllByExpiryDateLessThanEqual(LocalDate expiryDate);
+    List<InventoryBatch> findAllByShop_IdAndQuantityGreaterThan(Long shopId, java.math.BigDecimal quantity);
     Optional<InventoryBatch> findByShop_IdAndPurchaseItemId(Long shopId, Long purchaseItemId);
 }

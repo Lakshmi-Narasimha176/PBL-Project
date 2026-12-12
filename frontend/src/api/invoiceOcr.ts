@@ -1,3 +1,9 @@
+import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { createWorker } from 'tesseract.js';
+
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
 export interface ExtractedInvoiceLine {
   productName: string;
   quantity: number;
@@ -17,4 +23,73 @@ export interface InvoiceOcrProvider {
   extract(file: File, signal: AbortSignal): Promise<InvoiceOcrExtraction>;
 }
 
-export const invoiceOcrProvider: InvoiceOcrProvider | null = null;
+async function readPdf(file: File, signal: AbortSignal): Promise<HTMLCanvasElement[]> {
+  const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
+  const pages: HTMLCanvasElement[] = [];
+  for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 5); pageNumber += 1) {
+    if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
+    const page = await pdf.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: 1.8 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+    pages.push(canvas);
+  }
+  return pages;
+}
+
+function parseInvoice(text: string): InvoiceOcrExtraction {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const invoiceNumber = text.match(/(?:invoice|bill)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9/-]{3,})/i)?.[1];
+  const rawDate = text.match(/(?:invoice\s*)?date\s*[:#-]?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})/i)?.[1];
+  const invoiceDate = rawDate ? normalizeDate(rawDate) : undefined;
+  const supplierName = lines.find((line) => line.length >= 3 && line.length <= 80
+    && !/^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\.)/i.test(line));
+  const items: ExtractedInvoiceLine[] = [];
+  for (const line of lines) {
+    // Accept a conservative table-like shape: description, quantity, unit price, line total.
+    const match = line.match(/^(.{2,}?)\s+(\d+(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s*$/i);
+    if (!match || /^(subtotal|total|tax|discount|grand total)/i.test(match[1].trim())) continue;
+    const quantity = Number(match[2]);
+    const unitCost = Number(match[3].replaceAll(',', ''));
+    if (quantity > 0 && Number.isFinite(unitCost)) {
+      items.push({ productName: match[1].trim(), quantity, unitCost });
+    }
+  }
+  return { supplierName, invoiceNumber, invoiceDate, items };
+}
+
+function normalizeDate(value: string): string | undefined {
+  const parts = value.split(/[./-]/);
+  if (parts.length !== 3) return undefined;
+  let year: number; let month: number; let day: number;
+  if (parts[0].length === 4) [year, month, day] = parts.map(Number);
+  else {
+    day = Number(parts[0]); month = Number(parts[1]); year = Number(parts[2]);
+    if (year < 100) year += year < 70 ? 2000 : 1900;
+  }
+  const result = new Date(Date.UTC(year, month - 1, day));
+  if (result.getUTCFullYear() !== year || result.getUTCMonth() !== month - 1 || result.getUTCDate() !== day) return undefined;
+  return `${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}`;
+}
+
+export const invoiceOcrProvider: InvoiceOcrProvider = {
+  async extract(file, signal) {
+    const sources: (File | HTMLCanvasElement)[] = file.type === 'application/pdf'
+      ? await readPdf(file, signal)
+      : [file];
+    const worker = await createWorker('eng');
+    try {
+      let text = '';
+      for (const source of sources) {
+        if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
+        const result = await worker.recognize(source);
+        text += `\n${result.data.text}`;
+      }
+      return parseInvoice(text);
+    } finally {
+      await worker.terminate();
+    }
+  },
+};

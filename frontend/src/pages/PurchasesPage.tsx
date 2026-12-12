@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { invoiceOcrProvider } from '../api/invoiceOcr';
@@ -292,10 +292,13 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
   const [unitCost, setUnitCost] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const ocrController = useRef<AbortController | null>(null);
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    ocrController.current?.abort();
   }, [previewUrl]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -329,26 +332,74 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     }
   }
 
-  function selectFile(event: ChangeEvent<HTMLInputElement>) {
-    setFile(event.target.files?.[0] ?? null);
+  async function selectFile(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0] ?? null;
+    ocrController.current?.abort();
+    setFile(selected);
     setError('');
+    setOcrStatus('');
+    if (!selected) return;
+    if (!selected.type.startsWith('image/') && selected.type !== 'application/pdf') {
+      setError('Choose a PDF or image file.');
+      setFile(null);
+      return;
+    }
+    if (selected.size > 20 * 1024 * 1024) {
+      setError('Invoice files must be 20 MB or smaller.');
+      setFile(null);
+      return;
+    }
+    const controller = new AbortController();
+    ocrController.current = controller;
+    setOcrStatus('Reading invoice locally…');
+    try {
+      const extraction = await invoiceOcrProvider.extract(selected, controller.signal);
+      if (controller.signal.aborted) return;
+      if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);
+      if (extraction.invoiceDate) setInvoiceDate(extraction.invoiceDate);
+      if (extraction.supplierName) {
+        const supplier = suppliers.find((item) => item.name.toLowerCase().includes(extraction.supplierName!.toLowerCase())
+          || extraction.supplierName!.toLowerCase().includes(item.name.toLowerCase()));
+        if (supplier) setSupplierId(String(supplier.id));
+      }
+      const item = extraction.items[0];
+      if (item) {
+        const normalizedName = item.productName.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const match = products.find((product) => {
+          const name = product.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+          return name === normalizedName || name.includes(normalizedName) || normalizedName.includes(name);
+        });
+        if (match) setProductId(String(match.id));
+        setQuantity(item.quantity);
+        setUnitCost(item.unitCost);
+      }
+      const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
+        .filter(Boolean).length + extraction.items.length;
+      setOcrStatus(fields ? `Read suggestions from ${extraction.items.length} item line(s). Verify every field before saving.`
+        : 'No fields could be read reliably. Enter invoice details manually.');
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setOcrStatus('');
+        setError(reason instanceof Error ? `Could not read this invoice: ${reason.message}` : 'Could not read this invoice. Enter details manually.');
+      }
+    }
   }
 
   return (
     <section className="workspace">
       <div className="page-heading"><div><p className="eyebrow">Invoice preparation</p><h1>Review invoice</h1>
-        <p className="intro">OCR is not connected. No information is extracted automatically; enter and verify invoice details manually.</p></div>
+        <p className="intro">Read invoice suggestions locally, then verify every field before creating a draft.</p></div>
         <button className="button button-secondary" type="button" onClick={onBack}>Back to history</button>
       </div>
       <div className="notice notice-info">
-        The selected file is previewed locally in this browser only and is not uploaded or stored.
-        {invoiceOcrProvider ? ' The configured OCR provider can supply suggestions for review.' : ' No OCR provider is configured; all fields below must be entered and checked manually.'}
+        The invoice file is processed in this browser and is not uploaded or stored. OCR suggestions can be incomplete or incorrect; verify all details against the original.
       </div>
       <div className="ocr-grid">
         <section className="panel">
           <h2>Invoice document</h2>
-          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={selectFile} /></label>
+          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
+          {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
           {file && previewUrl && file.type.startsWith('image/') && <img className="invoice-preview" src={previewUrl} alt="Selected invoice preview" />}
           {file && file.type === 'application/pdf' && <object className="invoice-preview pdf-preview" data={previewUrl} type="application/pdf" aria-label="Selected PDF invoice preview">
             <a href={previewUrl} target="_blank" rel="noreferrer">Open invoice PDF in a new tab</a>

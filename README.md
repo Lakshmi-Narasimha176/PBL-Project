@@ -109,11 +109,11 @@ The authenticated Settings workspace in React and JavaFX reads and saves shop na
 ## AI Model Capabilities & Limitations
 
 The live FastAPI endpoints currently implement:
-- **Inventory insights**: classifies products from current stock and configured low-stock thresholds. It does not calculate expiry risk, wastage, or stock coverage.
-- **Demand forecast**: aggregates observations by date. Fewer than 14 observed dates returns a recent-average baseline with low confidence; otherwise a linear regression over the ordered observations is used.
+- **Inventory insights**: calculates stock coverage and a potential stockout date from recent sales, flags slow/non-moving and excess stock, evaluates expiring batch risk and estimated wastage, and produces actionable alerts. Batch and sales context is aggregated by the authenticated shop in Spring Boot.
+- **Demand forecast**: aggregates daily observations, fills gaps as zero demand, and evaluates a chronological holdout against a trailing-mean baseline using MAE, RMSE, and WAPE before refitting on all history for the future forecast.
 - **Procurement recommendations**: uses the threshold gap when history is insufficient. With sufficient observations it estimates lead-time demand and adds a buffer based on the model's training residual RMSE. When supplied, budget and purchase price cap the suggested quantity.
 
-The separate `app.services.capi` module contains a cost-breakdown utility and context extension points, but the live API does not call them or optimize the documented weighted procurement/holding/stockout/wastage objective. Forecast MAE/RMSE/WAPE are calculated on the same observations used to fit the regression; they are training-fit diagnostics, not held-out accuracy. No real-history chronological backtest has been completed, so predictive accuracy remains unvalidated. See `ai-service/README.md` for data and model limitations.
+Inventory risk now feeds the CAPI weighted-cost evaluator when required verified inputs are available. It evaluates current exposure at zero incremental order quantity; it does not optimize order quantity. Forecast metrics are chronological holdout diagnostics against a trailing-mean baseline, not real-world validation. Representative historical shop data and segment/festival/multi-horizon validation remain pending. See `ai-service/README.md` for known limits, including batch quantities not being decremented as sales occur.
 
 ## Security and Data Isolation
 

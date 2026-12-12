@@ -50,17 +50,17 @@ Health check endpoints:
 
 ## Implemented analytical behavior
 
-- **Inventory insights** classify each product as out of stock, approaching its configured threshold, or healthy. This endpoint does not calculate forecast demand, stock coverage, expiry risk, or wastage.
-- **Demand forecast** groups duplicate observations by date. Fewer than 14 observed dates returns a recent-average baseline with low confidence and `data_sufficiency="insufficient"`. With at least 14 dates, it fits a linear regression over the ordered observation sequence.
+- **Inventory insights** computes 30-day calendar demand rate, stock coverage and an estimated stockout date when demand is positive. It flags slow and non-moving products, excess above a 90-day demand estimate, batch expiry within 30 days, estimated expiry wastage, and actionable alerts. It receives shop-scoped sales and batch context from Spring Boot.
+- **Demand forecast** aggregates duplicate dates and fills unobserved dates between the first and last transaction with zero demand. Fewer than 14 daily observations returns a trailing mean baseline with low confidence. Otherwise the final chronological holdout is evaluated against a training-window trailing-7-day-mean baseline; MAE, RMSE, and WAPE are reported for that holdout, and the production forecast is refit on all supplied history.
 - **Procurement recommendations** use a fixed threshold gap when history is insufficient. Otherwise they estimate lead-time demand and add a buffer based on the model's training residual RMSE. If both budget and purchase price are available, the suggested quantity is capped by the affordable quantity.
 
-The service currently does **not** implement the documented CAPI weighted-cost optimization, expiry/wastage optimization, seasonal effects, supplier reliability, or actual stock-coverage calculations. `app.services.capi` contains extension points, not logic used by these HTTP endpoints.
+Inventory CAPI risk cost uses the transparent weighted objective in `app.services.capi` when purchase price, forecast demand, and batch-derived wastage inputs are available. It reports a risk evaluation at zero additional order quantity; it is not a search for an optimal order quantity. Seasonal and festival effects and supplier reliability are not modeled. Batch quantities are received quantities because the current batch ledger does not decrement quantities as sales occur; expiry exposure can therefore overstate remaining batch stock.
 
 ## Evaluation limitations
 
-The forecast's MAE, RMSE, and WAPE are calculated from residuals on the same observations used to fit the regression. They are training-fit diagnostics, not held-out forecast accuracy. No chronological backtest against actual historical shop data has been completed, so predictive accuracy is unvalidated. Confidence and data-sufficiency labels describe input volume and must not be interpreted as measured accuracy.
+The reported forecast metrics are chronological holdout diagnostics for this request's supplied history and horizon, compared with a trailing-mean baseline. They are not a representative real-world validation study. No representative multi-shop historical dataset, stable/seasonal/volatile segment study, festival-specific evaluation, or multi-horizon aggregate report has been completed. Accuracy remains unvalidated for deployment; confidence and data-sufficiency labels describe input volume, not measured accuracy. The holdout excludes its future sales from model fitting, while the returned future forecast is fitted on all observations supplied up to the request cutoff.
 
-To establish predictive performance, evaluate against real historical records using a chronological holdout period, report the dataset and time range, and compare with a simple baseline. Do not use fabricated history to claim accuracy.
+To establish predictive performance, run rolling-origin backtests on representative real historical records across stable, seasonal, volatile, festival, and multiple-horizon cases; report dataset coverage, time range, per-segment and aggregate metrics against the same trailing-mean baseline, and document limitations. Do not use fabricated history to claim accuracy.
 
 ## Running Tests
 
