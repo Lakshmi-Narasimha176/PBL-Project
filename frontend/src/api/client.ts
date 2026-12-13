@@ -29,6 +29,35 @@ export interface Product {
   lowStock: boolean;
 }
 
+export interface ProductRequest {
+  name: string;
+  sku: string | null;
+  category: string | null;
+  unit: string;
+  purchasePrice: number;
+  sellingPrice: number | null;
+  lowStockThreshold: number;
+}
+
+export interface Sale {
+  id: number;
+  soldAt: string;
+  subtotal: number;
+  discountAmount: number;
+  taxRate: number;
+  taxAmount: number;
+  totalAmount: number;
+  paymentMethod: string | null;
+  items: { productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
+}
+
+export interface SaleRequest {
+  items: { productId: number; quantity: number; unitPrice: number }[];
+  discountAmount: number;
+  taxRate: number;
+  paymentMethod: string;
+}
+
 export interface ProductFestivalEvent {
   id: number;
   eventName: string;
@@ -430,8 +459,35 @@ export function getReports(from: string, to: string, signal?: AbortSignal): Prom
   return request(`/reports?${params.toString()}`, { signal });
 }
 
-export function getProducts(signal?: AbortSignal): Promise<Product[]> {
-  return request('/products', { signal });
+export function getProducts(signal?: AbortSignal, search?: string): Promise<Product[]> {
+  const query = search?.trim() ? `?${new URLSearchParams({ search: search.trim() })}` : '';
+  return request(`/products${query}`, { signal });
+}
+
+export function createProduct(input: ProductRequest & { openingStock: number }): Promise<Product> {
+  return request('/products', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function updateProduct(id: number, input: ProductRequest): Promise<Product> {
+  return request(`/products/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+}
+
+export function deactivateProduct(id: number): Promise<Product> {
+  return request(`/products/${id}/deactivate`, { method: 'PATCH' });
+}
+
+export function adjustProductStock(id: number, quantityDelta: number, reason: string): Promise<unknown> {
+  return request(`/inventory/products/${id}/adjustments`, {
+    method: 'POST', body: JSON.stringify({ quantityDelta, reason }),
+  });
+}
+
+export function createSale(input: SaleRequest): Promise<Sale> {
+  return request('/sales', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export function getSales(page = 0, size = 20, signal?: AbortSignal): Promise<Page<Sale>> {
+  return request(`/sales?page=${page}&size=${size}`, { signal });
 }
 
 export function mapProductMarketCommodity(productId: number, commodity: string): Promise<Product> {

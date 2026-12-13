@@ -116,3 +116,13 @@ Market-data and geocoding HTTP clients now use a 3-second connect timeout and 5-
 - JavaFX desktop: **142 tests**, 0 failures, 0 errors; 7 skipped.
 
 This is automated verification, not a complete live owner workflow. The repository contains no deployment manifest or configured production target. The local backend, frontend, and AI service ports were not listening, so live React-to-Spring-to-AI and JavaFX-to-backend journeys were not rerun. MySQL accepted a local TCP connection, but the dedicated test database credentials and opt-in integration flag were absent; no integration test was pointed at the application database. Production deployment and operational checks therefore remain pending.
+
+## Web product and sales parity work (2026-12-13)
+
+The audit baseline was branch `feature/billing-api-integration`, commit `281c519`, clean working tree. The initial React app exposed product reads to other screens but lacked a catalogue workspace and sales/billing route. The shared Spring APIs and JavaFX product/billing flows already existed.
+
+React now has a product workspace for shop-scoped search, creation with opening stock, full product edits, deactivation, and audited stock adjustments. Product price edits are explicit; saving a purchase cost does not change the selling price implicitly. React now also has a sales workspace using the shared sales endpoint for product selection, bill percentage discount, tax rate, payment method, sale history, completed bill details, and refreshed shared catalogue stock. The backend remains authoritative for validation, persistence, stock deduction and FEFO allocation. This does not add payment tender settlement fields that the existing API does not store.
+
+Automated coverage verifies the product create/edit/adjustment requests and the web sale request, discount/tax amounts, sale history response, and post-sale catalogue refresh. Frontend production build succeeds; Vite continues to report the existing large-chunk warning (PDF worker ~1.27 MB, main JS ~853 KB).
+
+The product and sales screens were not manually launched in a browser and no live sale was completed. The full React suite rerun completed with **14 passed, 0 failed, 0 skipped** across 8 files. The MySQL integration suite remains opt-in and skipped because the isolated test-schema credentials and enable flag are not configured. Cross-client persistence, FEFO batch allocation, invoice workflows, CAPI live payload inspection and production deployment remain unverified.
