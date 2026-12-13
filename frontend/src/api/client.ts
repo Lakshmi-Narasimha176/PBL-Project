@@ -410,6 +410,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       window.dispatchEvent(new Event('smartstock:unauthorized'));
     }
     const body = await response.json().catch(() => null) as { detail?: string } | null;
+    if (!body?.detail && response.status === 503) {
+      throw new Error('AI/analytics service is not reachable (503). Start the Python AI service (uvicorn on port 8000) and the Spring Boot backend, then retry.');
+    }
     throw new Error(body?.detail ?? `Request failed (${response.status})`);
   }
   if (response.status === 204) return undefined as T;
