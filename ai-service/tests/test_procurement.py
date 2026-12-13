@@ -209,6 +209,8 @@ def test_procurement_with_lead_time_and_demand() -> None:
     assert rec.recommendation_type == "replenish"
     assert rec.suggested_quantity == 35.0
     assert rec.data_sufficiency in ("limited", "sufficient")
+    # Fourteen stale observations do not qualify for confident model selection.
+    assert rec.confidence == 'low'
 
 
 def test_procurement_adds_forecast_rmse_safety_stock_for_lead_time() -> None:
@@ -304,6 +306,42 @@ def test_capi_objective_calculates_verified_expiry_wastage_risk() -> None:
 
     assert breakdown.wastage_cost == 40.0
 
+
+def test_festival_quote_budget_and_low_confidence_are_reflected_together() -> None:
+    today = date.today()
+    observations = {"91": [
+        DemandObservation(date=today - timedelta(days=offset), quantity=5.0)
+        for offset in range(59, -1, -1)
+    ]}
+    product = ProductContext(
+        product_id=91, product_name="Fresh greens", unit="kg", current_stock=0,
+        outstanding_purchase_quantity=3, low_stock_threshold=4, lead_time_days=8,
+        purchase_price=12, budget=60, expiry_risk_quantity=2,
+        festival_calendar_event="Local festival", festival_demand_factor=1.5,
+        festival_days_until=1, festival_duration_days=1, festival_confidence="low",
+        supplier_quotes=[SupplierQuoteContext(
+            supplier_id=92, supplier_name="Nearby Produce", unit_price=9,
+            available_quantity=4, lead_time_days=2, quote_date=today,
+            valid_until=today + timedelta(days=3),
+        )],
+    )
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product], horizon_days=14), observations
+    )
+    without_open_purchase = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product.model_copy(
+            update={"outstanding_purchase_quantity": 0}
+        )], horizon_days=14), observations,
+    )["recommendations"][0]
+    recommendation = response["recommendations"][0]
+    assert recommendation.confidence == "low"
+    assert recommendation.suggested_quantity <= without_open_purchase.suggested_quantity
+    assert recommendation.suggested_supplier == "Nearby Produce"
+    assert recommendation.supplier_lead_time_days == 2
+    assert recommendation.suggested_quantity <= 4
+    assert recommendation.suggested_quantity * 9 <= 60
+    assert "Local festival" in recommendation.reason
+    assert recommendation.forecast_model is not None
 
 def test_procurement_api_validation() -> None:
     response = client.post("/api/v1/ai/procurement-recommendations", json={

@@ -93,11 +93,15 @@ The trend model has lower average MAE and RMSE at all horizons; mean WAPE is wor
 ## Cross-client and release checks
 
 - JavaFX live workflow: signed in with an isolated verification owner, loaded persisted inventory, and viewed AI inventory, forecast, and procurement sections against the live backend and AI service.
-- Backend focused tests: supplier quote and AI integration test classes pass. AI service forecast and procurement tests: **17 passed**. JavaFX AI Insights tests: passed. The earlier complete backend run passed **145 tests**; the complete suite was not rerun for this report.
+- Backend focused tests: supplier quote and AI integration test classes pass. AI service full suite: **56 passed** in the current local-validation milestone. JavaFX AI Insights tests: passed. The earlier complete backend run passed **145 tests**; the complete suite was not rerun for this report.
 - React production build: `npm run build` passed. Vite reports a large JavaScript chunk (835.90 kB) and PDF worker (1,271.92 kB); code splitting is a release optimization item.
 - Fresh isolated MySQL migration verification for Flyway V1–V20 passed in the prior verification run. A new deployment was not performed in this validation pass.
 - A complete React owner workflow, full owner journey across both clients, production deployment, and live external-provider outage test remain outstanding. No representative local grocery sales history was available.
 
 ## Release assessment
 
-Builds and targeted cross-service checks are healthy. The AI Insights all-or-nothing rendering defect is addressed. On this grocery benchmark, the current linear trend forecast loses to a trailing-mean baseline on average; demand forecasts and the procurement recommendations that depend on them need further validation before their accuracy is claimed. Local small-retailer data, live provider failure behavior, a complete React and JavaFX owner journey, and production deployment remain release gates. The system is not production-verified.
+Builds and targeted cross-service checks are healthy. The AI Insights all-or-nothing rendering defect is addressed. The adaptive-selector FreshRetailNet rerun improves aggregate WAPE over the trailing-mean baseline, but per-product results are mixed and only a small subset of test windows is fully uncensored. It does not establish local small-retailer accuracy or procurement decision quality. Local retailer histories and purchasing outcomes, live provider failure behavior, a complete React and JavaFX owner journey, and production deployment remain release gates. The system is not production-verified.
+
+## Local retailer evidence and procurement decisions
+
+No anonymized local Indian retailer sales and availability records are present in this checkout, so no local retailer accuracy or purchasing-outcome claim can be made. A repeatable CSV backtest was added at [validate_local_retail.py](../ai-service/scripts/validate_local_retail.py); its data contract, chronological split, privacy handling and procurement-review fields are documented in [LOCAL_RETAIL_VALIDATION.md](LOCAL_RETAIL_VALIDATION.md). It uses the production adaptive selector on the pre-test history and scores it against the trailing-7-day baseline on a final untouched horizon, excluding stockout-constrained days. Real purchasing decision quality still requires shop-authorized decision snapshots and eventual outcomes.
