@@ -45,7 +45,7 @@ public class AiClient {
         String json;
         try {
             json = objectMapper.writeValueAsString(body);
-            log.debug("AI client POST payload to {}: {}", resolve(path), json);
+            log.debug("AI client POST to {} (request body omitted)", resolve(path));
         } catch (Exception exception) {
             throw new AiIntegrationException("Could not prepare the AI service request.", exception);
         }

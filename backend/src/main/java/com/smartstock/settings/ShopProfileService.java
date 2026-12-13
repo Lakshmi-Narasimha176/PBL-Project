@@ -28,6 +28,7 @@ public class ShopProfileService {
         this.geocoder = org.springframework.web.client.RestClient.builder()
                 .baseUrl(geocodingBaseUrl)
                 .defaultHeader("User-Agent", geocodingUserAgent)
+                .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
 

@@ -51,6 +51,7 @@ smartstock:
     encryption-key: ${INVOICE_ENCRYPTION_KEY:}
   market:
     data-gov-api-key: ${DATA_GOV_IN_API_KEY:}
+    data-gov-base-url: ${DATA_GOV_IN_BASE_URL:https://api.data.gov.in}
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:

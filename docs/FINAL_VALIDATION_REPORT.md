@@ -105,3 +105,14 @@ Builds and targeted cross-service checks are healthy. The AI Insights all-or-not
 ## Local retailer evidence and procurement decisions
 
 No anonymized local Indian retailer sales and availability records are present in this checkout, so no local retailer accuracy or purchasing-outcome claim can be made. A repeatable CSV backtest was added at [validate_local_retail.py](../ai-service/scripts/validate_local_retail.py); its data contract, chronological split, privacy handling and procurement-review fields are documented in [LOCAL_RETAIL_VALIDATION.md](LOCAL_RETAIL_VALIDATION.md). It uses the production adaptive selector on the pre-test history and scores it against the trailing-7-day baseline on a final untouched horizon, excluding stockout-constrained days. Real purchasing decision quality still requires shop-authorized decision snapshots and eventual outcomes.
+
+## Operational resilience and suite verification (2026-12-13)
+
+Market-data and geocoding HTTP clients now use a 3-second connect timeout and 5-second response timeout. AGMARKNET's base URL is configurable for controlled test environments. A local provider-503 test confirms that synchronization returns the manual-entry/CSV fallback and writes no records. Existing AI client tests exercise HTTP errors and connection refusal; AI POST debug logs omit request bodies.
+
+- Backend: **148 tests**, 0 failures, 0 errors; 21 opt-in tests skipped, including MySQL and live-AI integration suites.
+- AI service: **56 passed**.
+- React: **12 passed**; production Vite build succeeded with the existing large-chunk warning.
+- JavaFX desktop: **142 tests**, 0 failures, 0 errors; 7 skipped.
+
+This is automated verification, not a complete live owner workflow. The repository contains no deployment manifest or configured production target. The local backend, frontend, and AI service ports were not listening, so live React-to-Spring-to-AI and JavaFX-to-backend journeys were not rerun. MySQL accepted a local TCP connection, but the dedicated test database credentials and opt-in integration flag were absent; no integration test was pointed at the application database. Production deployment and operational checks therefore remain pending.

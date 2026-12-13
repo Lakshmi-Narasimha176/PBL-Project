@@ -24,11 +24,16 @@ public class MarketPriceService {
     private final String dataGovApiKey;
     private final org.springframework.web.client.RestClient dataGov;
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
-            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey) {
-        this.prices=prices; this.owners=owners; this.dataGovApiKey=dataGovApiKey;
-        this.dataGov=org.springframework.web.client.RestClient.builder().baseUrl("https://api.data.gov.in").build();
+            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
+            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
+        this.prices = prices;
+        this.owners = owners;
+        this.dataGovApiKey = dataGovApiKey;
+        this.dataGov = org.springframework.web.client.RestClient.builder()
+                .baseUrl(dataGovBaseUrl)
+                .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
+                .build();
     }
-
     @Transactional
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
