@@ -14,12 +14,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.format.DateTimeParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.UUID;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -243,6 +247,58 @@ public final class BackendApiClient implements BackendApi {
     public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> purchases(String method, String suffix, Object body) {
         return sendJson(method, "/api/v1/purchases" + suffix, body,
                 com.fasterxml.jackson.databind.JsonNode.class, true);
+    }
+
+    @Override
+    public CompletableFuture<JsonNode> uploadPurchaseInvoice(Long purchaseId, Path file) {
+        final byte[] data;
+        try {
+            if (file == null || !Files.isRegularFile(file)) {
+                return CompletableFuture.failedFuture(new IllegalArgumentException("Choose an invoice file."));
+            }
+            long size = Files.size(file);
+            if (size < 1 || size > 20L * 1024 * 1024) {
+                return CompletableFuture.failedFuture(new IllegalArgumentException("Invoice file must be between 1 byte and 20 MB."));
+            }
+            data = Files.readAllBytes(file);
+        } catch (IOException error) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Could not read the invoice file."));
+        }
+        String filename = file.getFileName().toString().replaceAll("[^A-Za-z0-9._ -]", "_");
+        if (filename.isBlank() || filename.contains("..")) filename = "invoice.pdf";
+        String contentType = filename.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf") ? "application/pdf"
+                : filename.toLowerCase(java.util.Locale.ROOT).endsWith(".png") ? "image/png" : "image/jpeg";
+        String boundary = "SmartStock-" + UUID.randomUUID();
+        ByteArrayOutputStream body = new ByteArrayOutputStream(data.length + 512);
+        try {
+            body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                    + filename + "\"\r\nContent-Type: " + contentType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            body.write(data);
+            body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException impossible) {
+            return CompletableFuture.failedFuture(impossible);
+        }
+        Optional<Session> active = activeSession();
+        if (active.isEmpty()) return CompletableFuture.failedFuture(
+                new ApiException(401, "SESSION_REQUIRED", "Please sign in to continue."));
+        HttpRequest request = HttpRequest.newBuilder(config.backendBaseUri()
+                        .resolve("/api/v1/purchases/" + purchaseId + "/invoice"))
+                .timeout(Duration.ofSeconds(30))
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + active.get().accessToken())
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> {
+                    if (response.statusCode() == 401) { logout(); unauthorizedHandler.run(); }
+                    if (response.statusCode() < 200 || response.statusCode() >= 300)
+                        throw new CompletionException(createApiException(response));
+                    try { return objectMapper.readTree(response.body()); }
+                    catch (JsonProcessingException error) {
+                        throw new CompletionException(new ApiException(502, "INVALID_BACKEND_RESPONSE",
+                                "The backend returned an invalid invoice upload response."));
+                    }
+                });
     }
 
     @Override

@@ -36,6 +36,14 @@ The integrated Settings workspace loads and saves shop profile fields through th
 
 The signed-in Overview and Purchases workspaces also use authenticated backend data. Overview supports 7-, 30-, and 90-day sales/purchase charts. Purchases supports draft creation, ordering, partial/full receiving, payment updates, cancellation, and optional batch/expiry details when receiving stock.
 
+### Purchase invoice OCR
+
+In **Purchases**, choose **Create from invoice OCR** and select a PDF or raster image. OCR runs locally in English; at most five PDF pages or image frames are processed, with a 20 MB file limit and image-dimension limits. The file picker includes PNG, JPEG, BMP, GIF, TIFF, WebP, PSD, PNM, and TGA, plus an all-files option for any other format decoded by the installed Java ImageIO readers. TIFF and other multi-frame images are limited to the first five frames.
+
+OCR results are suggestions. The owner must match the supplier and each product, review/edit the invoice number, date, quantities and purchase prices, then confirm creation. An exact supplier/product name match is only preselected for review. The backend rejects duplicate shop/supplier/invoice-number identities; it also rejects repeat invoice-file uploads. The original supported PDF/JPEG/PNG is sent to the authenticated invoice endpoint; other recognized image formats are packaged as a PDF before upload. The backend validates file content and encrypts the stored invoice. Creating the purchase creates a draft only; stock changes only after the owner separately records receipt.
+
+The Windows Tess4J runtime and English OCR data are supplied through Maven dependencies. On macOS/Linux, package and verify the matching Tesseract/Leptonica native libraries and English `tessdata` with the desktop distribution. OCR accuracy depends on the scan and invoice layout; unsupported or ambiguous lines need manual entry. The recognizer intentionally parses only conservative table rows and does not infer tax, discounts, or product creation.
+
 ## Billing prototype
 
 Select **Sales** in the signed-in desktop app to use authenticated shop products and the backend sales API. Billing loads active inventory, validates quantities against loaded stock, requires an explicit tax percentage, sends a flat discount amount, and uses persisted sales data for invoices. Sales history is authenticated and paginated. Ambiguous sale outcomes lock the cart until history is reviewed. The separate Billing prototype launcher still uses local sample products for UI demonstration only.

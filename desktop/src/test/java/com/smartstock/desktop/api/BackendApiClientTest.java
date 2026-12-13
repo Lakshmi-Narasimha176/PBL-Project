@@ -9,6 +9,8 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.concurrent.CompletionException;
@@ -151,6 +153,39 @@ class BackendApiClientTest {
         assertTrue(updateBody.get().contains("\"shopName\":\"Updated Shop\""));
         assertEquals("Updated Shop", client.currentProfile().orElseThrow().shopName());
         assertEquals("Updated Owner", client.currentProfile().orElseThrow().ownerName());
+    }
+
+    @org.junit.jupiter.api.Test
+    void invoiceUploadUsesAuthenticatedMultipartRequest() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> uploadBody = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/purchases/73/invoice".equals(exchange.getRequestURI().getPath())) {
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+                uploadBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
+                respond(exchange, 201, "{\"purchaseId\":73,\"fileSize\":7}");
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        Path file = Files.createTempFile("invoice", ".pdf");
+        try {
+            Files.write(file, "%PDF-1.4".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(73, client.uploadPurchaseInvoice(73L, file).get(3, TimeUnit.SECONDS)
+                    .path("purchaseId").asLong());
+            assertEquals("Bearer test-access-token", authorization.get());
+            assertTrue(contentType.get().startsWith("multipart/form-data; boundary="));
+            assertTrue(uploadBody.get().contains("name=\"file\"; filename=\"" + file.getFileName() + "\""));
+            assertTrue(uploadBody.get().contains("%PDF-1.4"));
+        } finally {
+            Files.deleteIfExists(file);
+        }
     }
 
     @Test

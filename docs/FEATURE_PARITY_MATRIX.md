@@ -21,7 +21,7 @@ Status is based on this checkout's routes/screens, API client calls, test source
 | Product catalogue, edit, deactivate, stock adjustment | Yes | Yes | Yes: shop-scoped product and stock movement APIs | React product workflow; JavaFX API client and backend product tests | No this turn | Both clients submit edits and adjustments to the shared API. Cross-client persistence was not checked live. |
 | Sales and billing | Yes | Yes | Yes: sales create/history API; backend enforces stock/FEFO | React sales workflow; JavaFX billing/recovery/API and backend tests | No this turn | Sale, actual batch allocation, movement ledger and both-client stock refresh need isolated MySQL verification. |
 | Purchases and receipts | Yes | Yes | Yes: draft/order/receipt/payment APIs | React purchase-related tests; JavaFX purchase UI/API and backend tests | No this turn | End-to-end receipt and inventory consistency still need isolated MySQL checks. |
-| Invoice OCR and encrypted storage | Partial | No OCR workflow | Web confirmed upload uses scoped encrypted invoice API; desktop has no file upload client | Browser OCR component and backend invoice storage tests; no desktop OCR test | No this turn | Browser OCR only proposes fields, requires existing product matches, and saves a draft after review. New-product confirmation and JavaFX OCR/PDF/image path are missing. |
+| Invoice OCR and encrypted storage | Partial | Partial: local OCR, editable owner review, purchase creation and secure invoice upload | Yes: authenticated purchase and encrypted, tenant-scoped invoice APIs | React OCR flow; JavaFX OCR parser/image, review matching and multipart API tests; backend encryption/duplicate tests | No this turn | JavaFX supports PDF plus ImageIO raster formats; OCR handles at most five pages/frames and English. It preselects exact matches only, requires owner matching/review, checks duplicate invoice identity in the backend, creates a draft and uploads encrypted original/normalized file. Stock changes only on receipt. OCR path does not create new catalogue products. |
 | Supplier records and purchase history | Yes | Yes | Yes, authenticated supplier CRUD and history | JavaFX supplier UI/service/API and backend tests; React workflow has shared APIs | No this turn | Production JavaFX uses `SupplierService(BackendApi)`; a separately launchable mock supplier demo remains isolated. |
 | Supplier quotes, price, availability, lead time | Yes | Yes | Yes: shared supplier quote API | React suite; JavaFX quote API client test added this turn; quote UI lacks dedicated UI test | No this turn | JavaFX workspace now records and lists persisted quotes; complete-delivery rate is explicitly not on-time performance. |
 | Inventory batches and FEFO | Not directly exposed | Not directly exposed | Yes, backend sale service and migrations | Backend unit tests; MySQL integration tests are opt-in/skipped | No this turn | Legacy unbatched stock and tracked expiry behavior still require live MySQL sale verification. |
@@ -43,12 +43,11 @@ Status is based on this checkout's routes/screens, API client calls, test source
 
 ## Remaining implementation and release gates
 
-1. Add JavaFX invoice document selection, OCR/PDF extraction, correction and owner confirmation, including support for proposed new products; keep encrypted upload, duplicate checks, tenant scoping and stock updates behind successful confirmation.
-2. Complete manual MySQL integration verification for cross-client product updates, sale/FEFO batch deduction, invoice receipt and supplier/festival/market persistence once isolated test credentials and services are available.
-3. Inspect CAPI payload provenance, budget, supplier availability/lead-time and low-confidence behavior in an authenticated live workflow.
-4. Verify shop locality/timezone editing in JavaFX Settings as well as the market workspace.
-5. Run the documented 7/14/30-day forecasting validation on representative retailer data if authorized data is available; otherwise retain the stated limitation.
-6. Complete tenant-isolation and failure-mode checks, then prepare deployment configuration and operational procedures. Production verification remains blocked until a target environment and credentials are provided.
+1. Complete manual MySQL integration verification for cross-client product updates, sale/FEFO batch deduction, invoice receipt and supplier/festival/market persistence once isolated test credentials and services are available.
+2. Inspect CAPI payload provenance, budget, supplier availability/lead-time and low-confidence behavior in an authenticated live workflow.
+3. Verify shop locality/timezone editing in JavaFX Settings as well as the market workspace.
+4. Run the documented 7/14/30-day forecasting validation on representative retailer data if authorized data is available; otherwise retain the stated limitation.
+5. Complete tenant-isolation and failure-mode checks, then prepare deployment configuration and operational procedures. Production verification remains blocked until a target environment and credentials are provided.
 
 ## Verification boundary at audit start
 

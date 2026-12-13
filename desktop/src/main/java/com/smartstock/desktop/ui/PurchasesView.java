@@ -16,6 +16,9 @@ import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.stage.FileChooser;
+import javafx.stage.Window;
+import com.smartstock.desktop.purchases.InvoiceOcrService;
 
 /** Purchase list, details, status, receiving and payment. All figures come from the backend. */
 public class PurchasesView extends VBox {
@@ -28,6 +31,10 @@ public class PurchasesView extends VBox {
     private final ComboBox<String> paid = new ComboBox<>();
     private int page;
     private boolean busy;
+    private String messageAfterLoad;
+    private record InvoiceReviewData(com.smartstock.desktop.purchases.InvoiceOcrExtraction extraction,
+            List<com.smartstock.desktop.api.SupplierInfo> suppliers,
+            List<com.smartstock.desktop.api.ProductInfo> products) { }
 
     public PurchasesView(BackendApi api) {
         super(12);
@@ -57,13 +64,83 @@ public class PurchasesView extends VBox {
                 call("GET", "/" + now.path("id").asLong(), null, this::show);
             }
         });
-        HBox bar = new HBox(8, button("New purchase", () -> edit(null)), search, filter, paid, button("Refresh", () -> load(page)),
+        HBox bar = new HBox(8, button("New purchase", () -> edit(null)),
+                button("Create from invoice OCR", this::startInvoiceOcr), search, filter, paid, button("Refresh", () -> load(page)),
                 button("Previous", () -> load(Math.max(0, page - 1))), button("Next", () -> load(page + 1)));
         ScrollPane scroll = new ScrollPane(details);
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
         getChildren().addAll(new Label("Purchases"), bar, message, list, scroll);
         load(0);
+    }
+
+    private void startInvoiceOcr() {
+        Window owner = getScene() == null ? null : getScene().getWindow();
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Select supplier invoice");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("PDF invoices", "*.pdf"),
+                new FileChooser.ExtensionFilter("Image invoices", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif",
+                        "*.tif", "*.tiff", "*.webp", "*.psd", "*.ppm", "*.pgm", "*.pnm", "*.tga"),
+                new FileChooser.ExtensionFilter("All files (supported images and PDF)", "*.*"));
+        java.io.File chosen = chooser.showOpenDialog(owner);
+        if (chosen == null) return;
+        java.nio.file.Path file = chosen.toPath();
+        message.setText("Loading suppliers and products for invoice review…");
+        setDisable(true);
+        api.listSuppliers().thenCombine(api.listProducts(""), (suppliers, products) ->
+                CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return new InvoiceReviewData(new InvoiceOcrService().extract(file), suppliers, products);
+                    } catch (java.io.IOException error) {
+                        throw new java.util.concurrent.CompletionException(error);
+                    }
+                })).thenCompose(java.util.function.Function.identity()).whenComplete((result, error) -> Platform.runLater(() -> {
+            setDisable(false);
+            if (error != null) {
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                message.setText("Could not prepare invoice OCR: " + cause.getMessage());
+                return;
+            }
+            details.getChildren().setAll(new InvoiceOcrReviewView(api, file,
+                    result.extraction(), result.suppliers(), result.products(), outcome -> {
+                        messageAfterLoad = outcome;
+                        load(0);
+                    }));
+        }));
+    }
+
+    private void attachInvoice(long purchaseId) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Attach invoice document");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("PDF invoices", "*.pdf"),
+                new FileChooser.ExtensionFilter("Image invoices", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif",
+                        "*.tif", "*.tiff", "*.webp", "*.psd", "*.ppm", "*.pgm", "*.pnm", "*.tga"),
+                new FileChooser.ExtensionFilter("All files", "*.*"));
+        java.io.File chosen = chooser.showOpenDialog(getScene() == null ? null : getScene().getWindow());
+        if (chosen == null) return;
+        message.setText("Attaching invoice securely…");
+        setDisable(true);
+        CompletableFuture.supplyAsync(() -> {
+            try { return new InvoiceOcrService().prepareUpload(chosen.toPath()); }
+            catch (java.io.IOException error) { throw new java.util.concurrent.CompletionException(error); }
+        }).thenCompose(upload -> api.uploadPurchaseInvoice(purchaseId, upload)
+                .whenComplete((ignored, error) -> {
+                    if (!upload.equals(chosen.toPath())) {
+                        try { java.nio.file.Files.deleteIfExists(upload); }
+                        catch (java.io.IOException ignoredDeleteError) { }
+                    }
+                })).whenComplete((result, error) -> Platform.runLater(() -> {
+            setDisable(false);
+            if (error != null) {
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                message.setText("Invoice was not attached: " + cause.getMessage());
+                return;
+            }
+            message.setText("Invoice attached and stored securely.");
+            api.purchases("GET", "/" + purchaseId, null).thenAccept(updated -> Platform.runLater(() -> show(updated)));
+        }));
     }
 
     private void load(int target) {
@@ -77,6 +154,8 @@ public class PurchasesView extends VBox {
                 return;
             }
             page = target;
+            message.setText(messageAfterLoad == null ? "" : messageAfterLoad);
+            messageAfterLoad = null;
             details.getChildren().clear();
             List<JsonNode> rows = new ArrayList<>();
             result.path("content").forEach(rows::add);
@@ -93,6 +172,9 @@ public class PurchasesView extends VBox {
                 + "\nSubtotal ₹" + p.path("subtotal").asText() + " · Discount ₹" + p.path("discountAmount").asText()
                 + " · Tax ₹" + p.path("taxAmount").asText() + " · Charges ₹" + p.path("additionalCharges").asText()
                 + " · Total ₹" + p.path("totalAmount").asText()));
+        if (!p.path("invoiceDocumentAttached").asBoolean()) {
+            details.getChildren().add(button("Attach invoice document", () -> attachInvoice(p.path("id").asLong())));
+        }
         List<TextField> totals = new ArrayList<>();
         List<TextField> batchNumbers = new ArrayList<>();
         List<DatePicker> expiryDates = new ArrayList<>();

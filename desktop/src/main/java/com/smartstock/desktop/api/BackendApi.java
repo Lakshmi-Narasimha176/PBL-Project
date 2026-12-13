@@ -12,6 +12,11 @@ public interface BackendApi {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases are not available."));
     }
 
+    default CompletableFuture<com.fasterxml.jackson.databind.JsonNode> uploadPurchaseInvoice(
+            Long purchaseId, java.nio.file.Path file) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Invoice upload is unavailable."));
+    }
+
     default CompletableFuture<com.fasterxml.jackson.databind.JsonNode> festivalEvents(String method, String suffix, Object body) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Festival events are unavailable."));
     }
