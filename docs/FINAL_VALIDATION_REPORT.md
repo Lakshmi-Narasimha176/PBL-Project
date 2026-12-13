@@ -9,7 +9,53 @@ A clean JavaFX owner session was started against the local Spring Boot service, 
 
 The original failure was intermittent and did not recur during this fresh-session run. Code inspection found that `AiInsightsView` treated status, inventory, and product-list requests as one all-or-nothing operation. A failure in any one request replaced every AI section with an unavailable message, including sections whose requests had succeeded. The view now handles these requests independently, so a failing section no longer hides successful results. JavaFX `AiInsightsViewTest` passes.
 
-## Forecast proxy backtest
+## Grocery retail forecasting backtest
+
+The Python forecasting function used by the Java backend was run against [FreshRetailNet-50K](https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-50K), an openly released fresh-grocery dataset with 50,000 store-product 90-day series across 898 stores and 18 cities, 865 perishable products, daily sales, and stockout-hour annotations. Sales amounts are globally normalized. It is a stronger grocery-domain match than general online retail, but it is not an Indian kirana or independently owned neighborhood shop. The dataset is available under CC BY 4.0. The benchmark used publisher revision `08c1fab7f9257bc73679d415d65d644165d351d4`; downloaded train and evaluation SHA-256 values were `6706832db892bbae4969c19d87e07975d2543d2ba7d7d4756360654785de5a3d` and `1b118840664280c6b88bffc84c80ee1f54c05d911e354b7599e5da10995e960e`.
+
+The reproducible runner is [`ai-service/scripts/validate_forecast_fresh_retailnet.py`](../ai-service/scripts/validate_forecast_fresh_retailnet.py). With seed 42, it selected 300 store-product series, stratified by coefficient of variation calculated on the first 60 days only. It called the production `demand_forecast` function and compared it with a trailing 7-day mean. The official 7-day evaluation split was used for the 7-day horizon; 14- and 30-day tests used the final 14 or 30 days of the 90-day training sequences, with only the preceding prefix passed to either forecast. Test-window sales were never used for training or sample selection. Stable, moderate, and volatile groups were assigned using training-only CV (<0.5, 0.5–1.0, and ≥1.0). Weekly seasonality was flagged from training-only lag-7 correlation.
+
+Overall per-series mean metrics (WAPE is calculated per series before averaging):
+
+| Horizon | Forecast | MAE | RMSE | Mean WAPE |
+| ---: | --- | ---: | ---: | ---: |
+| 7 days | Linear trend | 0.5110 | 0.6041 | 0.6610 |
+| 7 days | Trailing 7-day mean | 0.4661 | 0.5673 | 0.5415 |
+| 14 days | Linear trend | 0.4862 | 0.5967 | 0.5671 |
+| 14 days | Trailing 7-day mean | 0.4586 | 0.5733 | 0.5383 |
+| 30 days | Linear trend | 0.5197 | 0.6359 | 0.6484 |
+| 30 days | Trailing 7-day mean | 0.4682 | 0.5881 | 0.5322 |
+
+Mean WAPE by training-only demand behavior:
+
+| Horizon | Cohort | Linear trend | Trailing 7-day mean |
+| ---: | --- | ---: | ---: |
+| 7 days | Stable | 0.3866 | 0.3874 |
+| 7 days | Moderate | 0.5883 | 0.4971 |
+| 7 days | Volatile | 1.2846 | 0.9000 |
+| 14 days | Stable | 0.3730 | 0.3575 |
+| 14 days | Moderate | 0.5380 | 0.4801 |
+| 14 days | Volatile | 0.8951 | 0.8955 |
+| 30 days | Stable | 0.4017 | 0.3676 |
+| 30 days | Moderate | 0.6018 | 0.4983 |
+| 30 days | Volatile | 0.9643 | 0.7458 |
+
+For the weekly-seasonal subset (selected by training-only lag-7 correlation ≥0.3), mean WAPE was 0.6395 vs 0.4365 at 7 days, 0.5996 vs 0.4814 at 14 days, and 0.6579 vs 0.5384 at 30 days (trend vs baseline).
+
+The current trend model has worse overall MAE, RMSE, and WAPE than the trailing-mean baseline at every horizon. It underperforms on moderate-demand and weekly-seasonal products. Volatile-product results are mixed at 14 days and notably worse at 7 and 30 days. Across cohorts, the trend forecast has lower WAPE on only 28–49% of individual series-horizon pairs. This is evidence that the current method does not reliably improve on a simple baseline in grocery data.
+
+Stockout censoring limits interpretation: 6,179 of 15,300 target days (40.4%) in this deterministic sample had at least one out-of-stock hour. Scores are against observed sales, which may understate unconstrained demand on those dates. Only 39 of the 900 sampled series-horizon windows had no stockout hours for the full test window, too few for a robust uncensored-demand conclusion; within those 39 windows the trend model still had mixed WAPE results across horizons. Forecast amounts are normalized and are not directly interpretable product units. Procurement recommendations were not separately scored because the dataset lacks shop inventory, supplier quotes, budget, and purchasing outcomes.
+
+Reproduce with the train and evaluation Parquet files in a local folder:
+
+```powershell
+cd ai-service
+uv run --with pyarrow --with-requirements requirements.txt python -m scripts.validate_forecast_fresh_retailnet --data-dir C:\path\to\freshretailnet50k --sample-series 300
+```
+
+This is multi-store grocery-chain evidence, not local small-shop validation. A purported [Lucknow kirana practice dataset](https://www.kojohhi.com/projects/kirana-store-sales-free) was excluded because its publisher explicitly states the transactions are synthetic. A real Indian neighborhood retailer backtest still requires anonymized daily product sales and stock availability from local shops. The earlier UCI online-retail proxy below is not used for the grocery conclusions above.
+
+## Earlier non-grocery proxy backtest
 
 The service's linear time-trend forecast was compared with a trailing 7-day mean using the [UCI Online Retail dataset](https://archive.ics.uci.edu/dataset/352/online%2Bretail), a public UK online retailer transaction history. The evaluation used positive quantities, the top 10 SKUs selected from data available at each of three chronological cutoffs (2011-06-01, 2011-08-02, 2011-10-03), calendar-filled training history ending at each cutoff, and 7-, 14-, and 30-day holdouts. Each forecast used only its training prefix. There were 30 SKU series per cutoff and 90 SKU-origin-horizon evaluations per model (180 paired model/baseline metric rows). Metrics below are averages across SKU series; WAPE is computed per series before averaging.
 
@@ -40,4 +86,4 @@ The trend model has lower average MAE and RMSE at all horizons; mean WAPE is wor
 
 ## Release assessment
 
-Builds and targeted cross-service checks are healthy. The AI Insights all-or-nothing rendering defect is addressed. Forecast accuracy, live provider failure behavior, a complete React and JavaFX owner journey, and production deployment remain release gates; the available evidence does not support calling the system production-verified.
+Builds and targeted cross-service checks are healthy. The AI Insights all-or-nothing rendering defect is addressed. On this grocery benchmark, the current linear trend forecast loses to a trailing-mean baseline on average; demand forecasts and the procurement recommendations that depend on them need further validation before their accuracy is claimed. Local small-retailer data, live provider failure behavior, a complete React and JavaFX owner journey, and production deployment remain release gates. The system is not production-verified.
