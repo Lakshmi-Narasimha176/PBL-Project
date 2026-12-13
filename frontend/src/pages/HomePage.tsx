@@ -269,7 +269,9 @@ export function HomePage() {
                 <ul className="alert-list">{data.alerts.slice(0, 8).map((alert) => (
                   <li key={alert.id} className={`alert-item severity-${alert.severity.toLowerCase()}`}>
                     <div><strong>{alert.title}</strong><p>{alert.detail}</p></div>
-                    <Link to={alert.target.startsWith('/purchases') ? '/purchases' : '/#low-stock'}>{alert.action}</Link>
+                    {alert.target.startsWith('/purchases')
+                      ? <Link to={alert.target}>{alert.action}</Link>
+                      : <a href="#low-stock">{alert.action}</a>}
                   </li>
                 ))}</ul>
               )}
