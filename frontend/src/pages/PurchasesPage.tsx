@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   cancelPurchase,
   createSupplier,
@@ -387,7 +387,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         <button className="button button-secondary" type="button" onClick={onBack}>Back to history</button>
       </div>
       <div className="notice notice-info">
-        The invoice file is processed in this browser and is not uploaded or stored. OCR suggestions can be incomplete or incorrect; verify all details against the original.
+        The invoice is read in this browser. The file is uploaded and stored only when you create the draft. OCR suggestions can be incomplete or incorrect; verify all details against the original.
       </div>
       <div className="ocr-grid">
         <section className="panel">
@@ -410,8 +410,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           <h3>Invoice lines</h3>
           {lines.map((line,index)=><div className="panel stack-form" key={index}><div className="section-heading"><h4>Line {index+1}</h4>{lines.length>1&&<button type="button" className="text-button" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
             <label>Match product<select required value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Choose existing product</option>{products.map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
-            <div className="form-grid"><label>Quantity<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(event.target.value)}:item))}/></label><label>Unit cost<input required type="number" min="0" step="0.0001" value={line.unitCost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unitCost:Number(event.target.value)}:item))}/></label><label>Discount<input type="number" min="0" step="0.0001" value={line.discountAmount} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,discountAmount:Number(event.target.value)}:item))}/></label><label>Tax rate (%)<input type="number" min="0" step="0.01" value={line.taxRate*100} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,taxRate:Number(event.target.value)/100}:item))}/></label></div>
-            <p className="field-hint">Calculated line total: {money(round4(line.quantity*line.unitCost-line.discountAmount+(line.quantity*line.unitCost-line.discountAmount)*line.taxRate))}</p></div>)}
+            <div className="form-grid"><label>Quantity<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(event.target.value)}:item))}/></label><label>Unit cost<input required type="number" min="0" step="0.0001" value={line.unitCost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unitCost:Number(event.target.value)}:item))}/></label><label>Discount<input type="number" min="0" step="0.0001" value={line.discountAmount} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,discountAmount:Number(event.target.value)}:item))}/></label><label>Tax rate (%)<input type="number" min="0" step="0.01" value={line.taxRate} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,taxRate:Number(event.target.value)}:item))}/></label></div>
+            <p className="field-hint">Calculated line total: {money(round4(line.quantity*line.unitCost-line.discountAmount+(line.quantity*line.unitCost-line.discountAmount)*line.taxRate/100))}</p></div>)}
           <button type="button" className="button button-secondary" onClick={()=>setLines(current=>[...current,{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}])}>Add invoice line</button>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Creating draft…' : 'Confirm details and create draft'}</button>
@@ -424,6 +424,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
 export function PurchasesPage() {
   const navigate = useNavigate();
   const { purchaseId } = useParams();
+  const [searchParams] = useSearchParams();
   const [purchase, setPurchase] = useState<Purchase | null>(null);
   const [page, setPage] = useState<Page<PurchaseSummary> | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -439,7 +440,7 @@ export function PurchasesPage() {
   const [view, setView] = useState<'history' | 'create' | 'ocr'>('history');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState(searchParams.get('paymentStatus') ?? '');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
