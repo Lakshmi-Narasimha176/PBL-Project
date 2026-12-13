@@ -187,7 +187,7 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
         inFlightInventory = inventoryFuture;
         inFlightProducts = productsFuture;
 
-        statusFuture.thenAccept(result -> {
+        CompletableFuture<Void> statusResult = statusFuture.thenAccept(result -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (!closed) {
@@ -195,8 +195,17 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     }
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        status.setText("AI service unavailable");
+                    }
+                });
+            }
+            return null;
         });
-        inventoryFuture.thenAccept(result -> {
+        CompletableFuture<Void> inventoryResult = inventoryFuture.thenAccept(result -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (!closed) {
@@ -204,8 +213,19 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     }
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        inventoryCards.getChildren().setAll(errorCard(
+                                "Inventory insights unavailable",
+                                "The backend could not complete the inventory analysis."));
+                    }
+                });
+            }
+            return null;
         });
-        productsFuture.thenAccept(products -> {
+        CompletableFuture<Void> productsResult = productsFuture.thenAccept(products -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (closed) {
@@ -220,41 +240,34 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     renderForecastAndRecommendations();
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        productChoice.getItems().clear();
+                        forecastCard.getChildren().setAll(errorCard(
+                                "Forecast unavailable",
+                                "The product list could not be loaded. Refresh after the backend responds."));
+                        recommendationCards.getChildren().setAll(errorCard(
+                                "Recommendations unavailable",
+                                "The product list could not be loaded. Refresh after the backend responds."));
+                    }
+                });
+            }
+            return null;
         });
 
-        CompletableFuture.allOf(statusFuture, inventoryFuture, productsFuture)
+        CompletableFuture.allOf(statusResult, inventoryResult, productsResult)
                 .thenRun(() -> {
                     if (!closed) {
                         Platform.runLater(() -> {
                             if (!closed) {
-                                message.setText(
-                                        "Analysis refreshed. Results use verified inventory and sales records.");
+                                message.setText("Analysis loaded. A section may be unavailable; refresh to retry.");
+                                message.getStyleClass().remove("inventory-status-error");
+                                message.getStyleClass().add("inventory-status-neutral");
                             }
                         });
                     }
-                })
-                .exceptionally(error -> {
-                    if (!closed) {
-                        Platform.runLater(() -> {
-                            if (closed) {
-                                return;
-                            }
-                            status.setText("AI service unavailable");
-                            message.setText("The AI service could not be reached. Core SmartStock features remain available.");
-                            message.getStyleClass().remove("inventory-status-neutral");
-                            message.getStyleClass().add("inventory-status-error");
-                            inventoryCards.getChildren().setAll(errorCard(
-                                    "Inventory insights unavailable",
-                                    "The Java backend could not obtain an AI response."));
-                            forecastCard.getChildren().setAll(errorCard(
-                                    "Forecast unavailable",
-                                    "Start the FastAPI service and refresh."));
-                            recommendationCards.getChildren().setAll(errorCard(
-                                    "Recommendations unavailable",
-                                    "The Python analytical service did not respond."));
-                        });
-                    }
-                    return null;
                 });
     }
 

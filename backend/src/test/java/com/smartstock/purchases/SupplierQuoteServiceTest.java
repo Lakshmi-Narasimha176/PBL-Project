@@ -68,6 +68,25 @@ class SupplierQuoteServiceTest {
     }
 
     @Test
+    void marksExpiredQuoteStale() {
+        when(shops.findByIdAndOwner_Id(20L, 1L)).thenReturn(Optional.of(shop));
+        when(suppliers.findByShop_IdAndId(20L, 5L)).thenReturn(Optional.of(supplier));
+        when(products.findByShop_IdAndId(20L, 7L)).thenReturn(Optional.of(product));
+        when(quotes.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(purchases.countByShop_IdAndSupplier_IdAndStatusIn(20L, null,
+                java.util.List.of(com.smartstock.entities.PurchaseStatus.RECEIVED))).thenReturn(0L);
+        when(purchases.countByShop_IdAndSupplier_IdAndStatusIn(20L, null,
+                java.util.List.of(com.smartstock.entities.PurchaseStatus.PARTIALLY_RECEIVED,
+                        com.smartstock.entities.PurchaseStatus.CANCELLED))).thenReturn(0L);
+
+        SupplierQuoteResponse response = service.create(OWNER, new SupplierQuoteRequest(5L, 7L,
+                new BigDecimal("10.25"), new BigDecimal("40"), 3,
+                LocalDate.now().minusDays(8), LocalDate.now().minusDays(1)));
+
+        assertEquals(true, response.stale());
+    }
+
+    @Test
     void rejectsProductFromAnotherShop() {
         when(shops.findByIdAndOwner_Id(20L, 1L)).thenReturn(Optional.of(shop));
         when(suppliers.findByShop_IdAndId(20L, 5L)).thenReturn(Optional.of(supplier));
