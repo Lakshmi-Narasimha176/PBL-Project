@@ -31,6 +31,8 @@ class ProductContext(BaseModel):
     market_price_date: date | None = None
     market_price_source: str | None = Field(default=None, max_length=150)
     market_area: str | None = Field(default=None, max_length=120)
+    market_area_fallback: bool = False
+    market_area_fallback_reason: str | None = Field(default=None, max_length=500)
     market_name: str | None = Field(default=None, max_length=150)
     market_price_is_stale: bool = False
     supplier_quotes: list[SupplierQuoteContext] = Field(default_factory=list, max_length=100)
@@ -155,6 +157,8 @@ class ProcurementRecommendation(BaseModel):
     stock_coverage_days: float | None = None
     capi_objective_value: float | None = None
     suggested_market: str | None = None
+    market_area_fallback: bool = False
+    market_area_fallback_reason: str | None = None
     suggested_supplier_id: int | None = None
     suggested_supplier: str | None = None
     supplier_quote_price: float | None = None

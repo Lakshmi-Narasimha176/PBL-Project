@@ -75,7 +75,8 @@ class BillingLiveE2ETest {
 
         AtomicReference<Stage> stageRef = new AtomicReference<>();
         AtomicReference<BillingView> viewRef = new AtomicReference<>();
-        BackendApi uncertainNetwork = uncertainResponseAfterCommit(api);
+        AtomicReference<SaleInfo> committedSale = new AtomicReference<>();
+        BackendApi uncertainNetwork = uncertainResponseAfterCommit(api, committedSale);
         runOnFxThread(() -> {
             Stage stage = new Stage();
             BillingView view = new BillingView(uncertainNetwork);
@@ -97,6 +98,7 @@ class BillingLiveE2ETest {
         awaitFx(() -> ((TableView<?>) requireNode(view, "billing-cart-table")).getItems().size() == 1
                 && ((Button) requireNode(view, "billing-complete-sale")).isDisable() == false);
         runOnFxThread(() -> ((Button) requireNode(view, "billing-complete-sale")).fire());
+        awaitFx(() -> committedSale.get() != null);
         awaitFx(() -> nodeText(view, "billing-status").contains("outcome is uncertain"));
         assertEquals(1, tableSize(view, "billing-cart-table"),
                 "The pending cart must stay available until the uncertain sale is reconciled.");
@@ -129,13 +131,16 @@ class BillingLiveE2ETest {
         });
     }
 
-    private static BackendApi uncertainResponseAfterCommit(BackendApiClient delegate) {
+    private static BackendApi uncertainResponseAfterCommit(BackendApiClient delegate,
+            AtomicReference<SaleInfo> committedSale) {
         return (BackendApi) Proxy.newProxyInstance(BackendApi.class.getClassLoader(),
                 new Class<?>[] { BackendApi.class }, (proxy, method, args) -> {
                     if ("createSale".equals(method.getName())) {
-                        return delegate.createSale((SaleRequest) args[0]).thenCompose(sale ->
-                                CompletableFuture.failedFuture(new IOException(
-                                        "Synthetic connection loss after server commit.")));
+                        return delegate.createSale((SaleRequest) args[0]).thenCompose(sale -> {
+                            committedSale.set(sale);
+                            return CompletableFuture.failedFuture(new IOException(
+                                    "Synthetic connection loss after server commit."));
+                        });
                     }
                     try {
                         return method.invoke(delegate, args);

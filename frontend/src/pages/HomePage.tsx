@@ -164,6 +164,7 @@ export function HomePage() {
           <p className="intro">Current inventory, sales, and purchase activity from your shop records.</p>
         </div>
         <div className="form-actions">
+          <Link className="button button-secondary" to="/ai-insights">Open AI Insights</Link>
           <label className="filter-control">
             Chart range
             <select value={days} onChange={(event) => setDays(Number(event.target.value))}>

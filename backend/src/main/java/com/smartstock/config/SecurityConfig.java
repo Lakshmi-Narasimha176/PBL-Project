@@ -1,7 +1,10 @@
 package com.smartstock.config;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
+import java.net.URI;
+import java.util.Arrays;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.context.annotation.Bean;
@@ -16,15 +19,20 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            Converter<Jwt, ? extends AbstractAuthenticationToken> shopOwnerJwtConverter) throws Exception {
+            Converter<Jwt, ? extends AbstractAuthenticationToken> shopOwnerJwtConverter,
+            CorsConfigurationSource corsConfigurationSource) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
@@ -40,6 +48,46 @@ public class SecurityConfig {
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(shopOwnerJwtConverter)))
                 .build();
+    }
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${smartstock.cors.allowed-origins:}") String configuredOrigins) {
+        List<String> origins = Arrays.stream(configuredOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .peek(SecurityConfig::validateOrigin)
+                .distinct()
+                .toList();
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(origins);
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin"));
+        cors.setExposedHeaders(List.of("Location"));
+        cors.setAllowCredentials(false);
+        cors.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", cors);
+        return source;
+    }
+
+    private static void validateOrigin(String origin) {
+        if ("*".equals(origin)) {
+            throw new IllegalArgumentException("SMARTSTOCK_CORS_ALLOWED_ORIGINS must list exact origins; wildcard is not allowed.");
+        }
+        try {
+            URI uri = URI.create(origin);
+            if (!List.of("http", "https").contains(uri.getScheme()) || uri.getHost() == null
+                    || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()))) {
+                throw new IllegalArgumentException("SMARTSTOCK_CORS_ALLOWED_ORIGINS entries must be HTTP(S) origins without paths or credentials.");
+            }
+            if (!origin.equals(uri.getScheme() + "://" + uri.getRawAuthority())) {
+                throw new IllegalArgumentException("SMARTSTOCK_CORS_ALLOWED_ORIGINS entries must be exact HTTP(S) origins.");
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("Invalid SMARTSTOCK_CORS_ALLOWED_ORIGINS entry: " + origin, invalid);
+        }
     }
 
     @Bean

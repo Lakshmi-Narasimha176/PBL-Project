@@ -16,7 +16,8 @@ describe('AiInsightsPage', () => {
       capi_objective_value: 10, suggested_market: 'KR Market', suggested_supplier_id: 8, suggested_supplier: 'Fresh Farms',
       supplier_quote_price: 20, supplier_lead_time_days: 2, supplier_quote_valid_until: '2026-12-20',
       supplier_reliability_score: 90, supplier_reliability_sample_size: 10, forecast_model: 'trailing_7_day_mean',
-      forecast_validation_wape: 0.2, forecast_validation_bias: 0.05 };
+      forecast_validation_wape: 0.2, forecast_validation_bias: 0.05,
+      market_area_fallback: false, market_area_fallback_reason: null };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input); const method = init?.method ?? 'GET';
       if (url.endsWith('/products')) return { ok: true, status: 200, json: async () => [product] } as Response;
@@ -43,7 +44,10 @@ describe('AiInsightsPage', () => {
     expect(await screen.findByText('Stock may not cover forecast demand; local market prices are rising.')).toBeInTheDocument();
     expect(screen.getByText('Suggested supplier').parentElement).toHaveTextContent(/Fresh Farms · ₹20\.00 \/ kg · 2 day lead time/);
     expect(screen.getByText(/Deepavali: 2026-12-20 to 2026-12-21/)).toBeInTheDocument();
-    expect(screen.getByText(/KR Wholesale, KR Market: ₹22.00 \/ kg on 2026-12-12/)).toBeInTheDocument();
+    const marketHistory = screen.getByText('Observed market history (not a price forecast):').parentElement;
+    expect(marketHistory).not.toBeNull();
+    expect(marketHistory).toHaveTextContent(/Tomato at KR Wholesale, KR Market: ₹22.00 \/ kg on 2026-12-12/);
+    expect(marketHistory).toHaveTextContent('Insufficient valid positive-price observations to calculate a historical change.');
     expect(screen.getByText(/complete-delivery rate: 90.0% across 10 completed orders/)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/ai/inventory-insights'))).toBe(true);
 
@@ -55,6 +59,15 @@ describe('AiInsightsPage', () => {
       && String(init.body).includes('"availableBudget":500'))).toBe(true));
     const request = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/ai/procurement-recommendations') && init?.method === 'POST').at(-1);
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ leadTimeDays: 3, horizonDays: 14, availableBudget: 500, marketArea: 'KR Market' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh insights' }));
+    await waitFor(() => {
+      const refreshed = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/ai/procurement-recommendations')
+        && init?.method === 'POST').at(-1);
+      expect(JSON.parse(String(refreshed?.[1]?.body))).toMatchObject({
+        leadTimeDays: 3, horizonDays: 14, availableBudget: 500, marketArea: 'KR Market',
+      });
+    });
   });
 
   it('shows an explicit unavailable state when the AI backend fails', async () => {

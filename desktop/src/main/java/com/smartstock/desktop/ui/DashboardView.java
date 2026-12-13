@@ -147,7 +147,14 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         shopSummary.getChildren().addAll(workspaceOwner, workspaceShop);
         Label workspaceLabel = new Label("SMARTER OPERATIONS\nONE CLEAR VIEW");
         workspaceLabel.getStyleClass().add("sidebar-footer");
-        sidebar.getChildren().addAll(brand, sectionTitle, navigation, spacer, shopSummary, workspaceLabel);
+        ScrollPane navigationScroll = new ScrollPane(navigation);
+        navigationScroll.getStyleClass().add("sidebar-navigation-scroll");
+        navigationScroll.setFitToWidth(true);
+        navigationScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        navigationScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        navigationScroll.setMinHeight(0);
+        VBox.setVgrow(navigationScroll, Priority.ALWAYS);
+        sidebar.getChildren().addAll(brand, sectionTitle, navigationScroll, shopSummary, workspaceLabel);
         return sidebar;
     }
 

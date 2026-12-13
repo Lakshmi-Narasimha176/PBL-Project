@@ -22,11 +22,12 @@ export function AiInsightsPage() {
   const [procurementError, setProcurementError] = useState('');
   const [contextError, setContextError] = useState('');
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback(async (signal?: AbortSignal, analysis = { leadTimeDays: 7, horizonDays: 30, availableBudget: null as number | null }) => {
     setLoading(true); setInventoryError(''); setProcurementError(''); setContextError('');
     const [productResult, profileResult, eventResult, inventoryResult] = await Promise.allSettled([
       getProducts(signal), getShopProfile(signal), getProductFestivalEvents(signal), getAiInventoryInsights(signal),
     ]);
+    if (signal?.aborted) return;
     const catalogue = productResult.status === 'fulfilled' ? productResult.value : [];
     const shop = profileResult.status === 'fulfilled' ? profileResult.value : null;
     if (productResult.status === 'fulfilled') setProducts(catalogue);
@@ -40,12 +41,13 @@ export function AiInsightsPage() {
     setLoading(false);
 
     const [procurementResult, ...priceResults] = await Promise.allSettled([
-      getAiProcurementInsights({ leadTimeDays: 7, horizonDays: 30, availableBudget: null, marketArea: shop?.marketArea || shop?.city || null }, signal),
+      getAiProcurementInsights({ ...analysis, marketArea: shop?.marketArea || shop?.city || null }, signal),
       ...catalogue.filter(item => item.marketCommodity && (shop?.marketArea || shop?.city))
         .map(item => getMarketPrices(item.marketCommodity!, shop!.marketArea || shop!.city!,
           new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10), today(), signal)
           .then(rows => ({ productId: item.id, rows }))),
     ]);
+    if (signal?.aborted) return;
     if (procurementResult.status === 'fulfilled') setProcurement(procurementResult.value);
     else setProcurementError(procurementResult.reason instanceof Error ? procurementResult.reason.message : 'Procurement recommendations are unavailable.');
     const prices: Record<number, MarketPrice[]> = {};
@@ -74,8 +76,12 @@ export function AiInsightsPage() {
   return <div className="workspace">
     <div className="page-heading"><div><p className="eyebrow">Decision support</p><h1>AI Insights</h1>
       <p className="intro">Shop-scoped inventory risks and procurement recommendations from the SmartStock analysis services.</p></div>
-      <button className="button button-secondary" type="button" onClick={() => void refresh()} disabled={loading}>Refresh insights</button></div>
+      <button className="button button-secondary" type="button" onClick={() => void refresh(undefined, {
+        leadTimeDays: Number(leadTime), horizonDays: Number(horizon), availableBudget: budget.trim() ? Number(budget) : null,
+      })} disabled={loading}>Refresh insights</button></div>
     {contextError && <div className="notice notice-info" role="status">{contextError}</div>}
+    {profile && !(profile.marketArea || profile.city)
+      && <div className="notice notice-info" role="status">No shop locality is configured. Locality-specific market observations cannot be loaded; recommendations fall back to the inventory, sales, purchase, supplier and festival records available to the backend.</div>}
 
     <section className="panel"><div className="section-heading"><div><h2>Procurement recommendations</h2>
       <p>Recommendations use shop sales, stock, open purchases, supplier quotes, available market records, expiry exposure, and linked festival history where available.</p></div></div>
@@ -93,7 +99,12 @@ export function AiInsightsPage() {
           const product = productById.get(item.product_id);
           const linkedEvents = relevantEvents(item.product_id);
           const prices = marketPrices[item.product_id] ?? [];
-          const latestPrice = [...prices].sort((a, b) => b.priceDate.localeCompare(a.priceDate))[0];
+          const datedPrices = [...prices].sort((a, b) => a.priceDate.localeCompare(b.priceDate));
+          const latestPrice = datedPrices.at(-1);
+          const earliestPrice = datedPrices[0];
+          const observedChange = earliestPrice && latestPrice && earliestPrice.id !== latestPrice.id
+            && earliestPrice.price > 0
+            ? ((latestPrice.price - earliestPrice.price) / earliestPrice.price) * 100 : null;
           return <article className="ai-recommendation" key={`${item.product_id}-${index}`}>
             <div className="section-heading"><div><p className="eyebrow">{item.recommendation_type.replaceAll('_', ' ')}</p>
               <h3>{product?.name ?? `Product #${item.product_id}`}</h3></div><span className={`confidence confidence-${item.confidence.toLowerCase()}`}>{item.confidence} confidence</span></div>
@@ -110,7 +121,9 @@ export function AiInsightsPage() {
             </dl>
             {item.supplier_reliability_score != null && <p className="field-hint">Supplier complete-delivery rate: {item.supplier_reliability_score.toFixed(1)}% across {item.supplier_reliability_sample_size ?? '—'} completed orders. This is not an on-time delivery measure.</p>}
             {linkedEvents.length > 0 && <div className="ai-context"><strong>Linked festival context</strong><ul>{linkedEvents.map(event => <li key={event.id}>{event.eventName}: {event.startDate} to {event.endDate}</li>)}</ul></div>}
-            {latestPrice && <p className="ai-context"><strong>Latest recorded market context:</strong> {latestPrice.commodity} at {latestPrice.marketName}, {latestPrice.marketArea}: {money(latestPrice.price)} / {latestPrice.unit} on {latestPrice.priceDate} ({latestPrice.source}){latestPrice.stale ? ' · stale observation' : ''}.</p>}
+            {item.market_area_fallback && item.market_area_fallback_reason
+              && <p className="ai-context"><strong>Market locality fallback:</strong> {item.market_area_fallback_reason}</p>}
+            {latestPrice && <p className="ai-context"><strong>Observed market history (not a price forecast):</strong> {latestPrice.commodity} at {latestPrice.marketName}, {latestPrice.marketArea}: {money(latestPrice.price)} / {latestPrice.unit} on {latestPrice.priceDate} ({latestPrice.source}){latestPrice.stale ? ' · stale observation' : ''}.{observedChange != null && earliestPrice ? ` Recorded change from ${earliestPrice.priceDate} (${money(earliestPrice.price)}) to ${latestPrice.priceDate}: ${observedChange >= 0 ? '+' : ''}${observedChange.toFixed(1)}%.` : ' Insufficient valid positive-price observations to calculate a historical change.'}</p>}
             {item.forecast_validation_wape == null || item.confidence.toLowerCase() === 'low' ? <p className="field-hint">Treat this suggestion conservatively: history or forecast confidence is limited.</p> : null}
           </article>;
         })}</div> : procurement && <div className="empty-state"><strong>No procurement recommendations returned</strong><p>The analysis service did not return any product recommendations.</p></div>}

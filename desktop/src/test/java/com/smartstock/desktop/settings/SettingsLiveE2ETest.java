@@ -133,7 +133,8 @@ class SettingsLiveE2ETest {
     }
 
     private static String text(DashboardView root, String id) {
-        return ((TextField) findNode(root, id)).getText();
+        Node node = root.lookup("#" + id);
+        return node instanceof TextField field ? field.getText() : null;
     }
 
     private static Node findNode(Parent root, String id) {

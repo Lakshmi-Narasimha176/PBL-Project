@@ -1386,7 +1386,9 @@ public final class BillingView extends VBox {
         Button printAction = new Button("Print Invoice");
         printAction.getStyleClass().add("billing-primary-button");
         printAction.setOnAction(event -> printInvoice(invoice));
-        HBox actions = new HBox(printAction);
+        Button closeAction = new Button("Close");
+        closeAction.setOnAction(event -> previewStage.close());
+        HBox actions = new HBox(8, closeAction, printAction);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(12, 18, 12, 18));
         VBox content = new VBox(preview, actions);

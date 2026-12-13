@@ -1,6 +1,7 @@
 package com.smartstock.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,18 +15,28 @@ import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.entities.FestivalEvent;
 import com.smartstock.entities.MarketPrice;
+import com.smartstock.entities.PaymentStatus;
+import com.smartstock.entities.Purchase;
+import com.smartstock.entities.PurchaseItem;
+import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.StockMovement;
 import com.smartstock.entities.StockMovementType;
+import com.smartstock.entities.Supplier;
+import com.smartstock.entities.SupplierProductQuote;
 import com.smartstock.repositories.FestivalEventRepository;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.ProductRepository;
+import com.smartstock.repositories.PurchaseItemRepository;
+import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.SaleRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import com.smartstock.repositories.ShopRepository;
 import com.smartstock.repositories.StockMovementRepository;
+import com.smartstock.repositories.SupplierProductQuoteRepository;
+import com.smartstock.repositories.SupplierRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -71,6 +82,10 @@ class AiLiveIntegrationTest {
     @Autowired ShopOwnerRepository owners;
     @Autowired ProductRepository products;
     @Autowired StockMovementRepository movements;
+    @Autowired PurchaseRepository purchases;
+    @Autowired PurchaseItemRepository purchaseItems;
+    @Autowired SupplierRepository suppliers;
+    @Autowired SupplierProductQuoteRepository supplierQuotes;
     @Autowired FestivalEventRepository festivalEvents;
     @Autowired MarketPriceRepository marketPrices;
     @Autowired SaleRepository sales;
@@ -181,6 +196,59 @@ class AiLiveIntegrationTest {
         assertEquals(recommendation(baseline, unlinkedProduct.getId()).path("forecast_demand").asDouble(),
                 recommendation(withFestival, unlinkedProduct.getId()).path("forecast_demand").asDouble(), 0.0001);
         assertTrue(recommendation(withFestival, product.getId()).path("expected_cost").isNumber());
+    }
+
+    @Test
+    void liveRecommendationsRespondToStockOpenOrdersQuotesPricesAndMarketFallback() throws Exception {
+        shop.updateMarketProfile("Sarjapur", "Asia/Kolkata");
+        shops.save(shop);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        marketPrices.save(new MarketPrice(shop, product.getName(), "Sarjapur", "Sarjapur APMC",
+                new BigDecimal("1.5000"), product.getUnit(), today.minusDays(1), "Live integration low price", Instant.now()));
+
+        JsonNode baseline = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(4.0, baseline.path("suggested_quantity").asDouble(), 0.0001);
+        movements.save(new StockMovement(shop, product, StockMovementType.ADJUSTMENT,
+                new BigDecimal("2.0000"), product.getUnit(), null, null, "AI live stock response scenario"));
+        JsonNode increasedStock = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(2.0, increasedStock.path("suggested_quantity").asDouble(), 0.0001);
+
+        marketPrices.save(new MarketPrice(shop, product.getName(), "Sarjapur", "Sarjapur APMC",
+                new BigDecimal("4.0000"), product.getUnit(), today, "Live integration changed price", Instant.now()));
+        JsonNode changedMarket = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(increasedStock.path("suggested_quantity").asDouble(),
+                changedMarket.path("suggested_quantity").asDouble(), 0.0001);
+        assertNotEquals(increasedStock.path("expected_cost").asDouble(),
+                changedMarket.path("expected_cost").asDouble());
+
+        Supplier supplier = suppliers.save(new Supplier(shop, "AI live quote " + product.getSku()));
+        supplierQuotes.save(new SupplierProductQuote(shop, supplier, product, new BigDecimal("2.2000"),
+                new BigDecimal("10.0000"), 1, today, today.plusDays(5)));
+        JsonNode withQuote = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(supplier.getName(), withQuote.path("suggested_supplier").asText());
+        assertEquals(2.2, withQuote.path("supplier_quote_price").asDouble(), 0.0001);
+        assertEquals(1, withQuote.path("supplier_lead_time_days").asInt());
+
+        Purchase order = purchases.save(new Purchase(shop, supplier, Instant.now(), new BigDecimal("11.0000")));
+        order.markOrdered();
+        purchases.save(order);
+        purchaseItems.save(new PurchaseItem(shop, order, product, 1, new BigDecimal("5.0000"), product.getUnit(),
+                new BigDecimal("2.2000"), new BigDecimal("11.0000")));
+        JsonNode withOpenOrder = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(0.0, withOpenOrder.path("suggested_quantity").asDouble(), 0.0001);
+        assertEquals("insufficient_data", withOpenOrder.path("recommendation_type").asText());
+
+        Product fallbackProduct = products.save(new Product(shop, "Fallback market product " + product.getSku(),
+                "FALLBACK-" + product.getSku(), "Food", "each", new BigDecimal("3.0000"),
+                new BigDecimal("10.0000"), new BigDecimal("5.0000")));
+        movements.save(new StockMovement(shop, fallbackProduct, StockMovementType.OPENING,
+                new BigDecimal("1.0000"), fallbackProduct.getUnit(), null, null, "AI fallback scenario opening"));
+        marketPrices.save(new MarketPrice(shop, fallbackProduct.getName(), "Bengaluru", "Bengaluru Wholesale",
+                new BigDecimal("2.5000"), fallbackProduct.getUnit(), today, "Fallback locality integration", Instant.now()));
+        JsonNode fallback = recommendation(requestLiveProcurement(), fallbackProduct.getId());
+        assertTrue(fallback.path("market_area_fallback").asBoolean());
+        assertTrue(fallback.path("market_area_fallback_reason").asText().contains("No observation was available for Sarjapur"));
+        assertTrue(fallback.path("reason").asText().contains("best available shop-recorded locality match"));
     }
 
     private JsonNode requestLiveProcurement() throws Exception {

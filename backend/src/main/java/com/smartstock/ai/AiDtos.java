@@ -153,6 +153,8 @@ public final class AiDtos {
             @JsonProperty("stock_coverage_days") BigDecimal stockCoverageDays,
             @JsonProperty("capi_objective_value") BigDecimal capiObjectiveValue,
             @JsonProperty("suggested_market") String suggestedMarket,
+            @JsonProperty("market_area_fallback") Boolean marketAreaFallback,
+            @JsonProperty("market_area_fallback_reason") String marketAreaFallbackReason,
             @JsonProperty("suggested_supplier_id") Long suggestedSupplierId,
             @JsonProperty("suggested_supplier") String suggestedSupplier,
             @JsonProperty("supplier_quote_price") BigDecimal supplierQuotePrice,
@@ -168,7 +170,7 @@ public final class AiDtos {
                 String dataSufficiency, String modelOrRule) {
             this(productId, recommendationType, currentStock, forecastDemand, suggestedQuantity, reason,
                     confidence, dataSufficiency, modelOrRule, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null);
+                    null, null, null, null, null, null);
         }
     }
 

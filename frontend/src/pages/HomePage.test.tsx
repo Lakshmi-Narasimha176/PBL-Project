@@ -50,6 +50,7 @@ describe('HomePage', () => {
     render(<MemoryRouter><HomePage /></MemoryRouter>);
 
     expect(await screen.findByText('Active products')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open AI Insights' })).toHaveAttribute('href', '/ai-insights');
     expect(screen.getByText('₹120.00')).toBeInTheDocument();
     expect(screen.getByText('₹180.00')).toBeInTheDocument();
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();

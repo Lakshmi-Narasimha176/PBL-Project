@@ -417,7 +417,7 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
         )
 
         if forecast["data_sufficiency"] == "insufficient":
-            suggested = max(product.low_stock_threshold - product.current_stock, 0.0)
+            suggested = max(product.low_stock_threshold - available_stock, 0.0)
             recommendation_type = "insufficient_data" if suggested == 0 else "replenish"
             confidence = "low"
         else:
@@ -539,6 +539,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             reason += f" Excluded {constrained_days} stockout-constrained historical days from demand fitting."
         if product.market_price_is_stale:
             reason += " The market observation is stale or uses a nonmatching unit; catalog purchase cost was used instead."
+        if product.market_area_fallback_reason:
+            reason += " " + product.market_area_fallback_reason
         if product.supplier_quote_excluded_count:
             reason += (f" {product.supplier_quote_excluded_count} supplier quote(s) were excluded because they were stale, "
                        "from inactive suppliers, or had no available quantity.")
@@ -582,6 +584,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             stock_coverage_days=round((available_stock + float(suggested or 0.0)) / daily_demand, 2) if daily_demand is not None and daily_demand > 0 else None,
             capi_objective_value=capi_result.objective_value_j if capi_result is not None else None,
             suggested_market=(f"{product.market_name}, {product.market_area}" if product.market_name and product.market_area else None),
+            market_area_fallback=product.market_area_fallback,
+            market_area_fallback_reason=product.market_area_fallback_reason,
             suggested_supplier_id=chosen_supplier.supplier_id if chosen_supplier is not None else None,
             suggested_supplier=chosen_supplier.supplier_name if chosen_supplier is not None else None,
             supplier_quote_price=chosen_supplier.unit_price if chosen_supplier is not None else None,

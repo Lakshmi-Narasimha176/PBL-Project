@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { invoiceOcrProvider } from '../api/invoiceOcr';
 import {
   cancelPurchase,
   createSupplier,
@@ -353,6 +352,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     ocrController.current = controller;
     setOcrStatus('Reading invoice locally…');
     try {
+      const { invoiceOcrProvider } = await import('../api/invoiceOcr');
       const extraction = await invoiceOcrProvider.extract(selected, controller.signal);
       if (controller.signal.aborted) return;
       if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);

@@ -357,3 +357,28 @@ def test_procurement_api_validation() -> None:
         "horizon_days": 30
     })
     assert response.status_code == 422
+
+
+def test_insufficient_history_recommendation_responds_to_stock_and_open_orders() -> None:
+    product = ProductContext(
+        product_id=910,
+        product_name="Insufficient history staple",
+        unit="kg",
+        current_stock=1,
+        low_stock_threshold=5,
+    )
+    baseline = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product], horizon_days=7), {},
+    )["recommendations"][0]
+    higher_stock = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product.model_copy(update={"current_stock": 4})], horizon_days=7), {},
+    )["recommendations"][0]
+    incoming_stock = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product.model_copy(update={"outstanding_purchase_quantity": 4})], horizon_days=7), {},
+    )["recommendations"][0]
+
+    assert baseline.data_sufficiency == "insufficient"
+    assert baseline.suggested_quantity == 4
+    assert higher_stock.suggested_quantity == 1
+    assert incoming_stock.suggested_quantity == 0
+    assert incoming_stock.recommendation_type == "insufficient_data"

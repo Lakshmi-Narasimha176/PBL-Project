@@ -73,7 +73,8 @@ export interface AiProcurementRecommendation {
   product_id: number; recommendation_type: string; current_stock: number; forecast_demand: number | null;
   suggested_quantity: number | null; reason: string; confidence: string; data_sufficiency: string;
   model_or_rule: string; expected_cost: number | null; stock_coverage_days: number | null;
-  capi_objective_value: number | null; suggested_market: string | null; suggested_supplier_id: number | null;
+    capi_objective_value: number | null; suggested_market: string | null; market_area_fallback: boolean;
+    market_area_fallback_reason: string | null; suggested_supplier_id: number | null;
   suggested_supplier: string | null; supplier_quote_price: number | null; supplier_lead_time_days: number | null;
   supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
   supplier_reliability_sample_size: number | null; forecast_model: string | null;

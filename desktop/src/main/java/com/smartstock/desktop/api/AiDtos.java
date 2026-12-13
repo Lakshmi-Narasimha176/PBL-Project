@@ -93,6 +93,8 @@ public final class AiDtos {
             @JsonAlias("stock_coverage_days") BigDecimal stockCoverageDays,
             @JsonAlias("capi_objective_value") BigDecimal capiObjectiveValue,
             @JsonAlias("suggested_market") String suggestedMarket,
+            @JsonAlias("market_area_fallback") Boolean marketAreaFallback,
+            @JsonAlias("market_area_fallback_reason") String marketAreaFallbackReason,
             @JsonAlias("forecast_model") String forecastModel,
             @JsonAlias("forecast_validation_wape") BigDecimal forecastValidationWape,
             @JsonAlias("forecast_validation_bias") BigDecimal forecastValidationBias) {
@@ -100,7 +102,7 @@ public final class AiDtos {
                 BigDecimal forecastDemand,BigDecimal suggestedQuantity,String reason,String confidence,
                 String dataSufficiency,String modelOrRule) {
             this(productId,recommendationType,currentStock,forecastDemand,suggestedQuantity,reason,confidence,
-                    dataSufficiency,modelOrRule,null,null,null,null,null,null,null);
+                    dataSufficiency,modelOrRule,null,null,null,null,null,null,null,null,null);
         }
     }
 

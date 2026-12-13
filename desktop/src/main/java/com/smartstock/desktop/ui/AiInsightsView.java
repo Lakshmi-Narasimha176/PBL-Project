@@ -429,6 +429,8 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                 detailLabel("Stock coverage", recommendation.stockCoverageDays() == null ? "Unavailable" : decimal(recommendation.stockCoverageDays()) + " days"),
                 detailLabel("CAPI objective", recommendation.capiObjectiveValue() == null ? "Unavailable" : decimal(recommendation.capiObjectiveValue())),
                 detailLabel("Market reference", recommendation.suggestedMarket() == null ? "Shop purchase cost" : recommendation.suggestedMarket()),
+                detailLabel("Market locality fallback", recommendation.marketAreaFallbackReason() == null
+                        ? "No locality fallback used" : recommendation.marketAreaFallbackReason()),
                 detailLabel("Confidence", recommendation.confidence()),
                 detailLabel("Data sufficiency", recommendation.dataSufficiency()),
                 detailLabel("Forecast model", recommendation.forecastModel() == null

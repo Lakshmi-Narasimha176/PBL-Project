@@ -198,6 +198,8 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
 @media (max-width: 850px) {
   .content-grid, .chart-grid, .ocr-grid { grid-template-columns: 1fr; }
   .shop-name { display: none; }
+  .topbar { flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+  .topnav { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px 16px; }
 }
 @media (max-width: 600px) {
   main.main-content, main.auth-content { padding: 18px 12px 30px; }

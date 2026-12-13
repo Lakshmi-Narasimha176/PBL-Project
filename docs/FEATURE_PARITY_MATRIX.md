@@ -12,7 +12,7 @@
 
 ## Feature parity matrix
 
-Status is based on this checkout's routes/screens, API client calls, test source/results, and the validation report. “Live integration” means a workflow against running services and an isolated MySQL schema, not an HTTP health check. **No live integration workflows were run in this turn**: test database credentials/enable flag and app services were unavailable. Historical verification is identified in the notes rather than treated as a fresh run.
+Status is based on this checkout's routes/screens, API client calls, test source/results, and the validation report. “Live integration” means a workflow against running services and an isolated MySQL schema, not an HTTP health check. The initial audit notes below reflect that earlier pass; the dated AI/test verification addendum at the end records the later isolated integration run and its scope.
 
 | Capability | Implemented in React | Implemented in JavaFX | Connected to real backend APIs | Automated-test verified | Live integration verified | Evidence / remaining gap |
 |---|---|---|---|---|---|---|
@@ -25,7 +25,7 @@ Status is based on this checkout's routes/screens, API client calls, test source
 | Supplier records and purchase history | Yes | Yes | Yes, authenticated supplier CRUD and history | JavaFX supplier UI/service/API and backend tests; React workflow has shared APIs | No this turn | Production JavaFX uses `SupplierService(BackendApi)`; a separately launchable mock supplier demo remains isolated. |
 | Supplier quotes, price, availability, lead time | Yes | Yes | Yes: shared supplier quote API | React suite; JavaFX quote API client test added this turn; quote UI lacks dedicated UI test | No this turn | JavaFX workspace now records and lists persisted quotes; complete-delivery rate is explicitly not on-time performance. |
 | Inventory batches and FEFO | Not directly exposed | Not directly exposed | Yes, backend sale service and migrations | Backend unit tests; MySQL integration tests are opt-in/skipped | No this turn | Legacy unbatched stock and tracked expiry behavior still require live MySQL sale verification. |
-| AI inventory insights and CAPI procurement | Yes | Yes | Yes: Spring aggregates shop data and calls FastAPI | React AI Insights tests; JavaFX AI view/client; backend/AI suites | No this turn | React shows returned recommendations, confidence, reasons, linked festival dates, market observations, quotes and model metrics. The service response doesn't expose every source field as structured data. |
+| AI inventory insights and CAPI procurement | Yes | Yes | Yes: Spring aggregates shop data and calls FastAPI | React Vitest, Playwright, JavaFX view/live UI, backend live, and AI service tests | API verified against isolated MySQL + live FastAPI; React Chromium and JavaFX screen each rendered actual persisted-data recommendations | Live scenarios verify stock, incoming purchase quantities, supplier quotes, market-price changes, locality fallback, linked festival context and low-history confidence. Forecast quality on representative Indian retailer data remains unverified. |
 | Product-linked festival intelligence | Yes | Yes | Yes: shop-scoped event/analysis APIs | React event tests; JavaFX API client test; backend event tests | No this turn | JavaFX now has native CRUD and historical analysis. Regional calendar presets and live event-to-CAPI checks remain open. |
 | Local market prices and commodity mapping | Yes | Yes | Yes: profile, product mapping, prices, locations APIs | React market tests; JavaFX API client and backend market tests | No this turn | JavaFX now has native locality edit, mapping, entry, history and comparison. Manual/CSV/AGMARKNET parity is incomplete on desktop. No validated price-increase predictor is claimed. |
 | Shop locality and timezone | Yes | Partial | Yes: shop profile API | React settings tests; JavaFX profile/API tests | No this turn | JavaFX market workspace saves the market area using the profile API. The desktop settings form does not expose timezone/locality choices directly. |
@@ -46,6 +46,49 @@ Status is based on this checkout's routes/screens, API client calls, test source
 1. Complete manual MySQL integration verification for cross-client product updates, sale/FEFO batch deduction, invoice receipt and supplier/festival/market persistence once isolated test credentials and services are available.
 2. Inspect CAPI payload provenance, budget, supplier availability/lead-time and low-confidence behavior in an authenticated live workflow.
 3. Verify shop locality/timezone editing in JavaFX Settings as well as the market workspace.
+
+## AI Insights navigation and live-verification addendum — 2026-12-13
+
+| Verification item | React | JavaFX | Backend / data | Evidence and limit |
+|---|---|---|---|---|
+| Page implemented | Yes | Yes | Shared Spring AI controllers call FastAPI | `AiInsightsPage.tsx`, `AiInsightsView.java`, `AiIntegrationService.java` |
+| Owner can navigate to the page | Yes: authenticated header link, dashboard shortcut, existing `/ai-insights` route | Yes: dashboard sidebar item; sidebar list scrolls when the window is short | Authenticated shop-owner JWT; shop scoping is enforced server-side | React route/navigation test and JavaFX `DashboardViewTest`; no feature flag or separate role filter exists |
+| API connected | Yes | Yes | Yes | React component tests and JavaFX view tests; backend `AiLiveIntegrationTest` calls FastAPI at 8000 |
+| Real database data used | Not in React component tests | Not in JavaFX view tests | Yes, `smartstock_test` on isolated MySQL port 3307 | 2 `AiLiveIntegrationTest` cases passed; no data from port 3306 used |
+| Actual procurement response displayed | Component test verifies recommendation fields | View test verifies rendered analysis using test API responses | Persisted shop stock/sales/context delivered through Spring to FastAPI | No live browser/native-window AI workflow was run |
+| Dynamic end-to-end response changes | Festival association changed the forecast for the linked product; unlinked product stayed unchanged | Not checked live | Insufficient sales history returned `data_sufficiency=insufficient`; local market suggestion returned | Inventory-only baseline exists, but stock delta, open-purchase delta, live supplier quote, changing market observation, and locality-removal deltas are not verified |
+| Market price interpretation | Displays latest observation date/source, staleness and historical observed change when multiple observations exist; explicitly labels this as history, not a forecast | Existing AI view context only | No validated future price predictor is exposed | One-observation UI case shows that a historical change cannot be calculated; no predicted increase is represented as certain |
+
+React API/error/loading/empty states and independent failure sections are covered by component tests. The React test project has no browser E2E runner configured. JavaFX view tests use controlled API implementations; the separately gated JavaFX live suites do not include an AI Insights screen test.
+
+## Previously gated tests: audit and execution
+
+Backend classes are gated by `SMARTSTOCK_MYSQL_INTEGRATION=true`; `AiLiveIntegrationTest` additionally requires `SMARTSTOCK_AI_LIVE_INTEGRATION=true`. These gates are environment-based and intentionally keep MySQL/live FastAPI tests from contacting an arbitrary developer or production database. The test profile requires `SMARTSTOCK_TEST_DB_HOST`, `SMARTSTOCK_TEST_DB_PORT`, `SMARTSTOCK_TEST_DB_USERNAME`, and `SMARTSTOCK_TEST_DB_PASSWORD`; its default schema name is `smartstock_test`. JWT test signing comes from `AuthTestSecret`, and the AI integration class targets `http://127.0.0.1:8000` directly. Required services: isolated MySQL; FastAPI only for the two AI integration methods.
+
+The database-gated methods (21 across 10 classes) were previously omitted when the enable flag/isolated DB settings were absent; in this pass all 21 ran and passed against the isolated schema:
+
+- `FlywayMySqlIntegrationTest.migrationRunsBeforeHibernateValidationAndCreatesTheSchema`
+- `ProductRepositoryMySqlTest.productSearchAndStockQueriesStayWithinTheirShop`
+- `SalesMySqlIntegrationTest`: `multiProductSalePersistsLinesAndLinkedNegativeMovements`, `saleConsumesNonExpiredBatchesByFefoAndLeavesExpiredQuantityUntouched`, `saleCannotConsumeExpiredTrackedStockEvenWhenLedgerQuantityIsPositive`, `insufficientStockAndForeignShopProductCreateNoSale`, `persistenceFailureAfterSaleWritesRollsBackSaleLinesAndMovements`
+- `PurchaseMySqlIntegrationTest`: `purchaseAndSalesApisMatchPersistedRowsAndKeepAllRecordsShopScoped`, `concurrentCumulativeReceiptsWriteEachStockDeltaOnlyOnce`
+- `SupplierMySqlIntegrationTest.supplierCrudHistoryValidationUniquenessAndOwnershipAreDatabaseVerified`
+- `MarketFestivalMySqlIntegrationTest`: `festivalLifecyclePersistsInclusiveDatesAndEnforcesShopIsolation`, `marketPricesPersistAndRemainShopScoped`, `productFestivalEventsRequireShopOwnedProductsAndRemainTenantScoped`
+- `NotificationsMySqlIntegrationTest`: `persistsReadResolutionDeduplicationAndRepeatAlertLifecycle`, `shopQueriesAndDetailsCannotCrossShopBoundaries`, `notificationWritesRollBackWithTheirOwningTransaction`
+- `ReportsMySqlIntegrationTest.reportApiAggregatesReconcileWithMysqlAndRemainShopScoped`
+- `ShopProfileMySqlIntegrationTest`: `persistsProfileAcrossReadsAndKeepsOtherShopDataIsolated`, `rejectsEmailAlreadyOwnedByAnotherShop`
+- `AiLiveIntegrationTest`: `authenticatedJavaEndpointsCallLiveFastApiWithPersistedShopData`, `liveProcurementRequestUsesPersistedFestivalAndLocalMarketContext`
+
+JavaFX live methods are gated by `SMARTSTOCK_LIVE_E2E=true` (one method in each class below); they require Spring Boot at `http://127.0.0.1:8080` configured against isolated MySQL. Previously absent gate: the methods were assumptions-skipped; this pass executed all seven:
+
+- `BillingLiveE2ETest.completesAndRecoversPersistedSaleWithoutDuplicateOrStockDrift` — failed waiting for the UI to report uncertain sale outcome.
+- `DashboardLiveE2ETest.rendersLiveSalesAcrossSevenThirtyAndNinetyDayRanges` — passed.
+- `NotificationsLiveE2ETest.displaysGeneratedLowStockEventAndPersistsReadStatus` — passed.
+- `PurchasesLiveE2ETest.createsOrdersPartiallyReceivesAndCompletesPurchaseThroughLiveDesktopView` — failed waiting for the receive UI to finish.
+- `ReportsLiveE2ETest.showsLiveSalesReportValuesInDesktopInterface` — passed.
+- `SettingsLiveE2ETest.savesThroughDesktopAndReloadsAfterFreshApplicationSession` — passed.
+- `SupplierLiveE2ETest.managesSupplierThroughDesktopUiAndBackend` — passed.
+
+React component tests and AI-service pytest have no skip directives. No Playwright/Cypress browser workflow is configured in the React package. The prior `21 backend + 7 JavaFX` omitted tests are therefore not currently skipped in this verification; the live JavaFX rerun surfaced two failures rather than skipping them.
 4. Run the documented 7/14/30-day forecasting validation on representative retailer data if authorized data is available; otherwise retain the stated limitation.
 5. Complete tenant-isolation and failure-mode checks, then prepare deployment configuration and operational procedures. Production verification remains blocked until a target environment and credentials are provided.
 
@@ -59,14 +102,46 @@ This update supersedes the initial-environment availability statements above for
 
 | Workflow | React | JavaFX | Real API | Automated test evidence | Live integration evidence |
 |---|---|---|---|---|---|
-| Product catalogue, edit, deactivate, stock adjustment | Implemented | Implemented | Shared Spring API | React 16 passed; desktop suite previously 150 run, 0 failures, 7 skipped | API-backed shared data available locally; cross-client UI creation/read not completed |
-| Billing, stock deduction and FEFO | Implemented | Implemented | Shared Spring sales API | Backend live MySQL sales suite exercised (5 tests, 0 failures); JavaFX live run had UI timeout under load | Backend MySQL FEFO/sales integration exercised; JavaFX live billing UI verification failed/timed out and needs isolated rerun |
-| Purchase receipt and inventory batches | Implemented | Implemented | Shared Spring purchases API | Backend MySQL purchase coverage included in full suite; JavaFX live purchase test timed out under load | No successful JavaFX owner workflow confirmation yet |
-| Invoice OCR upload/review | Implemented | OCR/review implemented; common raster formats incl. PNG/JPEG accepted and converted for upload | Encrypted, tenant-scoped Spring upload and duplicate protection | Desktop OCR tests previously 35 passed incl. image extraction/conversion; backend MySQL invoice coverage in suite | Cross-client live OCR upload/confirmation not individually observed |
-| Festivals and market-price insights | Implemented | Implemented | Shared Spring/FastAPI APIs | Existing API/service tests plus AI suite; React suite rerun hit timeouts under concurrent load | No representative retailer validation or live UI parity journey completed |
-| Supplier records, quotes, availability and lead times | Implemented | Implemented | Shared Spring APIs | Backend suite includes repository/service/API coverage | Local system running; no separate React/JavaFX quote journey performed |
-| Tenant isolation | Implemented | Implemented | Shop-scoped auth and APIs | MySQL tenant integration tests enabled in backend suite | MySQL-backed test suite exercised; no independent cross-client live isolation session |
+| Product catalogue, edit, deactivate, stock adjustment | Implemented | Implemented | Shared Spring API | React 16 passed; OCR/API desktop subset and previous full desktop suite passed | React Vite API proxy created, edited, adjusted, deactivated; JavaFX `BackendApiClient` read edits, stock, and inactive state; a second shop did not see the product. Native UI screens were not automated in this journey. |
+| Billing, stock deduction and FEFO | Implemented | Implemented | Shared Spring sales API | Backend live MySQL sales suite: 5 passed; FEFO, expired-stock and rollback tests passed | React API sale reduced stock 4→1; JavaFX `BackendApiClient` read the sale and stock. SQL showed EARLY-BATCH 0 and LATE-BATCH 1 after consuming 3. JavaFX Billing UI E2E still times out. |
+| Purchase receipt and inventory batches | Implemented | Implemented | Shared Spring purchases API | Backend MySQL purchase suite passed; concurrent receipt/idempotency checks passed | JavaFX API client created two drafts; React saw DRAFT and stock 0. JavaFX API client received both; React saw stock 4. JavaFX API client read both as RECEIVED. Native purchase UI E2E still times out. |
+| Invoice OCR upload/review | Implemented | OCR/review implemented; PNG/JPEG and other supported raster inputs convert to accepted upload formats | Encrypted, tenant-scoped Spring upload and duplicate protection | OCR/API desktop subset: 35 passed; MySQL tests cover encryption, duplicate bytes, and foreign-shop download denial | JavaFX API client uploaded a PDF; duplicate upload returned HTTP 409. OCR extraction/review/owner confirmation was not completed in a live JavaFX UI journey. |
+| Festivals and market-price insights | Implemented | Implemented | Shared Spring/FastAPI APIs | MySQL market/festival tests: 3 passed; 2 live-AI FastAPI integration tests passed; AI suite 56 passed | Live AI endpoints returned inventory risks and procurement recommendations; live AI integration test used persisted festival/local-market context. No retailer accuracy validation or native-screen parity journey. |
+| Supplier records, quotes, availability and lead times | Implemented | Implemented | Shared Spring APIs | MySQL supplier workflow passed; quote selection and availability logic are covered in backend tests | JavaFX API client created the supplier used by persisted purchases; quote UI/API not independently exercised cross-client in this pass. |
+| Tenant isolation | Implemented | Implemented | Shop-scoped auth and APIs | MySQL purchase, sales, market/festival and supplier tenancy checks passed | Live second-shop token did not retrieve a product created through React proxy; unauthenticated products request returned HTTP 401. |
 
 For this update, “implemented” describes client code only. React tests passed 16/16 after setting a 15-second asynchronous UI test timeout; production build succeeded. The full backend suite passed 148/148 against isolated MySQL after its live-AI expectation was aligned with the current FastAPI response (`trailing_7_day_mean`). FastAPI tests passed 56/56. JavaFX's selected live E2E run had Billing and Purchases UI timeouts while loaded; Dashboard passed. Billing was rerun alone and still timed out waiting for the JavaFX state, so desktop sales journey is not live-verified. A local retailer daily-data template exists, but no populated authorized retailer dataset was present, so no forecast accuracy claim is made.
 
 No production host, production secrets, TLS hostname/certificate, storage account, or remote database credentials are configured. Production deployment and production smoke/backup-restore checks remain unverified.
+
+## Final integration verification addendum (2026-12-13)
+
+This addendum supersedes the live-workflow statuses above where it contains newer evidence. In the isolated `smartstock` schema, React's local Vite API proxy created and edited a product, recorded a stock adjustment, and deactivated it. JavaFX's production `BackendApiClient` logged in and read the persisted edits, the stock ledger total, and inactive state. A second shop's token did not see the product. The direct unauthenticated product request returned HTTP 401.
+
+JavaFX's `BackendApiClient` created two purchase drafts for one test product so each receipt could create its own dated inventory batch. React read both drafts while product stock was 0. The JavaFX API client uploaded the test invoice; uploading the same file again returned HTTP 409. Draft status was visible from React and stock stayed at 0 before receipt. JavaFX received both purchase lines, then React read stock 4 and purchase status `RECEIVED`. React created a sale of 3 units; stock then read as 1 in React and JavaFX. JavaFX read both purchase histories and the sale history. Direct MySQL batch rows showed the earlier expiry batch reduced from 2 to 0 and the later expiry batch from 2 to 1, confirming FEFO for this journey. The tested JavaFX API client methods were used; this does not prove JavaFX screen interaction or OCR owner-review behavior.
+
+All four services ran locally with test-only credentials on isolated MySQL port 3307. The pre-existing MySQL service on 3306 was left untouched because its credentials/target were not established. Both isolated schemas are at Flyway v20. FastAPI-backed AI inventory insights, demand forecast, and procurement recommendation endpoints returned JSON; the live recommendation was low-confidence with limited history. The MySQL live-AI suite separately passed both persisted-shop/festival/local-market context tests. No representative retailer data was available.
+
+This verification does not change the production deployment status. No production deployment was made; HTTPS/CORS, durable cloud invoice storage, production migration/smoke tests and backup/restore remain blocked by missing provider/project, domain, storage, production DB and secret configuration. JavaFX Billing and Purchases live UI E2E tests still have timeouts, so the cross-client evidence above is explicitly API-client-to-API-client plus React proxy, not a complete native desktop/browser UI test.
+
+## Latest parity and live verification update (2026-12-13)
+
+This section supersedes earlier test and status statements where newer run results below apply. Live tests used only the isolated local MySQL 8.0.46 instance on port 3307 with test JWT/encryption configuration, Spring Boot on 8080 and FastAPI on 8000. The unrelated MySQL service on port 3306 was not used.
+
+| Capability | React implementation / API / test | JavaFX implementation / API / test | Live evidence and remaining limitation |
+|---|---|---|---|
+| AI procurement and inventory insights | Implemented; authenticated shared Spring APIs; Vitest and Playwright browser checks | Implemented; authenticated shared Spring APIs; AI view tests and live JavaFX AI workspace test | React Chromium and JavaFX workspaces each rendered recommendations from actual persisted shop data through Spring and FastAPI. Live backend scenario test covered changing stock, open orders, valid supplier quote, changed market observation and absent-locality fallback. Festival linkage remains covered by a separate persisted-data live case. No Indian retailer forecast accuracy claim. |
+| React browser E2E | Implemented with Playwright Chromium; fixture-based navigation, refresh, API error and fallback cases | Not applicable | Three fixture-driven browser cases passed. A separate `@live` React test created an isolated owner/product and rendered live recommendations through the Vite proxy; 1 passed. Fixture tests establish UI behavior, while the live case establishes actual API rendering. |
+| JavaFX billing recovery | Implemented; shared sales API | Implemented; shared sales API | Live Billing recovery E2E passed after adding a usable Close action to the invoice-preview stage. |
+| JavaFX purchase receipt | Implemented; shared purchase API | Implemented; shared purchase API | Live partial/repeated/final receipt E2E passed. The test now waits for the workspace and action button to be enabled after asynchronous reload before firing the action. |
+| Purchase-to-stock and sale-to-stock | Implemented in both clients | Implemented in both clients | Prior API-client cross-check verified purchase receipt and sale stock in both clients and SQL batch FEFO; backend live MySQL suite and JavaFX live receipt/recovery tests passed. The JavaFX billing UI recovery scenario passed, but that E2E does not itself assert every cross-client row; see the detailed validation report. |
+| Deployment operations | Environment templates and health endpoints; no hosting configuration | Desktop packaging exists | No production host, production secrets, HTTPS domain, durable cloud invoice store or production database was supplied. Production deployment, production smoke tests, and backup/restore remain unverified. |
+
+### Test and integration evidence
+
+- Backend: **151 passed, 0 failed, 0 errors, 0 skipped** with the isolated MySQL database and live FastAPI. Flyway validated all 20 migrations and schema version 20 was current. The three `AiLiveIntegrationTest` methods passed, including changing-input recommendation scenarios; two CORS allowlist tests passed.
+- AI service: **57 passed**. Added insufficient-history regression coverage confirms current inventory and outstanding orders change threshold-based recommendations.
+- React: **17 unit tests passed**. Fixture-based Playwright: **3 passed** (the separately gated live test is intentionally skipped when `SMARTSTOCK_LIVE_E2E` is unset). Live React Playwright: **1 passed** against the running local stack. Production build passed; the main application chunk is 394.88 kB (113.15 kB gzip), OCR is split to 468.35 kB (143.04 kB gzip), and PDF worker is 1,271.92 kB. `npm audit`: 0 vulnerabilities.
+- JavaFX: full live-gated suite **151 passed, 0 failed, 0 errors, 0 skipped**, including the Billing/Purchases journeys and live AI Insights workspace test. The focused Billing/Purchases run also passed (**2/2**).
+
+Live integration establishes local behavior only. It does not verify hosted TLS/CORS, production secrets, production persistence, provider reliability, backup restoration or production startup/shutdown.

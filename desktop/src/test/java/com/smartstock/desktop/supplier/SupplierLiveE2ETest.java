@@ -148,11 +148,13 @@ class SupplierLiveE2ETest {
                 .findFirst().ifPresent(window -> window.getScene().getRoot().lookupAll(".button").stream()
                         .filter(Button.class::isInstance).map(Button.class::cast)
                         .filter(button -> "Close".equals(button.getText())).findFirst().orElseThrow().fire()));
+        awaitFx(() -> view.lookup("#supplier-status-" + supplierId) != null);
         runOnFxThread(() -> {
             confirmWhenOpened();
             ((Button) requireNode(view, "supplier-status-" + supplierId)).fire();
         });
         awaitFx(() -> view.supplierService().findById(supplierId).status() == SupplierStatus.INACTIVE);
+        awaitFx(() -> view.lookup("#supplier-status-" + supplierId) != null);
         runOnFxThread(() -> ((Button) requireNode(view, "supplier-status-" + supplierId)).fire());
         awaitFx(() -> view.supplierService().findById(supplierId).status() == SupplierStatus.ACTIVE);
 
