@@ -378,12 +378,16 @@ def demand_forecast(request: DemandForecastRequest) -> dict:
 
 def procurement_recommendations(request, observations: dict[str, list[DemandObservation]]) -> dict:
     recommendations: list[ProcurementRecommendation] = []
+    remaining_budget = request.available_budget
     for product in request.products:
         available_stock = product.current_stock + product.outstanding_purchase_quantity
         cheapest_supplier_quote = min(product.supplier_quotes, key=lambda quote: quote.unit_price, default=None)
         procurement_price = (cheapest_supplier_quote.unit_price if cheapest_supplier_quote is not None else
                              product.market_price if product.market_price is not None and not product.market_price_is_stale
                              else product.purchase_price)
+        budget = product.budget
+        if remaining_budget is not None:
+            budget = remaining_budget if budget is None else min(budget, remaining_budget)
         product_observations = observations.get(str(product.product_id), [])
         forecast = demand_forecast(
             DemandForecastRequest(
@@ -436,8 +440,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                     safety_stock = rmse * sqrt(lead_time)
                 required += safety_stock
                 initial_quantity = max(required - available_stock, 0.0)
-                budget_cap = (product.budget / procurement_price
-                              if product.budget is not None and procurement_price is not None
+                budget_cap = (budget / procurement_price
+                              if budget is not None and procurement_price is not None
                               and procurement_price > 0 else initial_quantity)
                 upper = min(max(initial_quantity * 2.0, initial_quantity), budget_cap)
                 if procurement_price is not None and procurement_price > 0:
@@ -454,11 +458,14 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 recommendation_type = "replenish" if suggested > 0 else "no_action"
                 confidence = forecast["confidence"]
 
-        if suggested is not None and product.budget is not None and procurement_price is not None and procurement_price > 0:
-            affordable = product.budget / procurement_price
+        if suggested is not None and budget is not None and procurement_price is not None and procurement_price > 0:
+            affordable = budget / procurement_price
             if suggested > affordable:
                 suggested = max(affordable, 0.0)
                 recommendation_type = "budget_constrained"
+        elif remaining_budget is not None and procurement_price is None:
+            suggested = 0.0
+            recommendation_type = "budget_constrained"
         elif product.current_stock <= 0:
             recommendation_type = "stockout_risk"
 
@@ -489,8 +496,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 if quote_rmse is not None:
                     supplier_required += quote_rmse * sqrt(chosen_supplier.lead_time_days)
                 supplier_initial_quantity = max(supplier_required - available_stock, 0.0)
-                quote_affordable = (product.budget / chosen_supplier.unit_price
-                                    if product.budget is not None and chosen_supplier.unit_price > 0 else supplier_initial_quantity)
+                quote_affordable = (budget / chosen_supplier.unit_price
+                                    if budget is not None and chosen_supplier.unit_price > 0 else supplier_initial_quantity)
                 supplier_upper = min(max(supplier_initial_quantity * 2.0, supplier_initial_quantity), quote_affordable)
                 if supplier_initial_quantity > 0 and chosen_supplier.unit_price > 0:
                     supplier_candidates = np.linspace(0.0, supplier_upper, 101) if supplier_upper > 0 else np.array([0.0])
@@ -508,8 +515,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                     recommendation_type = "budget_constrained"
                 else:
                     recommendation_type = "replenish" if suggested > 0 else "no_action"
-            if product.budget is not None and chosen_supplier.unit_price > 0:
-                supplier_budget_cap = product.budget / chosen_supplier.unit_price
+            if budget is not None and chosen_supplier.unit_price > 0:
+                supplier_budget_cap = budget / chosen_supplier.unit_price
                 if (suggested or 0.0) > supplier_budget_cap:
                     suggested = supplier_budget_cap
                     recommendation_type = "budget_constrained"
@@ -523,7 +530,9 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if historical_festival_applied and product.festival_demand_factor is not None
             else ""
         ) + (
-            "Available purchasing budget constrains the suggested procurement quantity to affordable limits."
+            "A budget is available but no valid purchase price is available, so a budget-limited quantity cannot be calculated."
+            if recommendation_type == "budget_constrained" and procurement_price is None and chosen_supplier is None
+            else "Available purchasing budget constrains the suggested procurement quantity to affordable limits."
             if recommendation_type == "budget_constrained"
             else "Current stock is at or below zero, indicating critical stockout risk."
             if recommendation_type == "stockout_risk"
@@ -536,6 +545,11 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             if recommendation_type == "replenish"
             else "Insufficient lead-time or demand context is available."
         )
+        if product.outstanding_purchase_quantity > 0:
+            reason += (
+                f" Open orders of {product.outstanding_purchase_quantity:g} {product.unit} are deducted "
+                "from the replenishment need."
+            )
         constrained_days = int(forecast["evaluation_metrics"].get("stockout_constrained_observations") or 0)
         if constrained_days:
             reason += f" Excluded {constrained_days} stockout-constrained historical days from demand fitting."
@@ -599,6 +613,8 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             forecast_validation_wape=forecast["evaluation_metrics"].get("wape"),
             forecast_validation_bias=forecast["evaluation_metrics"].get("bias"),
         ))
+        if remaining_budget is not None and recommendations[-1].expected_cost is not None:
+            remaining_budget = max(remaining_budget - recommendations[-1].expected_cost, 0.0)
 
     return {
         "analyzed_at": datetime.now(timezone.utc).isoformat(),

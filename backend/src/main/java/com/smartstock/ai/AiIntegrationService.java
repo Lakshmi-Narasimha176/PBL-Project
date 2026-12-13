@@ -209,9 +209,6 @@ public class AiIntegrationService {
             if (request != null && request.leadTimeDays() != null) {
                 map.put("lead_time_days", request.leadTimeDays());
             }
-            if (request != null && request.availableBudget() != null) {
-                map.put("budget", decimalText(request.availableBudget()));
-            }
             FestivalEventService.FestivalProcurementContext productFestival = productFestivalContext.get(product.id());
             if (productFestival != null) {
                 map.put("festival_calendar_event", productFestival.eventName());
@@ -300,6 +297,9 @@ public class AiIntegrationService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
+        if (request != null && request.availableBudget() != null) {
+            payload.put("available_budget", request.availableBudget().toPlainString());
+        }
         payload.put("observations", observationsByProduct);
         return aiClient.post(
                 "/api/v1/ai/procurement-recommendations",

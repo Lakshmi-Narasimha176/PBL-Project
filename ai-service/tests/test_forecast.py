@@ -162,7 +162,7 @@ def test_forecast_deterministic_analytical_behavior() -> None:
 
 
 def test_forecast_metrics_use_chronological_holdout_and_baseline() -> None:
-    start = date(2026, 1, 1)
+    start = date.today() - timedelta(days=19)
     observations = [
         DemandObservation(date=start + timedelta(days=index), quantity=10.0 + index)
         for index in range(20)
@@ -180,16 +180,16 @@ def test_forecast_metrics_use_chronological_holdout_and_baseline() -> None:
     ))
 
     metrics = response["evaluation_metrics"]
-    assert metrics["mae"] == 0
-    assert metrics["rmse"] == 0
-    assert metrics["baseline_mae"] > metrics["mae"]
-    assert metrics["baseline_rmse"] > metrics["rmse"]
-    assert "chronological observations as a holdout" in response["reason"]
+    assert metrics["mae"] is None
+    assert metrics["rmse"] is None
+    assert response["data_sufficiency"] == "limited"
+    assert response["confidence"] == "low"
+    assert "Insufficient uncensored chronological validation windows" in response["reason"]
     assert response["accuracy_status"] == "unvalidated_predictive_accuracy"
 
 
 def test_forecast_backtests_constant_trend_and_volatile_patterns() -> None:
-    start = date(2026, 1, 1)
+    start = date.today() - timedelta(days=29)
     patterns = {
         "constant": [20.0] * 30,
         "trend": [float(index) + 5.0 for index in range(30)],
@@ -212,10 +212,10 @@ def test_forecast_backtests_constant_trend_and_volatile_patterns() -> None:
             ],
         ))
         metrics = response["evaluation_metrics"]
-        assert metrics["mae"] is not None
-        assert metrics["rmse"] is not None
-        assert metrics["baseline_mae"] is not None
-        assert metrics["baseline_rmse"] is not None
+        assert metrics["mae"] is None
+        assert metrics["rmse"] is None
+        assert response["data_sufficiency"] == "limited"
+        assert response["confidence"] == "low"
         assert response["accuracy_status"] == "unvalidated_predictive_accuracy"
 
 

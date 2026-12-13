@@ -1,5 +1,7 @@
 # SmartStock zero-monthly-cost deployment plan
 
+> **Provider update:** This earlier OCI-only plan is retained as history. The current provider request is Render; use [`RENDER_DEPLOYMENT_READINESS.md`](RENDER_DEPLOYMENT_READINESS.md) for the active service and environment review. Render's free plans do not meet this app's MySQL and persistent invoice-storage requirements.
+
 ## Selected hosting
 
 Use only Oracle Cloud Infrastructure (OCI) Always Free eligible resources, with a small Ubuntu ARM64 VM in the account's home region. Run Caddy, the React static site, Spring Boot, FastAPI and MySQL 8 on this one VM. Put MySQL's data directory and encrypted invoice files on persistent OCI block storage. Store encrypted backup bundles in a private OCI Object Storage bucket. Use a free DuckDNS hostname and Caddy's automatic Let's Encrypt HTTPS certificate. Serve the React site and `/api/v1` under the same hostname so the browser uses same-origin requests; keep Spring and FastAPI bound to loopback.

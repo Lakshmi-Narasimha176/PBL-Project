@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 
 class SupplierQuoteContext(BaseModel):
@@ -26,7 +26,11 @@ class ProductContext(BaseModel):
     purchase_price: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=None, ge=1, le=365)
     budget: float | None = Field(default=None, ge=0)
-    outstanding_purchase_quantity: float = Field(default=0, ge=0)
+    outstanding_purchase_quantity: float = Field(
+        default=0,
+        ge=0,
+        validation_alias=AliasChoices("outstanding_purchase_quantity", "on_order_quantity"),
+    )
     market_price: float | None = Field(default=None, ge=0)
     market_price_date: date | None = None
     market_price_source: str | None = Field(default=None, max_length=150)
@@ -125,6 +129,7 @@ class DemandForecastResponse(BaseModel):
 class ProcurementRecommendationsRequest(BaseModel):
     products: list[ProductContext] = Field(max_length=500)
     horizon_days: int = Field(default=30, ge=1, le=365)
+    available_budget: float | None = Field(default=None, ge=0)
     observations: dict[str, list[DemandObservation]] = Field(default_factory=dict)
     festivals: list["FestivalContext"] = Field(default_factory=list, max_length=100)
 

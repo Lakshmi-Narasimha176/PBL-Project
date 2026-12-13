@@ -173,6 +173,11 @@ class AiIntegrationServiceTest {
 
         verify(productCatalogService).listProducts(OWNER, null);
         verify(saleItemRepository).findAllByShop_IdOrderBySale_SoldAtAsc(100L);
+        verify(aiClient).post(eq("/api/v1/ai/procurement-recommendations"), payloadCaptor.capture(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        assertEquals("500.00", payload.get("available_budget"));
     }
 
     @Test
