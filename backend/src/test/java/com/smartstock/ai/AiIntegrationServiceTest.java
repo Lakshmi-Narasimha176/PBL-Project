@@ -127,7 +127,8 @@ class AiIntegrationServiceTest {
         when(aiClient.post(eq("/api/v1/ai/demand-forecast"), any(), eq(AiDtos.DemandForecastResponse.class)))
                 .thenReturn(new AiDtos.DemandForecastResponse(
                         7L, 30, List.of(new BigDecimal("5.00")), new BigDecimal("150.00"),
-                        "low", "medium", "sufficient", "linear_regression", Map.of(), "Verified history"));
+                        "low", "medium", "sufficient", "linear_regression", Map.of(),
+                        "unvalidated_predictive_accuracy", "Verified history"));
 
         AiDtos.DemandForecastResponse response = service.demandForecast(
                 OWNER, new AiDtos.DemandForecastRequest(7L, 30));
@@ -317,7 +318,8 @@ class AiIntegrationServiceTest {
                 null, null, null, null, null, null, null, stockMovementRepository);
         when(aiClient.post(eq("/api/v1/ai/demand-forecast"), any(), eq(AiDtos.DemandForecastResponse.class)))
                 .thenReturn(new AiDtos.DemandForecastResponse(7L, 7, List.of(), BigDecimal.ZERO,
-                        "test", "low", "limited", "trailing_7_day_mean", Map.of(), "test"));
+                        "test", "low", "limited", "trailing_7_day_mean", Map.of(),
+                        "unvalidated_predictive_accuracy", "test"));
 
         integrated.demandForecast(OWNER, new AiDtos.DemandForecastRequest(7L, 7));
 

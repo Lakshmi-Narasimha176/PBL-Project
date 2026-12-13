@@ -30,4 +30,16 @@ class ReportsCsvExporterTest {
                         + "\"'+cmd|' /C calc'!A0\",\"'@SUM(A1:A2)\"\r\n",
                 Files.readString(csv));
     }
+
+    @Test void neutralizesFormulaPrefixesAfterWhitespaceAndControlCharacters() throws Exception {
+        Path csv = temp.resolve("control-characters.csv");
+        ReportsCsvExporter.write(csv, List.of("Name"),
+                List.of(List.of("  =2+2"), List.of("\t@SUM(A1:A2)"), List.of("\r\n-HYPERLINK(\"x\")")));
+
+        assertEquals("\"Name\"\r\n"
+                        + "\"'  =2+2\"\r\n"
+                        + "\"'\t@SUM(A1:A2)\"\r\n"
+                        + "\"'\r\n-HYPERLINK(\"\"x\"\")\"\r\n",
+                Files.readString(csv));
+    }
 }

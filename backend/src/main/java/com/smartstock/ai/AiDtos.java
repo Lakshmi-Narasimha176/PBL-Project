@@ -27,6 +27,8 @@ public final class AiDtos {
             String sku,
             String unit,
             BigDecimal currentStock,
+            @JsonProperty("on_order_quantity")
+            BigDecimal onOrderQuantity,
             BigDecimal lowStockThreshold,
             BigDecimal purchasePrice,
             Integer leadTimeDays,
@@ -116,6 +118,8 @@ public final class AiDtos {
             String modelOrRule,
             @JsonProperty("evaluation_metrics")
             Map<String, BigDecimal> evaluationMetrics,
+            @JsonProperty("accuracy_status")
+            String accuracyStatus,
             String reason) {
     }
 

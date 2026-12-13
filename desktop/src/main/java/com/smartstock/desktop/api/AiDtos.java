@@ -66,6 +66,7 @@ public final class AiDtos {
             String confidence,
             @JsonAlias("data_sufficiency") String dataSufficiency,
             @JsonAlias("model_or_rule") String modelOrRule,
+            @JsonAlias("accuracy_status") String accuracyStatus,
             String reason) {
     }
 

@@ -118,6 +118,7 @@ class DemandForecastResponse(BaseModel):
     data_sufficiency: Literal["sufficient", "limited", "insufficient"]
     model_or_rule: str
     evaluation_metrics: dict[str, float | None | dict[str, float | None]]
+    accuracy_status: Literal["unvalidated_predictive_accuracy"]
     reason: str
 
 

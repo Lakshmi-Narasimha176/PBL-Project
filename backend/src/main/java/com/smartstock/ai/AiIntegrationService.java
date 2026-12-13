@@ -314,6 +314,7 @@ public class AiIntegrationService {
                 product.sku(),
                 product.unit(),
                 product.currentStock(),
+                null,
                 product.lowStockThreshold(),
                 product.purchasePrice(),
                 null,

@@ -319,6 +319,7 @@ def demand_forecast(request: DemandForecastRequest) -> dict:
             "data_sufficiency": "insufficient",
             "model_or_rule": "trailing_7_day_mean",
             "evaluation_metrics": metrics,
+            "accuracy_status": "unvalidated_predictive_accuracy",
             "reason": (
                 "Fewer than 14 uncensored daily observations are available. Stockout-constrained days are excluded "
                 "from demand estimates; the trailing 7-day mean is used only as a low-confidence fallback."
@@ -370,6 +371,7 @@ def demand_forecast(request: DemandForecastRequest) -> dict:
         "data_sufficiency": data_sufficiency,
         "model_or_rule": selected_model,
         "evaluation_metrics": metrics,
+        "accuracy_status": "unvalidated_predictive_accuracy",
         "reason": reason,
     }
 
