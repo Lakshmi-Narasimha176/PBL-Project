@@ -232,7 +232,9 @@ class DashboardViewTest {
                 for (String id : new String[]{
                         "workspace-nav-overview", "workspace-nav-products-inventory",
                         "workspace-nav-sales", "workspace-nav-purchases", "workspace-nav-suppliers",
+                        "workspace-nav-supplier-quotes",
                         "workspace-nav-reports", "workspace-nav-ai-insights",
+                        "workspace-nav-festivals", "workspace-nav-market-prices",
                         "workspace-nav-notifications", "workspace-nav-settings"}) {
                     assertNotNull(findNode(dashboard, id), "Missing navigation item " + id);
                 }

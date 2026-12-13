@@ -11,6 +11,7 @@ import { FestivalsPage } from '../pages/FestivalsPage';
 import { MarketPricesPage } from '../pages/MarketPricesPage';
 import { ProductsPage } from '../pages/ProductsPage';
 import { SalesPage } from '../pages/SalesPage';
+import { AiInsightsPage } from '../pages/AiInsightsPage';
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -62,6 +63,7 @@ export function App() {
             <Link to="/">Dashboard</Link>
             <Link to="/products">Products</Link>
             <Link to="/sales">Sales</Link>
+            <Link to="/ai-insights">AI Insights</Link>
             <Link to="/purchases">Purchases</Link>
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/reports">Reports</Link>
@@ -80,6 +82,7 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/sales" element={<SalesPage />} />
+            <Route path="/ai-insights" element={<AiInsightsPage />} />
             <Route path="/purchases" element={<PurchasesPage />} />
             <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />

@@ -12,6 +12,18 @@ public interface BackendApi {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases are not available."));
     }
 
+    default CompletableFuture<com.fasterxml.jackson.databind.JsonNode> festivalEvents(String method, String suffix, Object body) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Festival events are unavailable."));
+    }
+
+    default CompletableFuture<com.fasterxml.jackson.databind.JsonNode> marketPrices(String method, String suffix, Object body) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Market prices are unavailable."));
+    }
+
+    default CompletableFuture<ProductInfo> mapProductMarketCommodity(Long productId, String commodity) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Product market mapping is unavailable."));
+    }
+
     CompletableFuture<HealthStatus> checkHealth();
 
     CompletableFuture<ShopProfile> register(OwnerRegistrationRequest request);
@@ -67,6 +79,12 @@ public interface BackendApi {
     }
     default CompletableFuture<SupplierPurchasePage> supplierPurchaseHistory(Long supplierId, int page, int size) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Suppliers API is unavailable."));
+    }
+    default CompletableFuture<List<SupplierQuoteInfo>> supplierQuotes(Long productId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Supplier quotes API is unavailable."));
+    }
+    default CompletableFuture<SupplierQuoteInfo> createSupplierQuote(SupplierQuoteRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Supplier quotes API is unavailable."));
     }
     default CompletableFuture<NotificationPage> listNotifications(int page, int size, String type,
             String severity, Boolean read, Boolean resolved, String search) {

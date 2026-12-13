@@ -180,6 +180,21 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
 .sale-totals dt { color: #69766d; font-size: .84rem; }
 .sale-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
 .stock-warning { color: #a45a14 !important; }
+.ai-controls { align-items: end; margin: 16px 0 22px; }
+.ai-recommendation-list { display: grid; gap: 14px; }
+.ai-recommendation { padding: 18px; border: 1px solid #e2e8e1; border-radius: 12px; background: #fbfcfa; }
+.ai-recommendation h3 { margin: 4px 0; font-size: 1.08rem; }
+.ai-recommendation .eyebrow { margin: 0; }
+.confidence { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 999px; background: #f2f3ef; color: #566157; font-size: .76rem; font-weight: 700; text-transform: capitalize; }
+.confidence-high { color: #216b42; background: #e9f5ec; }
+.confidence-medium { color: #85570e; background: #fff4db; }
+.confidence-low { color: #9a4f2b; background: #fff0e9; }
+.ai-context { margin: 12px 0 0; padding: 11px 13px; border-left: 3px solid #a7bea9; background: #f4f7f3; color: #59665d; font-size: .84rem; line-height: 1.5; }
+.ai-context ul { margin: 6px 0 0; }
+.event-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.event-list li { display: grid; grid-template-columns: minmax(160px, 1fr) auto auto; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid #e6ece5; border-radius: 10px; color: #637067; font-size: .84rem; }
+.event-list strong { color: #29382e; }
+@media (max-width: 600px) { .event-list li { grid-template-columns: 1fr; gap: 4px; } }
 @media (max-width: 850px) {
   .content-grid, .chart-grid, .ocr-grid { grid-template-columns: 1fr; }
   .shop-name { display: none; }

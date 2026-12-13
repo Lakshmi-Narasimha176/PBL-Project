@@ -58,6 +58,31 @@ export interface SaleRequest {
   paymentMethod: string;
 }
 
+export interface AiInventoryRisk {
+  product_id: number; product_name: string; sku: string | null; unit: string; current_stock: number;
+  low_stock_threshold: number; risk_type: string; stock_coverage_days: number | null;
+  forecast_demand: number | null; reason: string; confidence: string; data_sufficiency: string;
+  predicted_stockout_date: string | null; movement_status: string; excess_quantity: number | null;
+  expiry_risk_quantity: number; estimated_wastage_cost: number | null; expiry_risks: Record<string, unknown>[];
+  actionable_alerts: string[]; capi_risk_cost: number | null;
+}
+export interface AiInventoryInsights {
+  analyzed_at: string; product_count: number; low_stock_count: number; out_of_stock_count: number; risks: AiInventoryRisk[];
+}
+export interface AiProcurementRecommendation {
+  product_id: number; recommendation_type: string; current_stock: number; forecast_demand: number | null;
+  suggested_quantity: number | null; reason: string; confidence: string; data_sufficiency: string;
+  model_or_rule: string; expected_cost: number | null; stock_coverage_days: number | null;
+  capi_objective_value: number | null; suggested_market: string | null; suggested_supplier_id: number | null;
+  suggested_supplier: string | null; supplier_quote_price: number | null; supplier_lead_time_days: number | null;
+  supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
+  supplier_reliability_sample_size: number | null; forecast_model: string | null;
+  forecast_validation_wape: number | null; forecast_validation_bias: number | null;
+}
+export interface AiProcurementInsights {
+  analyzed_at: string; recommendations: AiProcurementRecommendation[];
+}
+
 export interface ProductFestivalEvent {
   id: number;
   eventName: string;
@@ -488,6 +513,16 @@ export function createSale(input: SaleRequest): Promise<Sale> {
 
 export function getSales(page = 0, size = 20, signal?: AbortSignal): Promise<Page<Sale>> {
   return request(`/sales?page=${page}&size=${size}`, { signal });
+}
+
+export function getAiInventoryInsights(signal?: AbortSignal): Promise<AiInventoryInsights> {
+  return request('/ai/inventory-insights', { signal });
+}
+
+export function getAiProcurementInsights(input: {
+  leadTimeDays: number; horizonDays: number; availableBudget: number | null; marketArea: string | null;
+}, signal?: AbortSignal): Promise<AiProcurementInsights> {
+  return request('/ai/procurement-recommendations', { method: 'POST', body: JSON.stringify(input), signal });
 }
 
 export function mapProductMarketCommodity(productId: number, commodity: string): Promise<Product> {

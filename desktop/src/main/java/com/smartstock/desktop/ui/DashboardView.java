@@ -128,10 +128,13 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         addNavigationButton(navigation, "Sales", "03", false);
         addNavigationButton(navigation, "Purchases", "04", false);
         addNavigationButton(navigation, "Suppliers", "05", false);
-        addNavigationButton(navigation, "Reports", "06", false);
-        addNavigationButton(navigation, "AI Insights", "07", false);
-        addNavigationButton(navigation, "Notifications", "08", false);
-        addNavigationButton(navigation, "Settings", "09", false);
+        addNavigationButton(navigation, "Supplier Quotes", "06", false);
+        addNavigationButton(navigation, "Reports", "07", false);
+        addNavigationButton(navigation, "AI Insights", "08", false);
+        addNavigationButton(navigation, "Festivals", "09", false);
+        addNavigationButton(navigation, "Market Prices", "10", false);
+        addNavigationButton(navigation, "Notifications", "11", false);
+        addNavigationButton(navigation, "Settings", "12", false);
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
@@ -197,6 +200,10 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showBilling();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
+        } else if ("Festivals".equals(selected.getTitle())) {
+            showFestivalIntelligence(false);
+        } else if ("Market Prices".equals(selected.getTitle())) {
+            showFestivalIntelligence(true);
         } else if ("Purchases".equals(selected.getTitle())) {
             pageContent.getChildren().clear();
             pageContent.setPadding(Insets.EMPTY);
@@ -205,6 +212,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             pageContent.getChildren().add(purchasesView);
         } else if ("Suppliers".equals(selected.getTitle())) {
             showSuppliers();
+        } else if ("Supplier Quotes".equals(selected.getTitle())) {
+            showSupplierQuotes();
         } else if ("Reports".equals(selected.getTitle())) {
             showReports();
         } else if ("Notifications".equals(selected.getTitle())) {
@@ -233,6 +242,14 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         aiView.start();
     }
 
+    private void showFestivalIntelligence(boolean marketTab) {
+        pageContent.getChildren().clear();
+        pageContent.setPadding(Insets.EMPTY);
+        FestivalMarketIntelligenceView intelligence = new FestivalMarketIntelligenceView(backendApi, marketTab);
+        VBox.setVgrow(intelligence, Priority.ALWAYS);
+        pageContent.getChildren().add(intelligence);
+    }
+
     private void showBilling() {
         pageContent.getChildren().clear();
         pageContent.setPadding(Insets.EMPTY);
@@ -256,6 +273,14 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         supplierManagementView.setId("supplier-root");
         supplierManagementView.getStyleClass().add("supplier-integrated");
         showIntegratedModule(supplierManagementView);
+    }
+
+    private void showSupplierQuotes() {
+        pageContent.getChildren().clear();
+        pageContent.setPadding(Insets.EMPTY);
+        SupplierQuotesView quotesView = new SupplierQuotesView(backendApi);
+        VBox.setVgrow(quotesView, Priority.ALWAYS);
+        pageContent.getChildren().add(quotesView);
     }
 
     private void showNotifications() {

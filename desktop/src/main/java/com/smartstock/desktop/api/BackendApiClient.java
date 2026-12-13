@@ -229,9 +229,39 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<List<SupplierQuoteInfo>> supplierQuotes(Long productId) {
+        String path = "/api/v1/supplier-quotes" + (productId == null ? "" : "?productId=" + productId);
+        return sendJson("GET", path, null, SupplierQuoteInfo[].class, true).thenApply(Arrays::asList);
+    }
+
+    @Override
+    public CompletableFuture<SupplierQuoteInfo> createSupplierQuote(SupplierQuoteRequest request) {
+        return sendJson("POST", "/api/v1/supplier-quotes", request, SupplierQuoteInfo.class, true);
+    }
+
+    @Override
     public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> purchases(String method, String suffix, Object body) {
         return sendJson(method, "/api/v1/purchases" + suffix, body,
                 com.fasterxml.jackson.databind.JsonNode.class, true);
+    }
+
+    @Override
+    public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> festivalEvents(String method, String suffix, Object body) {
+        return sendJson(method, "/api/v1/festival-events" + suffix, body,
+                com.fasterxml.jackson.databind.JsonNode.class, true);
+    }
+
+    @Override
+    public CompletableFuture<com.fasterxml.jackson.databind.JsonNode> marketPrices(String method, String suffix, Object body) {
+        return sendJson(method, "/api/v1/market-prices" + suffix, body,
+                com.fasterxml.jackson.databind.JsonNode.class, true);
+    }
+
+    @Override
+    public CompletableFuture<ProductInfo> mapProductMarketCommodity(Long productId, String commodity) {
+        return sendJson("PUT", "/api/v1/products/" + productId + "/market-commodity",
+                java.util.Collections.singletonMap("commodity", commodity == null || commodity.isBlank() ? null : commodity.trim()),
+                ProductInfo.class, true);
     }
 
     @Override
@@ -479,6 +509,9 @@ public final class BackendApiClient implements BackendApi {
                     }
                     if (response.statusCode() < 200 || response.statusCode() >= 300) {
                         throw new CompletionException(createApiException(response));
+                    }
+                    if (response.body() == null || response.body().isBlank()) {
+                        return null;
                     }
                     try {
                         return objectMapper.readValue(response.body(), responseType);

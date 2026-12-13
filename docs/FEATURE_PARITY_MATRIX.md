@@ -12,23 +12,26 @@
 
 ## Feature parity matrix
 
-| Capability | React web | JavaFX desktop | Shared backend / AI | Audit finding |
-|---|---|---|---|---|
-| Authentication and account | Implemented, verification pending | Implemented, verification pending | JWT owner/shop association present | Live cross-client auth and isolation checks remain open. |
-| Dashboard and analytics | Implemented, automated tests present | Implemented, live E2E tests present | Dashboard and reports APIs present | Desktop includes separate mock analytics launcher; authenticated overview uses backend. Recheck calculations against isolated MySQL. |
-| Product catalogue and editing | Implemented, automated UI verified | Implemented, verification pending | Shop-scoped list/create/update/deactivate and stock-adjustment APIs present | Web workspace now supports search, create/edit, deactivate and ledger adjustments. Live shared DB verification remains open. |
-| Sales and billing | Implemented, automated UI verified | Implemented, verification pending | Sales persistence, stock deduction, FEFO and MySQL tests present | Web workspace now submits billing, tax and payment method through shared API and refreshes catalogue stock. Live sale/FEFO DB evidence remains open. |
-| Purchases and receipts | Implemented, tests present | Implemented, verification pending | Purchase, receipt, payments and stock movements present | Live MySQL verification and cross-client review required. |
-| Invoice OCR and encrypted storage | Partial | Missing | Shop-scoped encrypted document storage and duplicate checks present | Browser OCR review creates a draft and requires existing-product matching; OCR new-product detection is absent. Desktop purchase screen has no OCR review flow. |
-| Supplier management and quotes | Implemented, verification pending | Partial | Supplier and quote APIs present | Desktop supplier screens have a separate illustrative mock repository; they are not the shared backend workspace. |
-| Inventory batches and FEFO | Not exposed directly | Not exposed directly | Implemented; migrations and sale logic/tests present | Live MySQL FEFO sale remains open. |
-| AI insights and CAPI | Missing | Implemented, verification pending | FastAPI analytics and Spring aggregation present | AI tests and prior desktop first-load evidence documented; web has no AI workspace. |
-| Festival / seasonal intelligence | Implemented, tests present | Missing | Shop-scoped product events, historical analysis, CAPI context and scheduler present | Regional calendar presets/integration and live both-client checks remain open. |
-| Local market prices | Implemented, tests present | Missing | Manual/CSV/optional AGMARKNET, locality and dated history present | External provider verification and prediction evidence remain open; no validated forecast is claimed. |
-| Locality / shop configuration | Implemented, tests present | Partial | Profile, timezone and geocoding support present | Desktop profile works; browser exposes full profile. Local preferences remain session-local. |
-| Notifications | Implemented, verification pending | Implemented, verification pending | Persisted shop notifications and schedulers present | A disconnected mock Notifications Centre also exists; live JavaFX owner-session refresh remains open. |
-| Reports and exports | Implemented, tests present | Implemented, verification pending | Shop-scoped report API present | Export and accounting calculations still require isolated MySQL comparison. |
-| Production configuration and deployment | Partial | Partial | Environment samples, timeouts and health endpoints present | No deployment target, credentials, deployment, or production smoke evidence found. |
+Status is based on this checkout's routes/screens, API client calls, test source/results, and the validation report. “Live integration” means a workflow against running services and an isolated MySQL schema, not an HTTP health check. **No live integration workflows were run in this turn**: test database credentials/enable flag and app services were unavailable. Historical verification is identified in the notes rather than treated as a fresh run.
+
+| Capability | Implemented in React | Implemented in JavaFX | Connected to real backend APIs | Automated-test verified | Live integration verified | Evidence / remaining gap |
+|---|---|---|---|---|---|---|
+| Authentication and account | Yes | Yes | Yes, JWT and shop scoped | Backend auth tests; no complete client journey this turn | No this turn | Cross-client session behavior and tenant access attempts still need isolated integration checks. |
+| Dashboard and analytics | Yes | Yes | Yes | React dashboard tests; JavaFX dashboard and backend tests | No this turn | Prior validation recorded a JavaFX owner session. Desktop also has a separate mock analytics demo launcher. Reconcile calculations with isolated MySQL. |
+| Product catalogue, edit, deactivate, stock adjustment | Yes | Yes | Yes: shop-scoped product and stock movement APIs | React product workflow; JavaFX API client and backend product tests | No this turn | Both clients submit edits and adjustments to the shared API. Cross-client persistence was not checked live. |
+| Sales and billing | Yes | Yes | Yes: sales create/history API; backend enforces stock/FEFO | React sales workflow; JavaFX billing/recovery/API and backend tests | No this turn | Sale, actual batch allocation, movement ledger and both-client stock refresh need isolated MySQL verification. |
+| Purchases and receipts | Yes | Yes | Yes: draft/order/receipt/payment APIs | React purchase-related tests; JavaFX purchase UI/API and backend tests | No this turn | End-to-end receipt and inventory consistency still need isolated MySQL checks. |
+| Invoice OCR and encrypted storage | Partial | No OCR workflow | Web confirmed upload uses scoped encrypted invoice API; desktop has no file upload client | Browser OCR component and backend invoice storage tests; no desktop OCR test | No this turn | Browser OCR only proposes fields, requires existing product matches, and saves a draft after review. New-product confirmation and JavaFX OCR/PDF/image path are missing. |
+| Supplier records and purchase history | Yes | Yes | Yes, authenticated supplier CRUD and history | JavaFX supplier UI/service/API and backend tests; React workflow has shared APIs | No this turn | Production JavaFX uses `SupplierService(BackendApi)`; a separately launchable mock supplier demo remains isolated. |
+| Supplier quotes, price, availability, lead time | Yes | Yes | Yes: shared supplier quote API | React suite; JavaFX quote API client test added this turn; quote UI lacks dedicated UI test | No this turn | JavaFX workspace now records and lists persisted quotes; complete-delivery rate is explicitly not on-time performance. |
+| Inventory batches and FEFO | Not directly exposed | Not directly exposed | Yes, backend sale service and migrations | Backend unit tests; MySQL integration tests are opt-in/skipped | No this turn | Legacy unbatched stock and tracked expiry behavior still require live MySQL sale verification. |
+| AI inventory insights and CAPI procurement | Yes | Yes | Yes: Spring aggregates shop data and calls FastAPI | React AI Insights tests; JavaFX AI view/client; backend/AI suites | No this turn | React shows returned recommendations, confidence, reasons, linked festival dates, market observations, quotes and model metrics. The service response doesn't expose every source field as structured data. |
+| Product-linked festival intelligence | Yes | Yes | Yes: shop-scoped event/analysis APIs | React event tests; JavaFX API client test; backend event tests | No this turn | JavaFX now has native CRUD and historical analysis. Regional calendar presets and live event-to-CAPI checks remain open. |
+| Local market prices and commodity mapping | Yes | Yes | Yes: profile, product mapping, prices, locations APIs | React market tests; JavaFX API client and backend market tests | No this turn | JavaFX now has native locality edit, mapping, entry, history and comparison. Manual/CSV/AGMARKNET parity is incomplete on desktop. No validated price-increase predictor is claimed. |
+| Shop locality and timezone | Yes | Partial | Yes: shop profile API | React settings tests; JavaFX profile/API tests | No this turn | JavaFX market workspace saves the market area using the profile API. The desktop settings form does not expose timezone/locality choices directly. |
+| Notifications | Yes | Yes | Yes, persisted shop notifications | React tests; JavaFX notification tests; backend tests | No this turn | A separate demo Notifications Centre still uses illustrative data; authenticated workspace uses the API. |
+| Reports and exports | Yes | Yes | Yes | React report tests; JavaFX report tests/API; backend tests | No this turn | MySQL calculations and accounting assumptions still require live comparison. |
+| Deployment and production operations | Partial | Partial | Environment configuration and health APIs exist | Build and automated suite checks only | No | No deployment target, credentials, production deployment, or smoke test found. |
 
 ## Existing foundations retained
 
@@ -38,18 +41,14 @@
 - Browser invoice OCR uses Tesseract/PDF.js and owner review before draft creation. It does not currently satisfy automatic new catalogue item creation or desktop parity.
 - Forecast documentation explicitly limits benchmark claims to FreshRetailNet-50K and reports the lack of representative Indian shop data.
 
-## Ordered implementation plan
+## Remaining implementation and release gates
 
-1. Add a React product and inventory workspace using the existing shop-scoped APIs; add API/client coverage and align active/deactivated and adjustment behavior with JavaFX.
-2. Add a React billing workspace using the existing authenticated sales API, preserving server-side discount/tax calculations, inventory deduction and FEFO behavior.
-3. Connect the JavaFX supplier workspace and remaining core screens to the shared APIs; retire mock data from product navigation while retaining clearly isolated demo launchers where useful.
-4. Complete invoice OCR line matching, new-product confirmation, batches/expiry capture, duplicate protection and transactional receipt across both clients.
-5. Run authenticated sale and FEFO workflows against an isolated MySQL schema; verify visible balances in both clients.
-6. Close festival and market intelligence gaps only where evidence supports the signal; do not claim price prediction until validated data and backtests exist.
-7. Verify CAPI payload provenance, budget, supplier availability/lead-time and low-confidence behavior end to end.
-8. Run the documented 7/14/30-day forecasting validation on representative retailer data if authorized data is available; otherwise retain the stated limitation.
-9. Verify dashboard, notifications, reports, tenant isolation, failure modes and migration behavior with the isolated integration environment.
-10. Prepare deployment configuration and procedures; production verification remains blocked until hosting and credentials are provided.
+1. Add JavaFX invoice document selection, OCR/PDF extraction, correction and owner confirmation, including support for proposed new products; keep encrypted upload, duplicate checks, tenant scoping and stock updates behind successful confirmation.
+2. Complete manual MySQL integration verification for cross-client product updates, sale/FEFO batch deduction, invoice receipt and supplier/festival/market persistence once isolated test credentials and services are available.
+3. Inspect CAPI payload provenance, budget, supplier availability/lead-time and low-confidence behavior in an authenticated live workflow.
+4. Verify shop locality/timezone editing in JavaFX Settings as well as the market workspace.
+5. Run the documented 7/14/30-day forecasting validation on representative retailer data if authorized data is available; otherwise retain the stated limitation.
+6. Complete tenant-isolation and failure-mode checks, then prepare deployment configuration and operational procedures. Production verification remains blocked until a target environment and credentials are provided.
 
 ## Verification boundary at audit start
 

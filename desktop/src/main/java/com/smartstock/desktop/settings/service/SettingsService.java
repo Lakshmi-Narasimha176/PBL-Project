@@ -109,7 +109,10 @@ public final class SettingsService {
                 draft.getFullAddress().trim(),
                 draft.getCity().trim(),
                 draft.getState().trim(),
-                draft.getPinCode().trim());
+                draft.getPinCode().trim(),
+                persistedProfile == null ? "" : persistedProfile.marketArea(),
+                persistedProfile == null || persistedProfile.timezone() == null
+                        ? "Asia/Kolkata" : persistedProfile.timezone());
         return backendApi.updateShopProfile(request)
                 .thenApply(profile -> {
                     persistedProfile = profile;

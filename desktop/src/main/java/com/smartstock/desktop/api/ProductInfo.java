@@ -13,5 +13,13 @@ public record ProductInfo(
         BigDecimal lowStockThreshold,
         boolean active,
         BigDecimal currentStock,
-        boolean lowStock) {
+        boolean lowStock,
+        String marketCommodity) {
+
+    public ProductInfo(Long id, String name, String sku, String category, String unit, BigDecimal purchasePrice,
+            BigDecimal sellingPrice, BigDecimal lowStockThreshold, boolean active, BigDecimal currentStock,
+            boolean lowStock) {
+        this(id, name, sku, category, unit, purchasePrice, sellingPrice, lowStockThreshold, active, currentStock,
+                lowStock, null);
+    }
 }

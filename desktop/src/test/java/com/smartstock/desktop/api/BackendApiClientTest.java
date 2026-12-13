@@ -138,12 +138,15 @@ class BackendApiClientTest {
         client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
 
         assertEquals("Corner Shop", client.shopProfile().get(3, TimeUnit.SECONDS).shopName());
+        assertEquals("Kothrud", client.shopProfile().get(3, TimeUnit.SECONDS).marketArea());
         ShopSettingsProfile updated = client.updateShopProfile(new UpdateShopProfileRequest(
                         "Updated Shop", "Updated Owner", "9876543210", "updated@example.com",
                         "Grocery", "10 Market Road", "Pune", "Maharashtra", "411001"))
                 .get(3, TimeUnit.SECONDS);
 
         assertEquals("Updated Shop", updated.shopName());
+        assertEquals("Kothrud", updated.marketArea());
+        assertEquals("Asia/Kolkata", updated.timezone());
         assertEquals("Bearer test-access-token", authorization.get());
         assertTrue(updateBody.get().contains("\"shopName\":\"Updated Shop\""));
         assertEquals("Updated Shop", client.currentProfile().orElseThrow().shopName());
@@ -225,6 +228,99 @@ class BackendApiClientTest {
 
         assertEquals("Stock count", movement.reason());
         assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void festivalMarketAndCommodityMappingRequestsUseAuthenticatedShopApis() throws Exception {
+        AtomicReference<String> requestPath = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> marketBody = new AtomicReference<>();
+        startServer(exchange -> {
+            requestPath.set(exchange.getRequestURI().toASCIIString());
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/festival-events".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                respond(exchange, 201, "{\"id\":4,\"eventName\":\"Diwali\",\"productIds\":[7]}");
+            } else if ("/api/v1/festival-events/4/analysis".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "{\"eventName\":\"Diwali\",\"products\":[]}");
+            } else if ("/api/v1/festival-events/4".equals(exchange.getRequestURI().getPath())
+                    && "DELETE".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+            } else if ("/api/v1/market-prices".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                marketBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, "{\"id\":9,\"commodity\":\"Tomato\",\"marketArea\":\"Pune\"}");
+            } else if ("/api/v1/market-prices/locations".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "[]");
+            } else if ("/api/v1/products/7/market-commodity".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "{\"id\":7,\"name\":\"Tomato\",\"unit\":\"kg\",\"marketCommodity\":\"Tomato\"}");
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        var savedEvent = client.festivalEvents("POST", "", java.util.Map.of("eventName", "Diwali", "productIds", List.of(7)))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals(4, savedEvent.path("id").asInt());
+        assertEquals("Bearer test-access-token", authorization.get());
+        var analysis = client.festivalEvents("GET", "/4/analysis", null).get(3, TimeUnit.SECONDS);
+        assertEquals("Diwali", analysis.path("eventName").asText());
+        assertEquals(null, client.festivalEvents("DELETE", "/4", null).get(3, TimeUnit.SECONDS));
+
+        var savedPrice = client.marketPrices("POST", "", java.util.Map.of("commodity", "Tomato"))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals(9, savedPrice.path("id").asInt());
+        assertTrue(marketBody.get().contains("\"commodity\":\"Tomato\""));
+        client.marketPrices("GET", "/locations?commodity=Tomato", null).get(3, TimeUnit.SECONDS);
+        assertTrue(requestPath.get().contains("commodity=Tomato"));
+
+        ProductInfo mapped = client.mapProductMarketCommodity(7L, "Tomato").get(3, TimeUnit.SECONDS);
+        assertEquals("Tomato", mapped.marketCommodity());
+        assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void supplierQuoteListAndCreateUseAuthenticatedQuoteApi() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        startServer(exchange -> {
+            path.set(exchange.getRequestURI().toASCIIString());
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/supplier-quotes".equals(exchange.getRequestURI().getPath())
+                    && "GET".equals(exchange.getRequestMethod())) {
+                respond(exchange, 200, "[{\"id\":2,\"supplierId\":3,\"supplierName\":\"Fresh Farms\","
+                        + "\"productId\":7,\"supplierActive\":true,\"productName\":\"Tomato\",\"unit\":\"kg\","
+                        + "\"unitPrice\":20,\"availableQuantity\":50,\"leadTimeDays\":2,\"quoteDate\":\"2026-12-13\","
+                        + "\"validUntil\":\"2026-12-20\",\"stale\":false,\"completeDeliveryRate\":90,"
+                        + "\"reliabilitySampleSize\":10,\"reliabilityBasis\":\"completed orders\"}]");
+            } else if ("/api/v1/supplier-quotes".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, "{\"id\":2,\"supplierName\":\"Fresh Farms\",\"productName\":\"Tomato\",\"unit\":\"kg\","
+                        + "\"unitPrice\":20,\"availableQuantity\":50,\"leadTimeDays\":2,\"quoteDate\":\"2026-12-13\",\"stale\":false}");
+            } else respond(exchange, 404, "{}");
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        List<SupplierQuoteInfo> quotes = client.supplierQuotes(7L).get(3, TimeUnit.SECONDS);
+        assertEquals(1, quotes.size());
+        assertEquals("Fresh Farms", quotes.getFirst().supplierName());
+        assertEquals(90, quotes.getFirst().completeDeliveryRate().intValue());
+        assertEquals("completed orders", quotes.getFirst().reliabilityBasis());
+        assertTrue(path.get().endsWith("?productId=7"));
+
+        SupplierQuoteInfo saved = client.createSupplierQuote(new SupplierQuoteRequest(3L, 7L,
+                new BigDecimal("20"), new BigDecimal("50"), 2, java.time.LocalDate.parse("2026-12-13"), null))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals("Tomato", saved.productName());
+        assertTrue(body.get().contains("\"availableQuantity\":50"));
     }
 
     @Test
@@ -943,7 +1039,8 @@ class BackendApiClientTest {
         return """
                 {"ownerId":10,"ownerName":"Updated Owner","emailAddress":"updated@example.com",
                  "shopId":100,"shopName":"%s","phoneNumber":"9876543210","shopCategory":"Grocery",
-                 "fullAddress":"10 Market Road","city":"Pune","state":"Maharashtra","pinCode":"411001"}
+                 "fullAddress":"10 Market Road","city":"Pune","state":"Maharashtra","pinCode":"411001",
+                 "marketArea":"Kothrud","timezone":"Asia/Kolkata","latitude":18.5074,"longitude":73.8077}
                 """.formatted(shopName);
     }
 }
