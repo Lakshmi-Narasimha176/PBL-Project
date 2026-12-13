@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.auth import require_internal_token
 
 from app.schemas.ai import (
     DemandForecastRequest,
@@ -14,7 +15,7 @@ from app.services.ai_service import (
     procurement_recommendations,
 )
 
-router = APIRouter(prefix="/ai", tags=["ai"])
+router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_internal_token)])
 
 
 @router.get("/status")

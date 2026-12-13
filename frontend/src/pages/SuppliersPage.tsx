@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createSupplier, getSupplierPurchases, getSuppliers, setSupplierActive, updateSupplier,
   createSupplierQuote, getProducts, getSupplierQuotes,
   type Product, type Supplier, type SupplierQuote, type SupplierQuoteRequest, type SupplierRequest } from '../api/client';
+import { localDateString } from '../utils/localDate';
 
 const emptyRequest: SupplierRequest = { name: '', contactPerson: '', phoneNumber: '', emailAddress: '',
   fullAddress: '', city: '', state: '', pinCode: '', productsSupplied: '', paymentTerms: '', additionalNotes: '', active: true };
@@ -20,7 +21,7 @@ export function SuppliersPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [quoteSuppliers, setQuoteSuppliers] = useState<Supplier[]>([]);
   const [quotes, setQuotes] = useState<SupplierQuote[]>([]);
-  const [quoteDraft, setQuoteDraft] = useState({ supplierId: '', productId: '', unitPrice: '', availableQuantity: '', leadTimeDays: '', quoteDate: new Date().toISOString().slice(0, 10), validUntil: '' });
+  const [quoteDraft, setQuoteDraft] = useState({ supplierId: '', productId: '', unitPrice: '', availableQuantity: '', leadTimeDays: '', quoteDate: localDateString(), validUntil: '' });
 
   async function load() {
     const controller = new AbortController();

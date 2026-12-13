@@ -410,7 +410,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       window.dispatchEvent(new Event('smartstock:unauthorized'));
     }
     const body = await response.json().catch(() => null) as { detail?: string } | null;
-    throw new Error(body?.detail ?? `Request failed (${response.status})`);
+    const detail = body?.detail;
+    if (detail) throw new Error(detail);
+    if (response.status === 503) {
+      throw new Error('The service is temporarily unavailable. Check that the backend and its connected services are running, then try again.');
+    }
+    throw new Error(`Request failed (${response.status})`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

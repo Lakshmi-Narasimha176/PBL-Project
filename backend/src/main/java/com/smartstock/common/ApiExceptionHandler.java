@@ -123,7 +123,7 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "AI service unavailable",
-                "The analytical service could not complete the request.",
+                "AI analysis is temporarily unavailable. Check that the AI service is running and that AI_SERVICE_URL and AI_SERVICE_TOKEN match the AI service configuration.",
                 "AI_SERVICE_UNAVAILABLE"));
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)

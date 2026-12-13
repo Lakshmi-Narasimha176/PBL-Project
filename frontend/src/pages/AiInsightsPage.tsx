@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getAiInventoryInsights, getAiProcurementInsights, getMarketPrices, getProductFestivalEvents, getProducts, getShopProfile } from '../api/client';
 import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, MarketPrice, Product, ShopProfile } from '../api/client';
+import { dateDaysAgo } from '../utils/localDate';
 
 const money = (value: number | null | undefined) => value == null ? '—' : `₹${value.toFixed(2)}`;
 const quantity = (value: number | null | undefined, unit: string) => value == null ? '—' : `${Number(value.toFixed(2))} ${unit}`;
@@ -44,7 +45,7 @@ export function AiInsightsPage() {
       getAiProcurementInsights({ ...analysis, marketArea: shop?.marketArea || shop?.city || null }, signal),
       ...catalogue.filter(item => item.marketCommodity && (shop?.marketArea || shop?.city))
         .map(item => getMarketPrices(item.marketCommodity!, shop!.marketArea || shop!.city!,
-          new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10), today(), signal)
+          dateDaysAgo(90), today(), signal)
           .then(rows => ({ productId: item.id, rows }))),
     ]);
     if (signal?.aborted) return;

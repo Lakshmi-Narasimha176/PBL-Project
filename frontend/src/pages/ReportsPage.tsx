@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getProducts, getReports } from '../api/client';
 import type { Product, ReportsData } from '../api/client';
+import { dateDaysAgo, localDateEndExclusiveIso, localDateStartIso, localDateString } from '../utils/localDate';
 
 type ExportReport = 'sales-by-day' | 'sales-by-payment' | 'best-sellers'
   | 'purchases-by-day' | 'purchases-by-supplier' | 'profit-and-loss' | 'inventory-valuation';
@@ -14,22 +15,6 @@ const currency = new Intl.NumberFormat(undefined, {
 });
 const quantityFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
 const numericCsv = /^-?\d+(?:\.\d+)?$/;
-
-function utcDate(daysAgo = 0) {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() - daysAgo);
-  return date.toISOString().slice(0, 10);
-}
-
-function utcStart(date: string) {
-  return new Date(`${date}T00:00:00.000Z`).toISOString();
-}
-
-function utcEndExclusive(date: string) {
-  const end = new Date(`${date}T00:00:00.000Z`);
-  end.setUTCDate(end.getUTCDate() + 1);
-  return end.toISOString();
-}
 
 function money(value: number) {
   return currency.format(value);
@@ -89,8 +74,8 @@ function inventoryRows(products: Product[]): string[][] {
 }
 
 export function ReportsPage() {
-  const [from, setFrom] = useState(() => utcDate(29));
-  const [to, setTo] = useState(() => utcDate());
+  const [from, setFrom] = useState(() => dateDaysAgo(29));
+  const [to, setTo] = useState(() => localDateString());
   const [reports, setReports] = useState<ReportsData | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedReport, setSelectedReport] = useState<ExportReport>('sales-by-day');
@@ -111,7 +96,7 @@ export function ReportsPage() {
     setReports(null);
     setError('');
     Promise.all([
-      getReports(utcStart(from), utcEndExclusive(to), controller.signal),
+      getReports(localDateStartIso(from), localDateEndExclusiveIso(to), controller.signal),
       getProducts(controller.signal),
     ]).then(([result, catalog]) => {
       setReports(result);
@@ -190,8 +175,8 @@ export function ReportsPage() {
 
       <section className="panel" aria-label="Report filters">
         <div className="form-grid">
-          <label>From date (UTC)<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label>To date (UTC)<input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></label>
+          <label>From date (local time)<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label>To date (local time)<input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></label>
         </div>
         <div className="form-actions">
           <label className="filter-control">Export report

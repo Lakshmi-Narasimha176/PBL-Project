@@ -9,6 +9,7 @@ import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,14 +19,22 @@ public class AiClient {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final Duration requestTimeout;
+    private final String serviceToken;
 
+    public AiClient(ObjectMapper objectMapper, String baseUrl, Duration requestTimeout) {
+        this(objectMapper, baseUrl, requestTimeout, "");
+    }
+
+    @Autowired
     public AiClient(
             ObjectMapper objectMapper,
             @Value("${smartstock.ai.base-url:${AI_SERVICE_URL:http://127.0.0.1:8000}}") String baseUrl,
-            @Value("${smartstock.ai.request-timeout:${AI_REQUEST_TIMEOUT:8s}}") Duration requestTimeout) {
+            @Value("${smartstock.ai.request-timeout:${AI_REQUEST_TIMEOUT:8s}}") Duration requestTimeout,
+            @Value("${AI_SERVICE_TOKEN:}") String serviceToken) {
         this.objectMapper = objectMapper;
         this.baseUrl = validateBaseUrl(baseUrl);
         this.requestTimeout = requestTimeout;
+        this.serviceToken = serviceToken == null ? "" : serviceToken.trim();
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(3))
@@ -33,11 +42,11 @@ public class AiClient {
     }
 
     public <T> T get(String path, Class<T> responseType) {
-        HttpRequest request = HttpRequest.newBuilder(resolve(path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(resolve(path))
                 .timeout(requestTimeout)
-                .header("Accept", "application/json")
-                .GET()
-                .build();
+                .header("Accept", "application/json");
+        if (!serviceToken.isEmpty()) builder.header("Authorization", "Bearer " + serviceToken);
+        HttpRequest request = builder.GET().build();
         return send(request, responseType);
     }
 
@@ -49,12 +58,12 @@ public class AiClient {
         } catch (Exception exception) {
             throw new AiIntegrationException("Could not prepare the AI service request.", exception);
         }
-        HttpRequest request = HttpRequest.newBuilder(resolve(path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(resolve(path))
                 .timeout(requestTimeout)
                 .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json))
-                .build();
+                .header("Content-Type", "application/json");
+        if (!serviceToken.isEmpty()) builder.header("Authorization", "Bearer " + serviceToken);
+        HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(json)).build();
         return send(request, responseType);
     }
 
