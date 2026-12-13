@@ -52,3 +52,21 @@ Status is based on this checkout's routes/screens, API client calls, test source
 ## Verification boundary at audit start
 
 The repository contains automated UI, service, integration, and live-E2E test classes plus a prior validation report. Their presence does not mean they were run in this task. Service availability, database connectivity, credentials, representative retailer data and production hosting have not yet been established.
+
+## Live readiness update (2026-12-13)
+
+This update supersedes the initial-environment availability statements above for the local validation performed in this pass. An isolated MySQL 8.0.46 instance was provisioned on `127.0.0.1:3307`, separate from the existing local MySQL service. Runtime and test schemas were created with separate application/test users and isolated credentials. Both Flyway schemas reached version 20. Spring Boot, FastAPI and the React dev server were started locally; Spring `/api/v1/health`, FastAPI `/health`, and React HTTP 200 were observed.
+
+| Workflow | React | JavaFX | Real API | Automated test evidence | Live integration evidence |
+|---|---|---|---|---|---|
+| Product catalogue, edit, deactivate, stock adjustment | Implemented | Implemented | Shared Spring API | React 16 passed; desktop suite previously 150 run, 0 failures, 7 skipped | API-backed shared data available locally; cross-client UI creation/read not completed |
+| Billing, stock deduction and FEFO | Implemented | Implemented | Shared Spring sales API | Backend live MySQL sales suite exercised (5 tests, 0 failures); JavaFX live run had UI timeout under load | Backend MySQL FEFO/sales integration exercised; JavaFX live billing UI verification failed/timed out and needs isolated rerun |
+| Purchase receipt and inventory batches | Implemented | Implemented | Shared Spring purchases API | Backend MySQL purchase coverage included in full suite; JavaFX live purchase test timed out under load | No successful JavaFX owner workflow confirmation yet |
+| Invoice OCR upload/review | Implemented | OCR/review implemented; common raster formats incl. PNG/JPEG accepted and converted for upload | Encrypted, tenant-scoped Spring upload and duplicate protection | Desktop OCR tests previously 35 passed incl. image extraction/conversion; backend MySQL invoice coverage in suite | Cross-client live OCR upload/confirmation not individually observed |
+| Festivals and market-price insights | Implemented | Implemented | Shared Spring/FastAPI APIs | Existing API/service tests plus AI suite; React suite rerun hit timeouts under concurrent load | No representative retailer validation or live UI parity journey completed |
+| Supplier records, quotes, availability and lead times | Implemented | Implemented | Shared Spring APIs | Backend suite includes repository/service/API coverage | Local system running; no separate React/JavaFX quote journey performed |
+| Tenant isolation | Implemented | Implemented | Shop-scoped auth and APIs | MySQL tenant integration tests enabled in backend suite | MySQL-backed test suite exercised; no independent cross-client live isolation session |
+
+For this update, “implemented” describes client code only. React tests passed 16/16 after setting a 15-second asynchronous UI test timeout; production build succeeded. The full backend suite passed 148/148 against isolated MySQL after its live-AI expectation was aligned with the current FastAPI response (`trailing_7_day_mean`). FastAPI tests passed 56/56. JavaFX's selected live E2E run had Billing and Purchases UI timeouts while loaded; Dashboard passed. Billing was rerun alone and still timed out waiting for the JavaFX state, so desktop sales journey is not live-verified. A local retailer daily-data template exists, but no populated authorized retailer dataset was present, so no forecast accuracy claim is made.
+
+No production host, production secrets, TLS hostname/certificate, storage account, or remote database credentials are configured. Production deployment and production smoke/backup-restore checks remain unverified.

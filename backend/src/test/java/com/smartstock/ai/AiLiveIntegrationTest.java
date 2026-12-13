@@ -118,7 +118,7 @@ class AiLiveIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.forecast_horizon_days").value(7))
                 .andExpect(jsonPath("$.data_sufficiency").value("insufficient"))
-                .andExpect(jsonPath("$.model_or_rule").value("baseline_recent_average"))
+                .andExpect(jsonPath("$.model_or_rule").value("trailing_7_day_mean"))
                 .andExpect(jsonPath("$.predicted_total_quantity").value(0));
 
         mockMvc.perform(post("/api/v1/ai/procurement-recommendations")

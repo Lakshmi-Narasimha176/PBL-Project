@@ -148,3 +148,27 @@ Live cross-client verification is blocked in this environment. MySQL accepts TCP
 Production deployment was not possible: this checkout has no configured hosting target, deployment credentials, production secrets, HTTPS hostname/certificate, production CORS allowlist, or persistent invoice storage target. No production-like MySQL target was available for migrations. Startup/shutdown, backup/restore, and smoke tests were not run. Deploying the four services and claiming production readiness require those environment-specific inputs and an authorized target.
 
 The complete JavaFX suite was also rerun after OCR integration: **150 tests run, 0 failures, 0 errors, 7 skipped**. The skipped desktop tests are opt-in live workflows; the targeted OCR tests above ran locally without backend or database access.
+
+## Isolated integration and deployment readiness pass (2026-12-13)
+
+An isolated MySQL 8.0.46 instance was started at `127.0.0.1:3307` with a dedicated data directory under the ignored local `work/` tree. The existing MySQL service on port 3306 and its data were left untouched. Separate `smartstock` and `smartstock_test` schemas and application/test users were created, and both schemas validated/applied Flyway migrations V1–V20. Random local JWT and invoice-encryption secrets were used for the run and stored only in the ignored local environment file. They are not production secrets and are not deployment configuration.
+
+Spring Boot, FastAPI, and React/Vite were started together. Spring health, FastAPI `/health`, and React HTTP 200 were observed. The complete backend suite then passed **148 tests, 0 failures, 0 errors, 0 skipped** with `SMARTSTOCK_MYSQL_INTEGRATION=true` and `SMARTSTOCK_AI_LIVE_INTEGRATION=true`, pointed at the isolated MySQL and running FastAPI. This included live MySQL migration, product, purchase, invoice document, supplier, market/festival, sales/FEFO, tenant-scoped, and live AI cases. A stale AI model-name assertion in `AiLiveIntegrationTest` was updated to the actual current contract value `trailing_7_day_mean`; assertion strength was unchanged. The full AI suite passed **56/56**. React passed **16/16** and the production Vite build succeeded (existing large-chunk warning: PDF worker ~1.27 MB, app JS ~864 KB). The Vitest per-test timeout is now 15 seconds because valid UI workflows exceeded the 5-second default on this machine; checks/assertions were not changed.
+
+Selected JavaFX live E2E tests were run against the same local backend/MySQL: Dashboard passed, while Billing and Purchases timed out waiting for expected JavaFX UI state. Billing was rerun alone and reproduced a JavaFX state timeout. These failures mean a successful desktop owner sale/purchase journey is not demonstrated. The historical JavaFX suite result remains **150 run, 0 failures, 7 skipped** (opt-in integration workflows); this does not override the new live E2E failures. Database-backed backend tests verify FEFO, purchase/stock and tenant behavior, but do not constitute React-created-to-JavaFX-read proof. Cross-client OCR upload/confirmation was not run live.
+
+The services were stopped after checks; the isolated MySQL test instance was stopped without deleting its data directory. No production startup/shutdown, backup/restore, or production smoke test was performed. No `mysqldump`/restore tool was available on PATH, and no configured hosting account, production database, production secrets manager, TLS domain/certificate, allowed browser origin, or persistent invoice storage target was provided. Production CORS and HTTPS cannot be set safely without the production origin/hosting design. No deployment was made. No populated, authorized representative Indian retailer dataset was available; forecast accuracy on Indian shop data remains unverified despite the checked-in template and the automated/FreshRetailNet benchmark coverage.
+
+### Files changed in this readiness pass
+
+- `backend/src/test/java/com/smartstock/ai/AiLiveIntegrationTest.java` — current AI response contract expectation.
+- `frontend/vitest.config.ts` — test timeout for multi-step async UI coverage.
+- `docs/FEATURE_PARITY_MATRIX.md` — per-client/API/test/live verification evidence and remaining boundaries.
+- `docs/FINAL_VALIDATION_REPORT.md` — local service, migration, test, operational and deployment results.
+
+### Remaining release blockers
+
+1. Fix the reproducible JavaFX Billing live-E2E UI timeout and rerun Billing/Purchases against a live isolated instance; complete browser/desktop cross-client creation and read-back workflows.
+2. Supply authorized representative Indian retailer history for 7/14/30-day forecast validation.
+3. Provide a production hosting target and credentials, MySQL endpoint/credentials, secrets-management path, HTTPS hostname/certificate, browser origin/CORS decision, and durable private invoice-storage location.
+4. Run production-like migrations, live smoke tests, and verified backup/restore and service lifecycle checks in that environment.
