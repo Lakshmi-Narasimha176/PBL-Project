@@ -1,0 +1,26 @@
+[Unit]
+Description=SmartStock Spring Boot API
+After=network-online.target mysql.service smartstock-ai.service
+Wants=network-online.target
+Requires=mysql.service
+
+[Service]
+Type=simple
+User=smartstock
+Group=smartstock
+WorkingDirectory=/opt/smartstock
+EnvironmentFile=/etc/smartstock/backend.env
+Environment=SERVER_ADDRESS=127.0.0.1
+Environment=SERVER_PORT=8080
+ExecStart=/usr/bin/java -XX:InitialRAMPercentage=15 -XX:MaxRAMPercentage=55 -jar /opt/smartstock/backend/target/smartstock-backend-0.1.0-SNAPSHOT.jar
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/smartstock-data/invoices
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

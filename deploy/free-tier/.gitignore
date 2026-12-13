@@ -1,0 +1,8 @@
+*.env
+*.pem
+*.key
+*.sql
+*.sql.gz
+*.tar.gz.age
+secrets/
+backups/
