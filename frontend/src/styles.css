@@ -226,3 +226,9 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
   .workspace { width: 100%; }
   .panel { break-inside: avoid; box-shadow: none; }
 }
+.metric-card { min-width: 0; }
+.metric-card strong { font-size: clamp(1.1rem, 1.6vw, 1.5rem); overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .topbar { flex-wrap: wrap; height: auto; }
+  .topnav { flex-wrap: wrap; min-width: 0; }
+}
