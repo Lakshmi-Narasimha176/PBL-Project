@@ -73,6 +73,17 @@ npm run dev
 ```
 The Vite development server proxies `/api` requests to `http://localhost:8080`. Sign in with a shop-owner account or create one to access the live dashboard, purchase workflows, festival calendar, locality market prices, and persistent shop-profile settings. Invoice OCR runs in the browser for owner review; the invoice is uploaded and encrypted at rest only after the owner confirms purchase creation. Configure `INVOICE_ENCRYPTION_KEY` with a base64-encoded 32-byte key before accepting invoice uploads.
 
+## AI demo
+
+1. Start the AI service: `cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`.
+2. Start the backend: `cd backend && mvn spring-boot:run`.
+3. Set `SMARTSTOCK_DEMO_TOKEN` to a valid owner bearer token and run `python scripts/seed_demo_ai_data.py --sql > demo-ai-sales.sql`. The script creates or reuses demo products and supplier lead-time quotes through the REST API, then prints SQL to apply to the backend database for historical sales. `POST /api/v1/sales` cannot back-date sales because its request has no `soldAt` field. The API base defaults to `http://127.0.0.1:8080/api/v1`; override it with `SMARTSTOCK_API_BASE_URL` if needed.
+4. Open **AI Insights** in the React frontend.
+5. Click **Update recommendations**.
+6. Open **Why this model?** on a recommendation.
+
+Local fallback: `cd ai-service && python scripts/demo_ai.py`
+
 ## Running Tests
 
 Execute the test suites across all three components:
