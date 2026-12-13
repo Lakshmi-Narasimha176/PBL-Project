@@ -16,18 +16,22 @@ import com.smartstock.entities.MarketPrice;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.Shop;
+import com.smartstock.entities.StockMovement;
+import com.smartstock.entities.StockMovementType;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
 import com.smartstock.purchases.SupplierQuoteService;
 import com.smartstock.purchases.SupplierQuoteResponse;
 import com.smartstock.repositories.SaleItemRepository;
+import com.smartstock.repositories.StockMovementRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,6 +59,9 @@ class AiIntegrationServiceTest {
 
     @Mock
     private SupplierQuoteService supplierQuoteService;
+
+    @Mock
+    private StockMovementRepository stockMovementRepository;
 
     @Captor
     private ArgumentCaptor<Object> payloadCaptor;
@@ -282,5 +289,44 @@ class AiIntegrationServiceTest {
         List<Map<String, Object>> quoteContexts = (List<Map<String, Object>>) contexts.getFirst().get("supplier_quotes");
         assertEquals("Grain House", quoteContexts.getFirst().get("supplier_name"));
         assertEquals("90.0000", quoteContexts.getFirst().get("reliability_score"));
+    }
+
+    @Test
+    void demandForecastMarksDaysWhenTheShopLedgerShowsStockout() {
+        Product product = new Product(SHOP, "Rice", "R-1", "Pantry", "kg",
+                BigDecimal.TEN, new BigDecimal("15"), BigDecimal.ONE);
+        ReflectionTestUtils.setField(product, "id", 7L);
+        ProductResponse productResponse = new ProductResponse(7L, "Rice", "R-1", "Pantry", "Rice", "kg",
+                BigDecimal.ZERO, new BigDecimal("10"), BigDecimal.ONE, true, BigDecimal.TEN, false);
+        when(productCatalogService.getProduct(OWNER, 7L)).thenReturn(productResponse);
+
+        Instant soldAt = Instant.now().minusSeconds(30);
+        Sale sale = new Sale(SHOP, soldAt, BigDecimal.ONE);
+        SaleItem saleItem = new SaleItem(SHOP, sale, product, 1, BigDecimal.TEN, "kg", BigDecimal.ONE, BigDecimal.TEN);
+        when(saleItemRepository.findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(100L, 7L))
+                .thenReturn(List.of(saleItem));
+        StockMovement opening = new StockMovement(SHOP, product, StockMovementType.OPENING,
+                BigDecimal.TEN, "kg", null, null, "Opening stock");
+        StockMovement saleMovement = new StockMovement(SHOP, product, StockMovementType.SALE,
+                BigDecimal.TEN.negate(), "kg", null, saleItem);
+        ReflectionTestUtils.setField(opening, "createdAt", soldAt.minusSeconds(60));
+        ReflectionTestUtils.setField(saleMovement, "createdAt", soldAt);
+        when(stockMovementRepository.findAllByShop_IdOrderByCreatedAtAscIdAsc(100L))
+                .thenReturn(List.of(opening, saleMovement));
+        AiIntegrationService integrated = new AiIntegrationService(aiClient, productCatalogService, saleItemRepository,
+                null, null, null, null, null, null, null, stockMovementRepository);
+        when(aiClient.post(eq("/api/v1/ai/demand-forecast"), any(), eq(AiDtos.DemandForecastResponse.class)))
+                .thenReturn(new AiDtos.DemandForecastResponse(7L, 7, List.of(), BigDecimal.ZERO,
+                        "test", "low", "limited", "trailing_7_day_mean", Map.of(), "test"));
+
+        integrated.demandForecast(OWNER, new AiDtos.DemandForecastRequest(7L, 7));
+
+        verify(aiClient).post(eq("/api/v1/ai/demand-forecast"), payloadCaptor.capture(),
+                eq(AiDtos.DemandForecastResponse.class));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) payloadCaptor.getValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> observations = (List<Map<String, Object>>) payload.get("observations");
+        assertEquals(true, observations.getFirst().get("stockout_constrained"));
     }
 }

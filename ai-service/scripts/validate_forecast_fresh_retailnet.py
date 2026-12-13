@@ -27,10 +27,11 @@ def cohort(values: np.ndarray) -> str:
 
 def metrics(actual: np.ndarray, predicted: np.ndarray) -> tuple[float, float, float]:
     error = actual - predicted
+    actual_total = float(np.abs(actual).sum())
     return (
         float(np.abs(error).mean()),
         float(np.sqrt(np.square(error).mean())),
-        float(np.abs(error).sum() / max(float(np.abs(actual).sum()), 1e-9)),
+        float(np.abs(error).sum() / actual_total) if actual_total > 1e-9 else float("nan"),
     )
 
 
@@ -51,6 +52,7 @@ def main() -> None:
     keys = train[["store_id", "product_id"]].drop_duplicates()
     ordered_train = train.sort_values("dt")
     initial_window = ordered_train.groupby(["store_id", "product_id"], sort=False).head(60)
+    initial_window = initial_window[initial_window["stock_hour6_22_cnt"] == 0]
     stats = initial_window.groupby(["store_id", "product_id"], sort=False)["sale_amount"].agg(["mean", "std"])
     cv = stats["std"] / stats["mean"].replace(0, np.nan)
     strata = {
@@ -85,12 +87,14 @@ def main() -> None:
     for (store_id, product_id), group in train.groupby(["store_id", "product_id"], sort=False):
         group = group.sort_values("dt")
         values = group["sale_amount"].to_numpy(dtype=float)
+        stockout_hours = group["stock_hour6_22_cnt"].to_numpy(dtype=float)
         dates = group["dt"].dt.date.to_list()
         future = eval_by_key.get((store_id, product_id))
 
         for horizon in (7, 14, 30):
             if horizon == 7:
                 prefix = values
+                prefix_stockout_hours = stockout_hours
                 prefix_dates = dates
                 target = future
                 if target is None or len(target) < horizon:
@@ -102,8 +106,14 @@ def main() -> None:
                 if split < 14:
                     continue
                 prefix, prefix_dates = values[:split], dates[:split]
+                prefix_stockout_hours = stockout_hours[:split]
                 actual = values[split:]
-                target_stockout_hours = group["stock_hour6_22_cnt"].to_numpy(dtype=float)[split:]
+                target_stockout_hours = stockout_hours[split:]
+
+            prefix_stockouts = prefix_stockout_hours > 0
+            visible_target = target_stockout_hours == 0
+            if int(np.count_nonzero(visible_target)) < 3:
+                continue
 
             product = ProductContext(
                 product_id=int(product_id) + 1,
@@ -113,8 +123,9 @@ def main() -> None:
                 low_stock_threshold=0,
             )
             observations = [
-                DemandObservation(date=day, quantity=max(0.0, float(quantity)))
-                for day, quantity in zip(prefix_dates, prefix, strict=True)
+                DemandObservation(date=day, quantity=max(0.0, float(quantity)),
+                    stockout_constrained=bool(stockout))
+                for day, quantity, stockout in zip(prefix_dates, prefix, prefix_stockouts, strict=True)
             ]
             forecast = demand_forecast(DemandForecastRequest(
                 product=product,
@@ -122,14 +133,25 @@ def main() -> None:
                 observations=observations,
             ))
             prediction = np.asarray(forecast["predicted_daily_quantities"], dtype=float)
-            baseline = np.full(horizon, float(prefix[-min(7, len(prefix)):].mean()))
-            category = cohort(prefix)
-            weekly_corr = float(np.corrcoef(prefix[7:], prefix[:-7])[0, 1]) if len(prefix) > 14 else 0.0
+            recent_unconstrained = prefix[-7:][~prefix_stockouts[-7:]]
+            if not len(recent_unconstrained):
+                valid_indices = np.flatnonzero(~prefix_stockouts)
+                recent_unconstrained = prefix[valid_indices[-min(7, len(valid_indices)):]]
+            baseline = np.full(horizon, float(recent_unconstrained.mean()) if len(recent_unconstrained) else 0.0)
+            valid_prefix = prefix[~prefix_stockouts]
+            category = cohort(valid_prefix) if len(valid_prefix) else "unknown"
+            lag7_valid = (~prefix_stockouts[7:]) & (~prefix_stockouts[:-7])
+            weekly_corr = (float(np.corrcoef(prefix[7:][lag7_valid], prefix[:-7][lag7_valid])[0, 1])
+                           if int(np.count_nonzero(lag7_valid)) > 14 else 0.0)
             seasonality = "weekly-seasonal (lag-7 corr >= 0.3)" if np.isfinite(weekly_corr) and weekly_corr >= 0.3 else "other"
             uncensored_window = bool(np.all(target_stockout_hours == 0))
+            scored_actual = actual[visible_target]
+            scored_prediction = prediction[visible_target]
+            scored_baseline = baseline[visible_target]
 
-            for model_name, predicted in (("linear_trend", prediction), ("trailing_7_day_mean", baseline)):
-                mae, rmse, wape = metrics(actual, predicted)
+            for model_name, predicted in (("adaptive_selected", scored_prediction),
+                                          ("trailing_7_day_mean", scored_baseline)):
+                mae, rmse, wape = metrics(scored_actual, predicted)
                 rows.append({
                     "store_id": int(store_id),
                     "product_id": int(product_id),
@@ -137,10 +159,12 @@ def main() -> None:
                     "cohort": category,
                     "weekly_pattern": seasonality,
                     "model": model_name,
+                    "selected_model": forecast["model_or_rule"],
                     "mae": mae,
                     "rmse": rmse,
                     "wape": wape,
                     "stockout_test_days": int(np.count_nonzero(target_stockout_hours > 0)),
+                    "evaluated_test_days": int(np.count_nonzero(visible_target)),
                     "uncensored_window": uncensored_window,
                     "target_days": horizon,
                 })
@@ -156,6 +180,9 @@ def main() -> None:
     print("Series counts by horizon and training-only demand cohort:")
     print(result.drop_duplicates(["store_id", "product_id", "horizon_days"])
           .groupby(["horizon_days", "cohort", "weekly_pattern"], observed=True).size().to_string())
+    print("Selected model identity counts:")
+    print(result[result["model"] == "adaptive_selected"]
+          .groupby(["horizon_days", "selected_model"], observed=True).size().to_string())
     print("Metric means by horizon/cohort/model (WAPE calculated per series first):")
     print(result.groupby(["horizon_days", "cohort", "model"], observed=True)
           [["mae", "rmse", "wape"]].mean().round(4).to_string())
@@ -170,11 +197,13 @@ def main() -> None:
     print("Series-level WAPE winner rate by horizon/cohort:")
     pivot = result.pivot(index=["store_id", "product_id", "horizon_days", "cohort"],
                          columns="model", values="wape").dropna()
-    pivot["trend_wins"] = pivot["linear_trend"] < pivot["trailing_7_day_mean"]
-    print(pivot.groupby(level=["horizon_days", "cohort"], observed=True)["trend_wins"]
+    pivot["adaptive_wins"] = pivot["adaptive_selected"] < pivot["trailing_7_day_mean"]
+    print(pivot.groupby(level=["horizon_days", "cohort"], observed=True)["adaptive_wins"]
           .mean().round(4).to_string())
-    print(f"test_stockout_days={int(result.drop_duplicates(['store_id', 'product_id', 'horizon_days'])['stockout_test_days'].sum())}")
-    print(f"test_days={int(result.drop_duplicates(['store_id', 'product_id', 'horizon_days'])['target_days'].sum())}")
+    scored_windows = result.drop_duplicates(["store_id", "product_id", "horizon_days"])
+    print(f"test_stockout_days={int(scored_windows['stockout_test_days'].sum())}")
+    print(f"test_target_days={int(scored_windows['target_days'].sum())}")
+    print(f"uncensored_days_scored={int(scored_windows['evaluated_test_days'].sum())}")
     clean = result[result["uncensored_window"]]
     print(f"fully_in_stock_test_windows={clean.drop_duplicates(['store_id', 'product_id', 'horizon_days']).shape[0] // 2}")
     if not clean.empty:

@@ -2,8 +2,8 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.schemas.ai import DemandForecastRequest, DemandObservation, ProductContext
-from app.services.ai_service import demand_forecast
+from app.schemas.ai import DemandForecastRequest, DemandObservation, InventoryInsightsRequest, ProductContext
+from app.services.ai_service import demand_forecast, inventory_insights
 
 client = TestClient(app)
 
@@ -22,7 +22,7 @@ def test_forecast_is_insufficient_without_history() -> None:
     ))
 
     assert response["data_sufficiency"] == "insufficient"
-    assert response["model_or_rule"] == "baseline_recent_average"
+    assert response["model_or_rule"] == "trailing_7_day_mean"
     assert response["predicted_total_quantity"] == 0
     assert response["confidence"] == "low"
     assert response["evaluation_metrics"]["mae"] is None
@@ -47,12 +47,93 @@ def test_forecast_uses_14_verified_observations() -> None:
         observations=observations,
     ))
 
-    assert response["model_or_rule"] == "linear_regression_time_trend"
+    assert response["model_or_rule"] == "trailing_7_day_mean"
     assert response["data_sufficiency"] in ("limited", "sufficient")
     assert len(response["predicted_daily_quantities"]) == 7
-    assert response["evaluation_metrics"]["mae"] is not None
-    assert response["evaluation_metrics"]["rmse"] is not None
-    assert response["evaluation_metrics"]["wape"] is not None
+    assert response["evaluation_metrics"]["mae"] is None
+    assert response["evaluation_metrics"]["rmse"] is None
+    assert response["evaluation_metrics"]["wape"] is None
+    assert response["confidence"] == "low"
+
+
+def test_selects_weekly_seasonal_model_only_when_chronological_validation_improves() -> None:
+    today = date.today()
+    start = today - timedelta(days=69)
+    pattern = [1.0, 1.0, 1.0, 1.0, 1.0, 10.0, 15.0]
+    observations = [
+        DemandObservation(date=start + timedelta(days=index), quantity=pattern[index % 7])
+        for index in range(70)
+    ]
+    result = demand_forecast(DemandForecastRequest(
+        product=ProductContext(product_id=5, product_name="Weekly item", unit="ea",
+            current_stock=0, low_stock_threshold=0),
+        horizon_days=14,
+        observations=observations,
+    ))
+
+    assert result["model_or_rule"] == "weekly_seasonal_naive"
+    assert result["evaluation_metrics"]["weekly_seasonal_naive_wape"] == 0.0
+    assert result["evaluation_metrics"]["weekly_seasonal_naive_bias"] == 0.0
+    assert len(result["predicted_daily_quantities"]) == 14
+
+
+def test_trend_is_not_selected_without_meaningful_wape_improvement() -> None:
+    start = date.today() - timedelta(days=69)
+    observations = [
+        DemandObservation(date=start + timedelta(days=index), quantity=5.0)
+        for index in range(70)
+    ]
+    result = demand_forecast(DemandForecastRequest(
+        product=ProductContext(product_id=6, product_name="Stable item", unit="ea",
+            current_stock=0, low_stock_threshold=0),
+        horizon_days=7,
+        observations=observations,
+    ))
+
+    assert result["model_or_rule"] == "trailing_7_day_mean"
+    assert result["evaluation_metrics"]["wape"] == 0.0
+
+
+def test_stockout_constrained_days_are_excluded_from_fit_and_validation() -> None:
+    start = date.today() - timedelta(days=69)
+    observations = [
+        DemandObservation(
+            date=start + timedelta(days=index),
+            quantity=0.0 if index >= 56 else 5.0,
+            stockout_constrained=index >= 56,
+        )
+        for index in range(70)
+    ]
+    result = demand_forecast(DemandForecastRequest(
+        product=ProductContext(product_id=7, product_name="Constrained item", unit="ea",
+            current_stock=0, low_stock_threshold=0),
+        horizon_days=7,
+        observations=observations,
+    ))
+
+    assert result["evaluation_metrics"]["uncensored_observations"] == 56.0
+    assert result["evaluation_metrics"]["stockout_constrained_observations"] == 14.0
+    assert result["predicted_total_quantity"] == 35.0
+    assert "Excluded 14 stockout-constrained historical days" in result["reason"]
+
+
+def test_inventory_velocity_excludes_stockout_constrained_days() -> None:
+    today = date.today()
+    start = today - timedelta(days=29)
+    observations = [
+        DemandObservation(date=start + timedelta(days=index), quantity=5.0 if index < 15 else 0.0,
+            stockout_constrained=index >= 15)
+        for index in range(30)
+    ]
+    result = inventory_insights(InventoryInsightsRequest(
+        products=[ProductContext(product_id=8, product_name="Constrained stock", unit="ea",
+            current_stock=50, low_stock_threshold=5)],
+        observations={"8": observations},
+    ))
+
+    risk = result["risks"][0]
+    assert risk.stock_coverage_days == 10.0
+    assert risk.data_sufficiency == "limited"
 
 
 def test_forecast_deterministic_analytical_behavior() -> None:

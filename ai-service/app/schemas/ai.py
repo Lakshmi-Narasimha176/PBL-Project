@@ -54,6 +54,7 @@ class ProductContext(BaseModel):
 class DemandObservation(BaseModel):
     date: date
     quantity: float = Field(ge=0)
+    stockout_constrained: bool = False
 
 
 class InventoryBatchContext(BaseModel):
@@ -161,6 +162,9 @@ class ProcurementRecommendation(BaseModel):
     supplier_quote_valid_until: date | None = None
     supplier_reliability_score: float | None = None
     supplier_reliability_sample_size: int | None = None
+    forecast_model: str | None = None
+    forecast_validation_wape: float | None = None
+    forecast_validation_bias: float | None = None
 
 
 class ProcurementRecommendationsResponse(BaseModel):

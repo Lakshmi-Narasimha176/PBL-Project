@@ -11,6 +11,20 @@ The original failure was intermittent and did not recur during this fresh-sessio
 
 ## Grocery retail forecasting backtest
 
+### Adaptive selector rerun (2026-12-13)
+
+After adding leakage-safe rolling-origin model selection, the same seeded 300-series sample was rerun with stockout-constrained days excluded from fitting, internal validation, and scored targets. The selector compared trailing-7-day mean, weekly seasonal naive, and linear trend using only historical rolling 7-day folds; the official/final holdout was untouched until scoring. It retains the trailing mean unless an advanced model improves validation WAPE by at least 5% and 0.01 absolute without worse absolute bias. It selected the trailing mean for 224/300, 260/300, and 279/300 series at 7-, 14-, and 30-day horizons, respectively.
+
+| Horizon | Adaptive MAE | Baseline MAE | Adaptive RMSE | Baseline RMSE | Adaptive mean WAPE | Baseline mean WAPE |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 days | 0.4038 | 0.4033 | 0.4908 | 0.4887 | 0.5940 | 0.6301 |
+| 14 days | 0.4210 | 0.4262 | 0.5184 | 0.5162 | 0.6488 | 0.6758 |
+| 30 days | 0.4503 | 0.4779 | 0.5578 | 0.5828 | 0.5820 | 0.5982 |
+
+The adaptive selector improves aggregate mean WAPE at all three horizons in this sample, but the result is mixed: MAE is slightly worse at 7 days and RMSE is slightly worse at 14 days. Average WAPE improvements do not guarantee gains for each product; the adaptive model wins on roughly 38–53% of per-series comparisons across horizon/cohort segments. Only 43 complete evaluation windows had no out-of-stock hours. On those windows, mean WAPE was 0.6514 vs 0.6535 (7d), 0.6842 vs 0.6863 (14d), and 0.7590 vs 0.7590 (30d). The small uncensored subset is not strong evidence of broad improvement. Internal per-product WAPE and signed bias are used for selection and returned for procurement context; benchmark aggregate scores are not substitutes for shop-specific calibration.
+
+This rerun supersedes the earlier linear-trend-only comparison below for the current adaptive production path. Historical figures are retained as prior verification evidence.
+
 The Python forecasting function used by the Java backend was run against [FreshRetailNet-50K](https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-50K), an openly released fresh-grocery dataset with 50,000 store-product 90-day series across 898 stores and 18 cities, 865 perishable products, daily sales, and stockout-hour annotations. Sales amounts are globally normalized. It is a stronger grocery-domain match than general online retail, but it is not an Indian kirana or independently owned neighborhood shop. The dataset is available under CC BY 4.0. The benchmark used publisher revision `08c1fab7f9257bc73679d415d65d644165d351d4`; downloaded train and evaluation SHA-256 values were `6706832db892bbae4969c19d87e07975d2543d2ba7d7d4756360654785de5a3d` and `1b118840664280c6b88bffc84c80ee1f54c05d911e354b7599e5da10995e960e`.
 
 The reproducible runner is [`ai-service/scripts/validate_forecast_fresh_retailnet.py`](../ai-service/scripts/validate_forecast_fresh_retailnet.py). With seed 42, it selected 300 store-product series, stratified by coefficient of variation calculated on the first 60 days only. It called the production `demand_forecast` function and compared it with a trailing 7-day mean. The official 7-day evaluation split was used for the 7-day horizon; 14- and 30-day tests used the final 14 or 30 days of the 90-day training sequences, with only the preceding prefix passed to either forecast. Test-window sales were never used for training or sample selection. Stable, moderate, and volatile groups were assigned using training-only CV (<0.5, 0.5–1.0, and ≥1.0). Weekly seasonality was flagged from training-only lag-7 correlation.

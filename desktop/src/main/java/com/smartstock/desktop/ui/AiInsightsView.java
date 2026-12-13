@@ -431,6 +431,12 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                 detailLabel("Market reference", recommendation.suggestedMarket() == null ? "Shop purchase cost" : recommendation.suggestedMarket()),
                 detailLabel("Confidence", recommendation.confidence()),
                 detailLabel("Data sufficiency", recommendation.dataSufficiency()),
+                detailLabel("Forecast model", recommendation.forecastModel() == null
+                        ? recommendation.modelOrRule() : recommendation.forecastModel()),
+                detailLabel("Validation WAPE", recommendation.forecastValidationWape() == null
+                        ? "Unavailable" : decimal(recommendation.forecastValidationWape())),
+                detailLabel("Validation bias", recommendation.forecastValidationBias() == null
+                        ? "Unavailable" : decimal(recommendation.forecastValidationBias())),
                 detailLabel("Rule", recommendation.modelOrRule()),
                 detailLabel("Explanation", recommendation.reason()));
         return card;

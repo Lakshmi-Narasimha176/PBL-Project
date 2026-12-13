@@ -215,7 +215,7 @@ def test_procurement_adds_forecast_rmse_safety_stock_for_lead_time() -> None:
     start = date(2026, 1, 1)
     observations = [
         DemandObservation(date=start + timedelta(days=i), quantity=8.0 if i % 2 == 0 else 12.0)
-        for i in range(14)
+        for i in range(56)
     ]
     response = procurement_recommendations(
         ProcurementRecommendationsRequest(
@@ -255,6 +255,9 @@ def test_procurement_adds_forecast_rmse_safety_stock_for_lead_time() -> None:
     rmse = forecast["evaluation_metrics"]["rmse"]
     expected = (daily_demand * 3) + (rmse * 3.0 ** 0.5)
     assert abs(rec.suggested_quantity - expected) < 0.0002
+    assert rec.forecast_model == forecast["model_or_rule"]
+    assert rec.forecast_validation_wape == forecast["evaluation_metrics"]["wape"]
+    assert rec.forecast_validation_bias == forecast["evaluation_metrics"]["bias"]
 
 
 def test_capi_cost_objective_evaluation() -> None:

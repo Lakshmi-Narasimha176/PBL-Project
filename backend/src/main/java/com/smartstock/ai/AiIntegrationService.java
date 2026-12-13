@@ -4,6 +4,7 @@ import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.festival.FestivalEventService;
 import com.smartstock.entities.SaleItem;
 import com.smartstock.entities.InventoryBatch;
+import com.smartstock.entities.StockMovement;
 import com.smartstock.products.ProductCatalogService;
 import com.smartstock.products.ProductResponse;
 import com.smartstock.purchases.SupplierQuoteService;
@@ -14,9 +15,11 @@ import com.smartstock.repositories.FestivalEventRepository;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
+import com.smartstock.repositories.StockMovementRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,6 +42,7 @@ public class AiIntegrationService {
     private final ShopOwnerRepository shopOwnerRepository;
     private final FestivalEventService productFestivalService;
     private final SupplierQuoteService supplierQuoteService;
+    private final StockMovementRepository stockMovementRepository;
 
     @Autowired
     public AiIntegrationService(
@@ -51,7 +55,8 @@ public class AiIntegrationService {
             PurchaseItemRepository purchaseItemRepository,
             ShopOwnerRepository shopOwnerRepository,
             FestivalEventService productFestivalService,
-            SupplierQuoteService supplierQuoteService) {
+            SupplierQuoteService supplierQuoteService,
+            StockMovementRepository stockMovementRepository) {
         this.aiClient = aiClient;
         this.productCatalogService = productCatalogService;
         this.saleItemRepository = saleItemRepository;
@@ -61,6 +66,17 @@ public class AiIntegrationService {
         this.shopOwnerRepository = shopOwnerRepository;
         this.productFestivalService = productFestivalService;
         this.supplierQuoteService = supplierQuoteService;
+        this.stockMovementRepository = stockMovementRepository;
+    }
+
+    public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
+            SaleItemRepository saleItemRepository, InventoryBatchRepository inventoryBatchRepository,
+            FestivalEventRepository festivalEventRepository, MarketPriceRepository marketPriceRepository,
+            PurchaseItemRepository purchaseItemRepository, ShopOwnerRepository shopOwnerRepository,
+            FestivalEventService productFestivalService, SupplierQuoteService supplierQuoteService) {
+        this(aiClient, productCatalogService, saleItemRepository, inventoryBatchRepository, festivalEventRepository,
+                marketPriceRepository, purchaseItemRepository, shopOwnerRepository, productFestivalService,
+                supplierQuoteService, null);
     }
 
     public AiIntegrationService(AiClient aiClient, ProductCatalogService productCatalogService,
@@ -103,13 +119,17 @@ public class AiIntegrationService {
                 .toList();
         Map<String, Object> observations = new LinkedHashMap<>();
         List<SaleItem> inventorySales = saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(principal.shopId());
+        var account = shopOwnerRepository == null ? null
+                : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId()).orElse(null);
+        ZoneId timezone = shopTimezone(account == null ? null : account.getShop().getTimezone());
         for (SaleItem item : inventorySales == null ? List.<SaleItem>of() : inventorySales) {
             String key = item.getProduct().getId().toString();
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> daily = (List<Map<String, Object>>) observations.computeIfAbsent(key, ignored -> new ArrayList<Map<String, Object>>());
-            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC).format(DateTimeFormatter.ISO_LOCAL_DATE);
+            String day = item.getSale().getSoldAt().atZone(timezone).format(DateTimeFormatter.ISO_LOCAL_DATE);
             mergeObservation(daily, day, item.getQuantity());
         }
+        addStockoutObservations(observations, stockoutDays(principal.shopId(), timezone));
         Map<String, Object> batches = new LinkedHashMap<>();
         for (InventoryBatch batch : inventoryBatchRepository == null ? List.<InventoryBatch>of()
                 : inventoryBatchRepository.findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO)) {
@@ -145,9 +165,14 @@ public class AiIntegrationService {
 
         ProductResponse product = productCatalogService.getProduct(principal, request.productId());
         Map<String, Object> productContext = asProductContextMap(productContext(product));
+        var account = shopOwnerRepository == null ? null
+                : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId()).orElse(null);
+        ZoneId timezone = shopTimezone(account == null ? null : account.getShop().getTimezone());
         List<Map<String, Object>> observations = dailyObservations(
                 saleItemRepository.findAllByShop_IdAndProduct_IdOrderBySale_SoldAtAsc(
-                        principal.shopId(), request.productId()));
+                        principal.shopId(), request.productId()), timezone);
+        addStockoutObservations(observations, stockoutDays(principal.shopId(), timezone)
+                .getOrDefault(request.productId(), java.util.Set.of()));
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("product", productContext);
@@ -173,6 +198,8 @@ public class AiIntegrationService {
                 ? (ownerAccount == null ? null : firstLocation(ownerAccount.getShop().getMarketArea(),
                         ownerAccount.getShop().getCity(), ownerAccount.getShop().getState()))
                 : request.marketArea().trim();
+        ZoneId timezone = shopTimezone(ownerAccount == null ? null : ownerAccount.getShop().getTimezone());
+        Map<Long, java.util.Set<LocalDate>> stockoutsByProduct = stockoutDays(principal.shopId(), timezone);
         Map<Long, FestivalEventService.FestivalProcurementContext> productFestivalContext =
                 productFestivalService == null ? Map.of() : productFestivalService.procurementContext(principal, horizonDays);
         List<Map<String, Object>> contexts = new ArrayList<>();
@@ -264,10 +291,11 @@ public class AiIntegrationService {
             observationsByProduct.computeIfAbsent(productKey, ignored -> new ArrayList<Map<String, Object>>());
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> observations = (List<Map<String, Object>>) observationsByProduct.get(productKey);
-            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC)
+            String day = item.getSale().getSoldAt().atZone(timezone)
                     .format(DateTimeFormatter.ISO_LOCAL_DATE);
             mergeObservation(observations, day, item.getQuantity());
         }
+        addStockoutObservations(observationsByProduct, stockoutsByProduct);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("products", contexts);
@@ -317,10 +345,10 @@ public class AiIntegrationService {
         return context;
     }
 
-    private List<Map<String, Object>> dailyObservations(List<SaleItem> items) {
+    private List<Map<String, Object>> dailyObservations(List<SaleItem> items, ZoneId timezone) {
         List<Map<String, Object>> observations = new ArrayList<>();
         for (SaleItem item : items) {
-            String day = item.getSale().getSoldAt().atZone(ZoneOffset.UTC)
+            String day = item.getSale().getSoldAt().atZone(timezone)
                     .format(DateTimeFormatter.ISO_LOCAL_DATE);
             mergeObservation(observations, day, item.getQuantity());
         }
@@ -339,6 +367,84 @@ public class AiIntegrationService {
         observation.put("date", day);
         observation.put("quantity", decimalText(quantity));
         observations.add(observation);
+    }
+
+    private Map<Long, java.util.Set<LocalDate>> stockoutDays(Long shopId, ZoneId timezone) {
+        if (stockMovementRepository == null) return Map.of();
+        List<StockMovement> movements = stockMovementRepository.findAllByShop_IdOrderByCreatedAtAscIdAsc(shopId);
+        Map<Long, java.util.Set<LocalDate>> result = new LinkedHashMap<>();
+        Map<Long, BigDecimal> balances = new LinkedHashMap<>();
+        Map<Long, LocalDate> lastMovementDay = new LinkedHashMap<>();
+        for (StockMovement movement : movements == null ? List.<StockMovement>of() : movements) {
+            if (movement.getCreatedAt() == null || movement.getProduct() == null) continue;
+            Long productId = movement.getProduct().getId();
+            if (productId == null) continue;
+            LocalDate day = movement.getCreatedAt().atZone(timezone).toLocalDate();
+            BigDecimal balance = balances.getOrDefault(productId, BigDecimal.ZERO);
+            LocalDate priorDay = lastMovementDay.get(productId);
+            java.util.Set<LocalDate> days = result.computeIfAbsent(productId, ignored -> new java.util.LinkedHashSet<>());
+            if (priorDay != null) {
+                LocalDate cursor = priorDay.plusDays(1);
+                while (!cursor.isAfter(day)) {
+                    if (balance.signum() <= 0 && !cursor.isBefore(LocalDate.now(timezone).minusDays(3649))) days.add(cursor);
+                    cursor = cursor.plusDays(1);
+                }
+            }
+            balance = balance.add(movement.getQuantityDelta());
+            balances.put(productId, balance);
+            if (balance.signum() <= 0 && !day.isBefore(LocalDate.now(timezone).minusDays(3649))) days.add(day);
+            lastMovementDay.put(productId, day);
+        }
+        LocalDate today = LocalDate.now(timezone);
+        balances.forEach((productId, balance) -> {
+            LocalDate lastDay = lastMovementDay.get(productId);
+            if (balance.signum() <= 0 && lastDay != null) {
+                LocalDate cursor = lastDay.plusDays(1).isBefore(today.minusDays(3649))
+                        ? today.minusDays(3649) : lastDay.plusDays(1);
+                java.util.Set<LocalDate> days = result.computeIfAbsent(productId, ignored -> new java.util.LinkedHashSet<>());
+                while (!cursor.isAfter(today)) {
+                    days.add(cursor);
+                    cursor = cursor.plusDays(1);
+                }
+            }
+        });
+        return result;
+    }
+
+    private void addStockoutObservations(
+            Map<String, Object> observationsByProduct,
+            Map<Long, java.util.Set<LocalDate>> stockoutsByProduct) {
+        stockoutsByProduct.forEach((productId, days) -> {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> observations = (List<Map<String, Object>>) observationsByProduct
+                    .computeIfAbsent(productId.toString(), ignored -> new ArrayList<Map<String, Object>>());
+            addStockoutObservations(observations, days);
+        });
+    }
+
+    private void addStockoutObservations(List<Map<String, Object>> observations, java.util.Set<LocalDate> days) {
+        for (LocalDate day : days) {
+            String dateText = day.toString();
+            Map<String, Object> existing = observations.stream()
+                    .filter(item -> dateText.equals(item.get("date"))).findFirst().orElse(null);
+            if (existing == null) {
+                Map<String, Object> marker = new LinkedHashMap<>();
+                marker.put("date", dateText);
+                marker.put("quantity", "0.0000");
+                marker.put("stockout_constrained", true);
+                observations.add(marker);
+            } else {
+                existing.put("stockout_constrained", true);
+            }
+        }
+    }
+
+    private static ZoneId shopTimezone(String timezone) {
+        try {
+            return timezone == null || timezone.isBlank() ? ZoneId.of("Asia/Kolkata") : ZoneId.of(timezone);
+        } catch (java.time.DateTimeException invalidTimezone) {
+            return ZoneId.of("Asia/Kolkata");
+        }
     }
 
     private static String decimalText(BigDecimal value) {

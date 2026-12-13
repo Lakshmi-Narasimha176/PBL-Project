@@ -92,12 +92,15 @@ public final class AiDtos {
             @JsonAlias("expected_cost") BigDecimal expectedCost,
             @JsonAlias("stock_coverage_days") BigDecimal stockCoverageDays,
             @JsonAlias("capi_objective_value") BigDecimal capiObjectiveValue,
-            @JsonAlias("suggested_market") String suggestedMarket) {
+            @JsonAlias("suggested_market") String suggestedMarket,
+            @JsonAlias("forecast_model") String forecastModel,
+            @JsonAlias("forecast_validation_wape") BigDecimal forecastValidationWape,
+            @JsonAlias("forecast_validation_bias") BigDecimal forecastValidationBias) {
         public ProcurementRecommendation(Long productId,String recommendationType,BigDecimal currentStock,
                 BigDecimal forecastDemand,BigDecimal suggestedQuantity,String reason,String confidence,
                 String dataSufficiency,String modelOrRule) {
             this(productId,recommendationType,currentStock,forecastDemand,suggestedQuantity,reason,confidence,
-                    dataSufficiency,modelOrRule,null,null,null,null);
+                    dataSufficiency,modelOrRule,null,null,null,null,null,null,null);
         }
     }
 

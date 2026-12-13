@@ -10,6 +10,7 @@ import org.springframework.data.repository.Repository;
 
 public interface StockMovementRepository extends Repository<StockMovement, Long> {
     List<StockMovement> findAllByShop_IdAndProduct_IdOrderByCreatedAtDescIdDesc(Long shopId, Long productId);
+    List<StockMovement> findAllByShop_IdOrderByCreatedAtAscIdAsc(Long shopId);
 
     List<StockMovement> findAllByShop_IdOrderByCreatedAtDesc(Long shopId);
     List<StockMovement> findAllByShop_IdAndPurchaseItem_Purchase_IdOrderByCreatedAtDesc(
