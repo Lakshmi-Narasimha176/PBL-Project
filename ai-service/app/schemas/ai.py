@@ -175,6 +175,7 @@ class ProcurementRecommendation(BaseModel):
     forecast_model: str | None = None
     forecast_validation_wape: float | None = None
     forecast_validation_bias: float | None = None
+    evaluation_metrics: dict[str, float | None] = Field(default_factory=dict)
 
 
 class ProcurementRecommendationsResponse(BaseModel):

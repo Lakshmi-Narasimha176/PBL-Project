@@ -168,13 +168,14 @@ public final class AiDtos {
             @JsonProperty("supplier_reliability_sample_size") Integer supplierReliabilitySampleSize,
             @JsonProperty("forecast_model") String forecastModel,
             @JsonProperty("forecast_validation_wape") BigDecimal forecastValidationWape,
-            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias) {
+            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias,
+            @JsonProperty("evaluation_metrics") Map<String, BigDecimal> evaluationMetrics) {
         public ProcurementRecommendation(Long productId, String recommendationType, BigDecimal currentStock,
                 BigDecimal forecastDemand, BigDecimal suggestedQuantity, String reason, String confidence,
                 String dataSufficiency, String modelOrRule) {
             this(productId, recommendationType, currentStock, forecastDemand, suggestedQuantity, reason,
                     confidence, dataSufficiency, modelOrRule, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
     }
 

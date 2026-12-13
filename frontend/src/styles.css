@@ -185,6 +185,17 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
 .ai-recommendation { padding: 18px; border: 1px solid #e2e8e1; border-radius: 12px; background: #fbfcfa; }
 .ai-recommendation h3 { margin: 4px 0; font-size: 1.08rem; }
 .ai-recommendation .eyebrow { margin: 0; }
+.ai-model-explanation { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e6ece5; color: #536158; font-size: .85rem; }
+.ai-model-explanation summary { color: #26714c; font-weight: 700; cursor: pointer; }
+.ai-model-explanation > p { margin: 10px 0 0; }
+.ai-model-chart { display: grid; gap: 10px; margin-top: 12px; }
+.ai-model-row { display: grid; gap: 5px; }
+.ai-model-label { display: flex; justify-content: space-between; gap: 12px; color: #536158; font-size: .78rem; }
+.ai-model-label span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ai-model-track { height: 8px; overflow: hidden; border-radius: 999px; background: #e9eee9; }
+.ai-model-bar { display: block; height: 100%; border-radius: inherit; background: #a7bea9; }
+.ai-model-bar-best { background: #26714c; }
+.ai-model-explanation-text { color: #29382e; }
 .confidence { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 999px; background: #f2f3ef; color: #566157; font-size: .76rem; font-weight: 700; text-transform: capitalize; }
 .confidence-high { color: #216b42; background: #e9f5ec; }
 .confidence-medium { color: #85570e; background: #fff4db; }

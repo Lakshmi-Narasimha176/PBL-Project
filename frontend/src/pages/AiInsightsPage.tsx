@@ -5,6 +5,17 @@ import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, 
 const money = (value: number | null | undefined) => value == null ? '—' : `₹${value.toFixed(2)}`;
 const quantity = (value: number | null | undefined, unit: string) => value == null ? '—' : `${Number(value.toFixed(2))} ${unit}`;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const forecastModels = [
+  { key: 'trailing_7_day_mean', label: 'Trailing 7-day average' },
+  { key: 'weekly_seasonal_naive', label: 'Weekly seasonal pattern' },
+  { key: 'linear_regression_time_trend', label: 'Linear trend' },
+] as const;
+
+const modelLabel = (model: string | null | undefined) => {
+  const key = model?.replace('_plus_lead_time', '');
+  return forecastModels.find(candidate => candidate.key === key)?.label
+    ?? (key ?? 'Unknown model').replaceAll('_', ' ');
+};
 
 export function AiInsightsPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -105,6 +116,21 @@ export function AiInsightsPage() {
           const observedChange = earliestPrice && latestPrice && earliestPrice.id !== latestPrice.id
             && earliestPrice.price > 0
             ? ((latestPrice.price - earliestPrice.price) / earliestPrice.price) * 100 : null;
+          const selectedModel = item.forecast_model ?? item.model_or_rule;
+          const modelScores = forecastModels.map(model => ({
+            ...model,
+            wape: item.evaluation_metrics?.[`${model.key}_wape`],
+            bias: item.evaluation_metrics?.[`${model.key}_bias`],
+          }));
+          const hasModelScores = modelScores.every(model => typeof model.wape === 'number' && Number.isFinite(model.wape));
+          const bestWape = hasModelScores ? Math.min(...modelScores.map(model => model.wape!)) : null;
+          const selectedScore = modelScores.find(model => model.key === selectedModel?.replace('_plus_lead_time', ''));
+          const selectedIsBest = hasModelScores && selectedScore?.wape === bestWape;
+          const comparisonSentence = hasModelScores && selectedScore?.wape != null
+            ? selectedIsBest
+              ? `Chosen because it had the lowest validation error (${(selectedScore.wape * 100).toFixed(1)}% WAPE vs ${modelScores.filter(model => model.key !== selectedScore.key).map(model => `${(model.wape! * 100).toFixed(1)}%`).join(' and ')}).`
+              : `Selected using validation WAPE and bias: ${modelLabel(selectedModel)} had ${(selectedScore.wape * 100).toFixed(1)}% WAPE; ${modelScores.find(model => model.wape === bestWape)?.label} had the lowest WAPE at ${(bestWape! * 100).toFixed(1)}%.`
+            : 'Not enough history to compare models';
           return <article className="ai-recommendation" key={`${item.product_id}-${index}`}>
             <div className="section-heading"><div><p className="eyebrow">{item.recommendation_type.replaceAll('_', ' ')}</p>
               <h3>{product?.name ?? `Product #${item.product_id}`}</h3></div><span className={`confidence confidence-${item.confidence.toLowerCase()}`}>{item.confidence} confidence</span></div>
@@ -120,6 +146,29 @@ export function AiInsightsPage() {
               <div><dt>Data sufficiency</dt><dd>{item.data_sufficiency}</dd></div>
             </dl>
             {item.supplier_reliability_score != null && <p className="field-hint">Supplier complete-delivery rate: {item.supplier_reliability_score.toFixed(1)}% across {item.supplier_reliability_sample_size ?? '—'} completed orders. This is not an on-time delivery measure.</p>}
+            <details className="ai-model-explanation">
+              <summary>Why this model?</summary>
+              <p><strong>Selected model:</strong> {modelLabel(selectedModel)}</p>
+              <p><strong>Confidence:</strong> {item.confidence}</p>
+              {hasModelScores ? <>
+                <p><strong>Data sufficiency:</strong> {item.data_sufficiency}</p>
+                <div className="ai-model-chart" role="img" aria-label="Validation WAPE comparison">
+                  {modelScores.map(model => {
+                    const isBest = model.wape === bestWape;
+                    const isSelected = model.key === selectedModel?.replace('_plus_lead_time', '');
+                    const barWidth = bestWape === 0 ? 100 : Math.max((model.wape! / Math.max(...modelScores.map(candidate => candidate.wape!)) * 100), 2);
+                    return <div className="ai-model-row" key={model.key}>
+                      <div className="ai-model-label">
+                        <span>{model.label}{isSelected ? ' · selected' : ''}{isBest ? ' · lowest WAPE' : ''}</span>
+                        <span>{(model.wape! * 100).toFixed(1)}% WAPE{typeof model.bias === 'number' ? ` · bias ${(model.bias * 100).toFixed(1)}%` : ''}</span>
+                      </div>
+                      <div className="ai-model-track"><span className={isBest ? 'ai-model-bar ai-model-bar-best' : 'ai-model-bar'} style={{ width: `${barWidth}%` }} /></div>
+                    </div>;
+                  })}
+                </div>
+                <p className="ai-model-explanation-text">{comparisonSentence}</p>
+              </> : <p className="ai-model-explanation-text">{comparisonSentence}</p>}
+            </details>
             {linkedEvents.length > 0 && <div className="ai-context"><strong>Linked festival context</strong><ul>{linkedEvents.map(event => <li key={event.id}>{event.eventName}: {event.startDate} to {event.endDate}</li>)}</ul></div>}
             {item.market_area_fallback && item.market_area_fallback_reason
               && <p className="ai-context"><strong>Market locality fallback:</strong> {item.market_area_fallback_reason}</p>}
