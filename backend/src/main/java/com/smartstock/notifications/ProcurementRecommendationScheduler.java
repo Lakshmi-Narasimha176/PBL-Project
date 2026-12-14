@@ -35,7 +35,7 @@ public class ProcurementRecommendationScheduler {
         int pageIndex = 0;
         Page<ShopOwner> page;
         do {
-            page = owners.findAll(PageRequest.of(pageIndex++, SHOP_PAGE_SIZE));
+            page = owners.findAllWithShop(PageRequest.of(pageIndex++, SHOP_PAGE_SIZE));
             for (ShopOwner owner : page.getContent()) refreshShop(owner);
         } while (page.hasNext());
     }

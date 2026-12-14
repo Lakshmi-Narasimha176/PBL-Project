@@ -47,7 +47,7 @@ public class IndianFestivalCalendarScheduler {
         int index = 0;
         Page<ShopOwner> page;
         do {
-            page = owners.findAll(PageRequest.of(index++, 50));
+            page = owners.findAllWithShop(PageRequest.of(index++, 50));
             for (ShopOwner owner : page.getContent()) {
                 if (owner.getShop() == null || owner.getShop().getId() == null) continue;
                 try {

@@ -32,7 +32,7 @@ public class MarketIntelligenceScheduler {
         if (!enabled) {
             return;
         }
-        for (ShopOwner owner : owners.findAll()) {
+        for (ShopOwner owner : owners.findAllWithShop()) {
             if (owner.getShop() == null || owner.getShop().getId() == null) {
                 continue;
             }

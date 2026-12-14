@@ -36,7 +36,7 @@ public class AgmarknetRefreshScheduler {
         int index = 0;
         Page<ShopOwner> page;
         do {
-            page = owners.findAll(PageRequest.of(index++, 50));
+            page = owners.findAllWithShop(PageRequest.of(index++, 50));
             for (ShopOwner owner : page.getContent()) refreshShop(owner);
         } while (page.hasNext());
     }
