@@ -114,4 +114,41 @@ class AiClientTest {
                 IllegalArgumentException.class,
                 () -> new AiClient(objectMapper, "not-a-valid-url", Duration.ofSeconds(2)));
     }
+
+    @Test
+    void sendsSharedBearerTokenAndSurfacesAuthFailureClearly() {
+        java.util.concurrent.atomic.AtomicReference<String> seenAuth = new java.util.concurrent.atomic.AtomicReference<>();
+        testServer.createContext("/api/v1/ai/status", exchange -> {
+            seenAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("Bearer secret-token".equals(seenAuth.get())) {
+                byte[] bytes = "{\"status\":\"ok\",\"supported_capabilities\":[\"inventory-insights\"]}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            } else {
+                byte[] bytes = "{\"detail\":\"A valid internal service token is required.\"}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            }
+        });
+
+        AiClient validClient = new AiClient(
+                objectMapper, "http://127.0.0.1:" + port, Duration.ofSeconds(2), "secret-token");
+        AiDtos.StatusResponse ok = validClient.get("/api/v1/ai/status", AiDtos.StatusResponse.class);
+        assertEquals("ok", ok.status());
+        assertEquals("Bearer secret-token", seenAuth.get());
+
+        AiClient invalidClient = new AiClient(
+                objectMapper, "http://127.0.0.1:" + port, Duration.ofSeconds(2), "wrong-token");
+        AiIntegrationException authFailure = assertThrows(
+                AiIntegrationException.class,
+                () -> invalidClient.get("/api/v1/ai/status", AiDtos.StatusResponse.class));
+        assertTrue(authFailure.getMessage().contains("AI_SERVICE_TOKEN"));
+    }
 }

@@ -55,8 +55,15 @@ smartstock:
   market:
     data-gov-api-key: ${DATA_GOV_IN_API_KEY:}
     data-gov-base-url: ${DATA_GOV_IN_BASE_URL:https://api.data.gov.in}
+    secondary-feed-url: ${MARKET_SECONDARY_FEED_URL:}
+    packaged-feed-url: ${PACKAGED_GROCERY_FEED_URL:}
+    open-food-facts-url: ${OPEN_FOOD_FACTS_BASE_URL:https://world.openfoodfacts.org}
+    auto-sync:
+      enabled: ${MARKET_AUTO_SYNC_ENABLED:true}
+    sync-interval-ms: ${MARKET_SYNC_INTERVAL_MS:21600000}
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:
     base-url: ${AI_SERVICE_URL:http://127.0.0.1:8000}
     request-timeout: ${AI_REQUEST_TIMEOUT:8s}
+    service-token: ${AI_SERVICE_TOKEN:}

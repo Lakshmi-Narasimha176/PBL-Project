@@ -49,9 +49,25 @@ public class MarketPriceService {
             for(Object item:records) {
                 if(!(item instanceof java.util.Map<?,?> row)) continue;
                 try {
-                    LocalDate priceDate=LocalDate.parse(field(row,"arrival_date").substring(0,10));
-                    prices.save(new MarketPrice(account.getShop(),field(row,"commodity"),district.trim(),field(row,"market"),
-                            new BigDecimal(field(row,"modal_price")),"quintal",priceDate,"data.gov.in AGMARKNET",Instant.now())); stored++;
+                    LocalDate priceDate=parseFlexibleDate(field(row,"arrival_date"));
+                    String commName = field(row,"commodity").trim();
+                    String marketName = field(row,"market").trim();
+                    String sourceName = "data.gov.in AGMARKNET";
+                    if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
+                            account.getShop().getId(), commName, marketName, priceDate, sourceName)) {
+                        continue;
+                    }
+                    MarketPrice record = new MarketPrice(account.getShop(), commName, district.trim(), marketName,
+                            new BigDecimal(field(row,"modal_price")), "quintal", priceDate, sourceName, Instant.now());
+                    record.enrichDetails(
+                            optionalDecimal(row, "min_price"),
+                            optionalDecimal(row, "max_price"),
+                            optionalDecimal(row, "arrivals_in_qtl", "arrival_quantity", "arrivals"),
+                            optionalDecimal(row, "arrivals_in_qtl", "arrival_quantity", "arrivals") != null ? "quintal" : null,
+                            "COMMODITY",
+                            null,
+                            null);
+                    prices.save(record); stored++;
                 } catch(RuntimeException invalidRecord) { /* Skip malformed provider rows. */ }
             }
             return stored;
@@ -60,6 +76,33 @@ public class MarketPriceService {
         }
     }
     private static String field(java.util.Map<?,?> row,String key) { Object value=row.get(key); if(value==null||value.toString().isBlank()) throw new IllegalArgumentException(); return value.toString(); }
+    private static BigDecimal optionalDecimal(java.util.Map<?,?> row, String... keys) {
+        for (String key : keys) {
+            Object v = row.get(key);
+            if (v != null && !v.toString().isBlank()) {
+                try {
+                    BigDecimal bd = new BigDecimal(v.toString().trim());
+                    if (bd.signum() >= 0) return bd;
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        return null;
+    }
+    public static LocalDate parseFlexibleDate(String raw) {
+        String text = raw.trim();
+        if (text.length() >= 10) {
+            String first10 = text.substring(0, 10);
+            for (java.time.format.DateTimeFormatter fmt : List.of(
+                    java.time.format.DateTimeFormatter.ISO_LOCAL_DATE,
+                    java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+                    java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"))) {
+                try {
+                    return LocalDate.parse(first10, fmt);
+                } catch (java.time.format.DateTimeParseException ignored) { }
+            }
+        }
+        return LocalDate.parse(text);
+    }
 
     @Transactional(readOnly=true)
     public List<MarketPriceResponse> history(ShopOwnerPrincipal owner, String commodity, String marketArea, LocalDate from, LocalDate to) {

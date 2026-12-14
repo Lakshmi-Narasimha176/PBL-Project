@@ -35,3 +35,14 @@ def test_ai_status_endpoint() -> None:
     assert "inventory-insights" in data["supported_capabilities"]
     assert "demand-forecast" in data["supported_capabilities"]
     assert "procurement-recommendations" in data["supported_capabilities"]
+
+
+def test_ai_routes_enforce_shared_token_when_configured(monkeypatch) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "shared-secret-token")
+    # Public liveness endpoint stays accessible without token
+    assert client.get("/health").status_code == 200
+    # Internal AI endpoints require matching Bearer token
+    assert client.get("/api/v1/ai/status").status_code == 401
+    assert client.get("/api/v1/ai/status", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    ok = client.get("/api/v1/ai/status", headers={"Authorization": "Bearer shared-secret-token"})
+    assert ok.status_code == 200

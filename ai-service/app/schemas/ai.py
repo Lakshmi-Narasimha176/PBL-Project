@@ -182,4 +182,82 @@ class ProcurementRecommendationsResponse(BaseModel):
     recommendations: list[ProcurementRecommendation]
 
 
+class MarketPricePoint(BaseModel):
+    commodity: str = Field(min_length=1, max_length=150)
+    market_area: str = Field(min_length=1, max_length=120)
+    market_name: str | None = Field(default=None, max_length=150)
+    price: float = Field(ge=0)
+    min_price: float | None = Field(default=None, ge=0)
+    max_price: float | None = Field(default=None, ge=0)
+    arrival_quantity: float | None = Field(default=None, ge=0)
+    unit: str = Field(min_length=1, max_length=32)
+    price_date: date
+    source: str = Field(min_length=1, max_length=150)
+    source_timestamp: str | None = None
+    product_type: Literal["COMMODITY", "PACKAGED"] = "COMMODITY"
+
+
+class MarketBulletinInput(BaseModel):
+    commodity: str = Field(min_length=1, max_length=150)
+    market_area: str = Field(min_length=1, max_length=120)
+    bulletin_type: str = Field(min_length=1, max_length=40)
+    severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL", "WARNING", "INFORMATION"] = "MEDIUM"
+    arrival_change_percent: float | None = None
+    summary: str = Field(min_length=1, max_length=500)
+
+
+class MarketIntelligenceRequest(BaseModel):
+    observations: list[MarketPricePoint] = Field(max_length=5000)
+    bulletins: list[MarketBulletinInput] = Field(default_factory=list, max_length=500)
+    festivals: list[FestivalContext] = Field(default_factory=list, max_length=100)
+    horizon_days: int = Field(default=14, ge=3, le=60)
+
+
+class UnusualPriceMovement(BaseModel):
+    commodity: str
+    market_area: str
+    market_name: str | None = None
+    price_date: date
+    observed_price: float
+    baseline_price: float
+    percent_deviation: float
+    z_score: float
+    direction: Literal["SPIKE", "DROP"]
+    severity: Literal["WARNING", "CRITICAL"]
+    source: str
+    reason: str
+
+
+class MarketPricePredictionResult(BaseModel):
+    commodity: str
+    market_area: str
+    market_name: str | None = None
+    unit: str
+    current_price: float
+    predicted_price: float
+    predicted_direction: Literal["INCREASE", "DECREASE", "STABLE"]
+    predicted_change_percent: float
+    estimated_days_to_increase: int | None = None
+    expected_increase_date: date | None = None
+    increase_window_summary: str
+    confidence: Literal["high", "medium", "low"]
+    data_sufficiency: Literal["sufficient", "limited", "insufficient"]
+    freshness_hours: int
+    stale: bool
+    latest_price_date: date
+    sources: list[str]
+    evidence: list[str]
+    backtest_directional_accuracy: float | None = None
+    backtest_mae_percent: float | None = None
+    backtest_windows: int = 0
+    accuracy_status: Literal["evaluated_on_history", "unvalidated_insufficient_history"]
+
+
+class MarketIntelligenceResponse(BaseModel):
+    analyzed_at: str
+    series_analyzed: int
+    anomalies: list[UnusualPriceMovement]
+    predictions: list[MarketPricePredictionResult]
+
+
 ProcurementRecommendationsRequest.model_rebuild()

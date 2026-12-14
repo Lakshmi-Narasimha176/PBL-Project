@@ -20,11 +20,49 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1/market-prices")
 public class MarketPriceController {
     private final MarketPriceService service;
-    public MarketPriceController(MarketPriceService service){this.service=service;}
+    private final MarketIntelligenceService intelligenceService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService) {
+        this.service = service;
+        this.intelligenceService = intelligenceService;
+    }
+
+    public MarketPriceController(MarketPriceService service) {
+        this(service, null);
+    }
+
     @GetMapping public List<MarketPriceResponse> history(@AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam String commodity,@RequestParam String marketArea,@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate to){return service.history(owner,commodity,marketArea,from,to);}
     @GetMapping("/locations") public List<MarketLocationResponse> locations(@AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam String commodity){return service.locations(owner,commodity);}
+    @GetMapping("/discovered-markets")
+    public List<MarketLocationResponse> discoveredMarkets(@AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam(required = false) String commodity) {
+        return intelligenceService == null ? List.of() : intelligenceService.discoverNearbyMarkets(owner, commodity);
+    }
+    @GetMapping("/intelligence")
+    public MarketIntelligenceDtos.MarketIntelligenceOverviewResponse intelligence(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner) {
+        return intelligenceService.overview(owner);
+    }
+    @PostMapping("/auto-match")
+    public List<MarketIntelligenceDtos.ProductCommodityMatchResponse> autoMatch(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam(defaultValue = "true") boolean apply) {
+        return intelligenceService.autoMatchProducts(owner, apply);
+    }
+    @PostMapping("/sync-all")
+    public MarketIntelligenceDtos.MarketSyncSummaryResponse syncAll(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner) {
+        return intelligenceService.syncAllSources(owner, "MANUAL");
+    }
+    @PostMapping("/bulletins") @ResponseStatus(HttpStatus.CREATED)
+    public MarketIntelligenceDtos.MarketBulletinResponse createBulletin(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @Valid @RequestBody MarketIntelligenceDtos.MarketBulletinRequest request) {
+        return intelligenceService.createBulletin(owner, request);
+    }
     @PostMapping @ResponseStatus(HttpStatus.CREATED) public MarketPriceResponse create(@AuthenticationPrincipal ShopOwnerPrincipal owner,@Valid @RequestBody MarketPriceRequest request){return service.create(owner,request);}
     @PostMapping("/import") public Map<String,Integer> importCsv(@AuthenticationPrincipal ShopOwnerPrincipal owner,@RequestParam("file") MultipartFile file){
         try{return Map.of("importedCount",service.importCsv(owner,new String(file.getBytes(),java.nio.charset.StandardCharsets.UTF_8)));}

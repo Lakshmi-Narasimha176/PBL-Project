@@ -153,6 +153,18 @@ class AiControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void aiServiceUnavailableReturns503WithDiagnosticGuidance() throws Exception {
+        when(aiIntegrationService.inventoryInsights(eq(OWNER)))
+                .thenThrow(new AiIntegrationException("The AI service rejected authentication."));
+
+        mockMvc.perform(get("/api/v1/ai/inventory-insights")
+                        .header("Authorization", "Bearer " + token()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("AI_SERVICE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.title").value("AI service unavailable"));
+    }
+
     private String token() {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()

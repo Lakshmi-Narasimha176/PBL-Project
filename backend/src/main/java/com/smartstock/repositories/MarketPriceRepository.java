@@ -7,7 +7,10 @@ import org.springframework.data.repository.Repository;
 
 public interface MarketPriceRepository extends Repository<MarketPrice, Long> {
     MarketPrice save(MarketPrice price);
+    List<MarketPrice> findAllByShop_IdOrderByPriceDateDesc(Long shopId);
     List<MarketPrice> findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(Long shopId, String commodity);
     List<MarketPrice> findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(Long shopId, String commodity, String marketArea);
     List<MarketPrice> findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseAndPriceDateBetweenOrderByPriceDateDesc(Long shopId, String commodity, String marketArea, LocalDate from, LocalDate to);
+    boolean existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
+            Long shopId, String commodity, String marketName, LocalDate priceDate, String source);
 }

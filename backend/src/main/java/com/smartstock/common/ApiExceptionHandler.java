@@ -123,7 +123,7 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "AI service unavailable",
-                "The AI analytical service is unreachable or timed out. Make sure it is running (uvicorn app.main:app --port 8000) and AI_SERVICE_URL is correct.",
+                "AI analysis is temporarily unavailable. Check that the AI service is running and that AI_SERVICE_URL and AI_SERVICE_TOKEN match the AI service configuration.",
                 "AI_SERVICE_UNAVAILABLE"));
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
