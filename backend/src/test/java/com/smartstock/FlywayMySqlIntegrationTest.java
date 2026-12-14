@@ -49,8 +49,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("20", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"),
+        assertEquals("21", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -110,7 +110,7 @@ class FlywayMySqlIntegrationTest {
                         + "WHERE table_schema = DATABASE() AND "
                         + "((table_name = 'purchases' AND column_name IN "
                         + "('status', 'invoice_number', 'invoice_date', 'payment_status', 'payment_method', "
-                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges')) "
+                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges', 'ordered_at', 'received_at')) "
                         + "OR (table_name = 'purchase_items' AND column_name IN "
                         + "('received_quantity', 'discount_amount', 'tax_rate', 'tax_amount')))",
                 String.class);
@@ -125,6 +125,8 @@ class FlywayMySqlIntegrationTest {
                         "purchases.discount_amount",
                         "purchases.tax_amount",
                         "purchases.additional_charges",
+                        "purchases.ordered_at",
+                        "purchases.received_at",
                         "purchase_items.received_quantity",
                         "purchase_items.discount_amount",
                         "purchase_items.tax_rate",
