@@ -13,6 +13,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
@@ -34,7 +35,7 @@ class ShopOwnerRepositoryMySqlTest {
         String shopName = shop.getName();
         entityManager.clear();
 
-        ShopOwner loaded = owners.findAllWithShop(PageRequest.of(0, 50)).stream()
+        ShopOwner loaded = owners.findAllWithShop(PageRequest.of(0, 5000, Sort.by(Sort.Direction.DESC, "id"))).stream()
                 .filter(candidate -> candidate.getId().equals(ownerId))
                 .findFirst()
                 .orElseThrow();
