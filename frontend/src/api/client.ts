@@ -79,6 +79,7 @@ export interface AiProcurementRecommendation {
   supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
   supplier_reliability_sample_size: number | null; forecast_model: string | null;
   forecast_validation_wape: number | null; forecast_validation_bias: number | null;
+  evaluation_metrics?: Record<string, number | null> | null;
 }
 export interface AiProcurementInsights {
   analyzed_at: string; recommendations: AiProcurementRecommendation[];

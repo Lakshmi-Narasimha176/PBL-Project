@@ -612,6 +612,7 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             forecast_model=forecast["model_or_rule"],
             forecast_validation_wape=forecast["evaluation_metrics"].get("wape"),
             forecast_validation_bias=forecast["evaluation_metrics"].get("bias"),
+            evaluation_metrics=forecast["evaluation_metrics"],
         ))
         if remaining_budget is not None and recommendations[-1].expected_cost is not None:
             remaining_budget = max(remaining_budget - recommendations[-1].expected_cost, 0.0)
