@@ -137,6 +137,46 @@ public class NotificationService {
     }
 
     @Transactional
+    public void festivalCalendarReview(Shop shop, Long eventId, String eventName, LocalDate startDate) {
+        String key = "FESTIVAL_REVIEW:" + eventId;
+        if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
+        event(shop, "FESTIVAL_EVENT", "Review imported festival: " + eventName,
+                "A public calendar event on " + startDate + " was imported. Link affected products before this event can inform procurement.",
+                "INFORMATION", "FESTIVAL_EVENT", eventId, key);
+    }
+
+    @Transactional
+    public void procurementRecommendation(Shop shop, Long productId, String productName, BigDecimal quantity,
+            String unit, String supplier, Integer leadTimeDays, BigDecimal expectedCost, String reason) {
+        String key = "AI_RECOMMENDATION:" + productId;
+        String title = "Procurement review: " + productName;
+        String message = "CAPI suggests ordering " + quantity.stripTrailingZeros().toPlainString() + " " + unit
+                + (supplier == null ? "" : " from " + supplier)
+                + (leadTimeDays == null ? "" : " (" + leadTimeDays + " day estimated lead time)")
+                + (expectedCost == null ? "." : "; estimated cost " + expectedCost.stripTrailingZeros().toPlainString() + ".")
+                + " Review the recommendation and approve a purchase draft if appropriate. " + reason;
+        var existing = notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key);
+        if (existing.isPresent()) {
+            existing.get().refresh(title, message, "WARNING");
+            notifications.save(existing.get());
+        } else {
+            event(shop, "AI_RECOMMENDATION", title, message, "WARNING", "PRODUCT", productId, key);
+        }
+    }
+
+    @Transactional
+    public void resolveStaleProcurementRecommendations(Long shopId, java.util.Set<Long> recommendedProductIds) {
+        for (ShopNotification notification : notifications
+                .findAllByShop_IdAndTypeAndResolvedAtIsNull(shopId, "AI_RECOMMENDATION")) {
+            if ("PRODUCT".equals(notification.getRelatedEntityType())
+                    && !recommendedProductIds.contains(notification.getRelatedEntityId())) {
+                notification.resolve(Instant.now());
+                notifications.save(notification);
+            }
+        }
+    }
+
+    @Transactional
     public void resolveFestivalEvent(Long shopId, Long eventId) {
         for (ShopNotification notification : notifications
                 .findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(

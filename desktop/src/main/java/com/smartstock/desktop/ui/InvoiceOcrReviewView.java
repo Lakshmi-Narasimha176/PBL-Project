@@ -1,6 +1,7 @@
 package com.smartstock.desktop.ui;
 
 import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.CreateProductRequest;
 import com.smartstock.desktop.api.ProductInfo;
 import com.smartstock.desktop.api.SupplierInfo;
 import com.smartstock.desktop.purchases.InvoiceOcrExtraction;
@@ -90,6 +91,12 @@ final class InvoiceOcrReviewView extends VBox {
         TextField unitCost = new TextField(suggestion == null ? "0" : suggestion.unitCost().toPlainString());
         unitCost.setId("invoice-ocr-unit-cost-" + (editors.size() + 1));
         unitCost.setPromptText("Unit price");
+        TextField discount = new TextField("0");
+        discount.setId("invoice-ocr-discount-" + (editors.size() + 1));
+        discount.setPromptText("Line discount");
+        TextField taxRate = new TextField("0");
+        taxRate.setId("invoice-ocr-tax-rate-" + (editors.size() + 1));
+        taxRate.setPromptText("Tax %");
         Label source = new Label(suggestion == null ? "Manual" : "OCR: " + suggestion.productName());
         if (suggestion != null) {
             String wanted = normalize(suggestion.productName());
@@ -98,15 +105,63 @@ final class InvoiceOcrReviewView extends VBox {
                             || (candidate.sku() != null && normalize(candidate.sku()).equals(wanted))).toList();
             if (exact.size() == 1) product.setValue(exact.getFirst());
         }
-        LineEditor editor = new LineEditor(product, quantity, unitCost);
+        LineEditor editor = new LineEditor(product, quantity, unitCost, discount, taxRate);
         editors.add(editor);
         Button remove = new Button("Remove");
         remove.setOnAction(event -> { editors.remove(editor); lines.getChildren().remove(editor.row()); });
-        HBox row = new HBox(8, source, product, quantity, unitCost, remove);
+        HBox row;
+        if (suggestion != null && product.getValue() == null) {
+            ComboBox<String> unit = new ComboBox<>();
+            unit.setId("invoice-ocr-new-unit-" + (editors.size()));
+            unit.getItems().setAll("piece", "pack", "g", "kg", "ml", "L");
+            unit.setPromptText("Unit for new product");
+            Button create = new Button("Create catalog product (zero stock)");
+            create.setOnAction(event -> createCatalogProduct(editor, suggestion, unit, create));
+            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, unit, create, remove);
+        } else {
+            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, remove);
+        }
         row.setId("invoice-ocr-line-" + editors.size());
         editor.setRow(row);
         HBox.setHgrow(product, Priority.ALWAYS);
         lines.getChildren().add(row);
+    }
+
+    private void createCatalogProduct(LineEditor editor, InvoiceOcrExtraction.Line suggestion,
+            ComboBox<String> unit, Button createButton) {
+        if (unit.getValue() == null) {
+            status.setText("Choose the product unit before adding it to the catalog.");
+            return;
+        }
+        BigDecimal cost;
+        try { cost = new BigDecimal(editor.unitCost().getText().trim()); }
+        catch (NumberFormatException invalid) { status.setText("Enter a valid purchase price before adding this product."); return; }
+        if (cost.signum() < 0) { status.setText("Purchase price cannot be negative."); return; }
+        String message = "Add " + suggestion.productName() + " as a " + unit.getValue()
+                + " product at " + cost.toPlainString() + " purchase cost and zero opening stock? "
+                + "The reviewed invoice draft and later receipt remain separate steps.";
+        if (new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.CANCEL, ButtonType.OK)
+                .showAndWait().filter(ButtonType.OK::equals).isEmpty()) return;
+        createButton.setDisable(true);
+        status.setText("Adding the reviewed catalog product with zero stock…");
+        api.createProduct(new CreateProductRequest(suggestion.productName(), null, null, unit.getValue(), cost,
+                null, BigDecimal.ZERO, BigDecimal.ZERO)).whenComplete((created, error) -> Platform.runLater(() -> {
+            createButton.setDisable(false);
+            if (error != null) {
+                status.setText("Catalog product could not be created: "
+                        + (error.getCause() == null ? error.getMessage() : error.getCause().getMessage()));
+                return;
+            }
+            if (created == null) {
+                status.setText("The backend did not return the new catalog product.");
+                return;
+            }
+            if (!editor.product().getItems().stream().anyMatch(item -> item.id().equals(created.id()))) {
+                editor.product().getItems().add(created);
+            }
+            editor.product().setValue(created);
+            status.setText(created.name() + " was added with zero opening stock. Review the purchase and record receipt separately.");
+        }));
     }
 
     private void submit() {
@@ -121,9 +176,16 @@ final class InvoiceOcrReviewView extends VBox {
                 if (editor.product().getValue() == null) throw new IllegalArgumentException("Match every OCR line to a product.");
                 BigDecimal quantity = new BigDecimal(editor.quantity().getText().trim());
                 BigDecimal cost = new BigDecimal(editor.unitCost().getText().trim());
-                if (quantity.signum() <= 0 || cost.signum() < 0) throw new IllegalArgumentException("Quantities must be positive; prices cannot be negative.");
+                BigDecimal discount = new BigDecimal(editor.discount().getText().trim());
+                BigDecimal taxRate = new BigDecimal(editor.taxRate().getText().trim());
+                if (quantity.signum() <= 0 || cost.signum() < 0 || discount.signum() < 0 || taxRate.signum() < 0) {
+                    throw new IllegalArgumentException("Quantities must be positive; prices, discounts, and tax rates cannot be negative.");
+                }
+                if (discount.compareTo(quantity.multiply(cost)) > 0) {
+                    throw new IllegalArgumentException("A line discount cannot exceed its pre-tax amount.");
+                }
                 requestItems.add(Map.of("productId", editor.product().getValue().id(), "quantity", quantity,
-                        "unitCost", cost, "discountAmount", BigDecimal.ZERO, "taxRate", BigDecimal.ZERO));
+                        "unitCost", cost, "discountAmount", discount, "taxRate", taxRate));
             }
         } catch (NumberFormatException invalidNumber) {
             status.setText("Enter valid numeric quantities and unit prices.");
@@ -197,13 +259,19 @@ final class InvoiceOcrReviewView extends VBox {
         private final ComboBox<ProductInfo> product;
         private final TextField quantity;
         private final TextField unitCost;
+        private final TextField discount;
+        private final TextField taxRate;
         private HBox row;
-        private LineEditor(ComboBox<ProductInfo> product, TextField quantity, TextField unitCost) {
+        private LineEditor(ComboBox<ProductInfo> product, TextField quantity, TextField unitCost,
+                TextField discount, TextField taxRate) {
             this.product = product; this.quantity = quantity; this.unitCost = unitCost;
+            this.discount = discount; this.taxRate = taxRate;
         }
         private ComboBox<ProductInfo> product() { return product; }
         private TextField quantity() { return quantity; }
         private TextField unitCost() { return unitCost; }
+        private TextField discount() { return discount; }
+        private TextField taxRate() { return taxRate; }
         private HBox row() { return row; }
         private void setRow(HBox row) { this.row = row; }
     }

@@ -92,6 +92,9 @@ export interface ProductFestivalEvent {
   startDate: string;
   endDate: string;
   productIds: number[];
+  sourceName?: string | null;
+  requiresProductReview?: boolean;
+  suggestedProductIds?: number[];
 }
 
 export interface ProductFestivalEventRequest {
@@ -535,6 +538,10 @@ export function mapProductMarketCommodity(productId: number, commodity: string):
 
 export function getProductFestivalEvents(signal?: AbortSignal): Promise<ProductFestivalEvent[]> {
   return request('/festival-events', { signal });
+}
+
+export function syncProductFestivalEvents(): Promise<{ importedCount: number }> {
+  return request('/festival-events/sync', { method: 'POST' });
 }
 
 export function saveProductFestivalEvent(input: ProductFestivalEventRequest, id?: number): Promise<ProductFestivalEvent> {

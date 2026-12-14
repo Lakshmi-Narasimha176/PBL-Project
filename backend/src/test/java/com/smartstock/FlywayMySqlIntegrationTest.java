@@ -52,8 +52,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("21", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"),
+        assertEquals("22", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -183,5 +183,9 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertEquals(Set.of("shop_category", "phone_number", "city", "state", "pin_code"),
                 Set.copyOf(shopProfileColumns));
+        assertEquals(Set.of("source_name", "source_key"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'festival_events' AND column_name IN ('source_name', 'source_key')",
+                String.class)));
     }
 }

@@ -6,6 +6,7 @@ import {
   getProductFestivalEvents,
   getProducts,
   saveProductFestivalEvent,
+  syncProductFestivalEvents,
 } from '../api/client';
 import type { FestivalAnalysis, Product, ProductFestivalEvent, ProductFestivalEventRequest } from '../api/client';
 
@@ -24,6 +25,7 @@ export function FestivalsPage() {
   const [draft, setDraft] = useState<ProductFestivalEventRequest>(blank);
   const [editing, setEditing] = useState<number | undefined>();
   const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const activeProducts = useMemo(() => products.filter(product => product.active), [products]);
 
@@ -57,7 +59,8 @@ export function FestivalsPage() {
     setEditing(event.id);
     setDraft({
       eventName: event.eventName, state: event.state ?? '', city: event.city ?? '',
-      startDate: event.startDate, endDate: event.endDate, productIds: event.productIds,
+      startDate: event.startDate, endDate: event.endDate,
+      productIds: event.productIds.length ? event.productIds : (event.suggestedProductIds ?? []),
     });
   }
 
@@ -109,15 +112,34 @@ export function FestivalsPage() {
     }
   }
 
+  async function refreshCalendar() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await syncProductFestivalEvents();
+      await reload();
+      setStatus(`Calendar refreshed. ${result.importedCount} national or matching state dates checked.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Festival calendar could not be refreshed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div className="workspace">
     <div className="page-heading"><div>
       <p className="eyebrow">Evidence-based demand context</p>
       <h1>Festivals</h1>
       <p className="intro">Link each event to the products it affects. Historical sales determine product-specific demand changes; no blanket multiplier is applied.</p>
-    </div></div>
+    </div><button className="button button-secondary" type="button" disabled={busy} onClick={() => void refreshCalendar()}>
+      {busy ? 'Refreshing…' : 'Refresh public calendar'}
+    </button></div>
     {error && <div className="notice notice-error" role="alert">{error}</div>}
+    {status && <div className="notice notice-info" role="status">{status}</div>}
     <form className="panel stack-form" onSubmit={submit}>
       <div className="section-heading"><h2>{editing ? 'Edit event' : 'Add event'}</h2></div>
+      {editing && items.find(item => item.id === editing)?.requiresProductReview &&
+        <p className="notice notice-info">Suggested matches are preselected for review. Saving confirms the products that should be analyzed for this event.</p>}
       <div className="form-grid">
         <label>Event name<input required maxLength={120} value={draft.eventName}
           onChange={e => setDraft({ ...draft, eventName: e.target.value })} /></label>
@@ -160,6 +182,10 @@ export function FestivalsPage() {
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
             <p>Products: {item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}</p>
+            {item.sourceName && <p className="notice" role="status">Imported from {item.sourceName}. {item.requiresProductReview
+              ? `Review and link affected products before this event can influence procurement.${item.suggestedProductIds?.length
+                ? ` Suggested matches: ${item.suggestedProductIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}.` : ''}`
+              : 'Owner-linked products are included in historical analysis.'}</p>}
             {!analysis ? <p role="status">Loading historical comparison…</p>
               : analysis.dataSufficiency === 'INSUFFICIENT_HISTORY'
                 ? <p className="notice" role="status">Insufficient matching history. At least two prior periods with baseline sales are required before a product uplift is used.</p>

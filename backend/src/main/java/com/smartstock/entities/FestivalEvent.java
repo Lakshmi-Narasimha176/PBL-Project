@@ -42,6 +42,10 @@ public class FestivalEvent {
     private BigDecimal demandUplift;
     @Column(length = 1000)
     private String notes;
+    @Column(name = "source_name", length = 80)
+    private String sourceName;
+    @Column(name = "source_key", length = 200)
+    private String sourceKey;
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "festival_event_products", joinColumns = {
             @JoinColumn(name = "festival_event_id", referencedColumnName = "id"),
@@ -76,6 +80,18 @@ public class FestivalEvent {
         this.productIds.clear();
         this.productIds.addAll(productIds);
     }
+    public void updateImported(String eventName, String state, LocalDate startDate, LocalDate endDate,
+            String sourceName, String sourceKey) {
+        update(eventName, startDate, endDate, demandUplift == null ? BigDecimal.ZERO : demandUplift, notes);
+        this.state = state;
+        this.city = null;
+        this.sourceName = sourceName;
+        this.sourceKey = sourceKey;
+    }
+    public void setCalendarSource(String sourceName, String sourceKey) {
+        this.sourceName = sourceName;
+        this.sourceKey = sourceKey;
+    }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
     public String getName() { return name; }
@@ -86,6 +102,8 @@ public class FestivalEvent {
     public LocalDate getEndDate() { return endDate; }
     public BigDecimal getDemandUplift() { return demandUplift; }
     public String getNotes() { return notes; }
+    public String getSourceName() { return sourceName; }
+    public String getSourceKey() { return sourceKey; }
     public Set<Long> getProductIds() { return Set.copyOf(productIds); }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

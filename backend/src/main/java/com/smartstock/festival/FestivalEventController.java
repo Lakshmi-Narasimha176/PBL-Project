@@ -23,11 +23,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/festival-events")
 public class FestivalEventController {
     private final FestivalEventService service;
-    public FestivalEventController(FestivalEventService service) { this.service = service; }
+    private final FestivalCalendarSyncService calendar;
+    public FestivalEventController(FestivalEventService service, FestivalCalendarSyncService calendar) {
+        this.service = service;
+        this.calendar = calendar;
+    }
 
     @GetMapping
     public List<FestivalEventService.FestivalEventResponse> list(@AuthenticationPrincipal ShopOwnerPrincipal owner) {
         return service.list(owner);
+    }
+
+    @PostMapping("/sync")
+    public java.util.Map<String, Integer> syncCalendar(@AuthenticationPrincipal ShopOwnerPrincipal owner) {
+        com.smartstock.entities.Shop shop = calendar.findShop(owner);
+        return java.util.Map.of("importedCount", calendar.syncShop(owner, shop));
     }
 
     @PostMapping

@@ -61,6 +61,17 @@ smartstock:
     auto-sync:
       enabled: ${MARKET_AUTO_SYNC_ENABLED:true}
     sync-interval-ms: ${MARKET_SYNC_INTERVAL_MS:21600000}
+  festivals:
+    provider-base-url: ${FESTIVAL_PROVIDER_BASE_URL:https://nagerholidays.com}
+    auto-sync:
+      enabled: ${FESTIVAL_AUTO_SYNC_ENABLED:true}
+    initial-delay-ms: ${FESTIVAL_SYNC_INITIAL_DELAY_MS:30000}
+    sync-interval-ms: ${FESTIVAL_SYNC_INTERVAL_MS:86400000}
+  procurement:
+    notifications:
+      enabled: ${PROCUREMENT_NOTIFICATIONS_ENABLED:true}
+      initial-delay-ms: ${PROCUREMENT_NOTIFICATIONS_INITIAL_DELAY_MS:120000}
+      sync-interval-ms: ${PROCUREMENT_NOTIFICATIONS_SYNC_INTERVAL_MS:21600000}
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:

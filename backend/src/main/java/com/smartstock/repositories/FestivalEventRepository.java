@@ -13,6 +13,7 @@ public interface FestivalEventRepository extends Repository<FestivalEvent, Long>
     void delete(FestivalEvent event);
     long countByShop_Id(Long shopId);
     Optional<FestivalEvent> findByShop_IdAndId(Long shopId, Long id);
+    Optional<FestivalEvent> findByShop_IdAndSourceKey(Long shopId, String sourceKey);
     List<FestivalEvent> findAllByShop_IdOrderByStartDateAsc(Long shopId);
     List<FestivalEvent> findAllByStartDateLessThanEqualAndEndDateGreaterThanEqual(java.time.LocalDate latestStart, java.time.LocalDate earliestEnd);
     @Query("select e from FestivalEvent e where e.shop.id=:shopId and e.endDate >= :from and e.startDate <= :to order by e.startDate")

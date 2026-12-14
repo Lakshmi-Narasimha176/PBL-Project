@@ -39,6 +39,38 @@ async function readPdf(file: File, signal: AbortSignal): Promise<HTMLCanvasEleme
   return pages;
 }
 
+async function enhanceForOcr(source: File | HTMLCanvasElement): Promise<HTMLCanvasElement> {
+  let image: CanvasImageSource;
+  let bitmap: ImageBitmap | undefined;
+  if (source instanceof HTMLCanvasElement) {
+    image = source;
+  } else {
+    bitmap = await createImageBitmap(source, { imageOrientation: 'from-image' });
+    image = bitmap;
+  }
+  const width = 'width' in image ? Number(image.width) : 0;
+  const height = 'height' in image ? Number(image.height) : 0;
+  const scale = Math.min(2, 2400 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) { bitmap?.close(); throw new Error('Image enhancement is unavailable.'); }
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  for (let index = 0; index < pixels.data.length; index += 4) {
+    const gray = (pixels.data[index] * 0.299 + pixels.data[index + 1] * 0.587
+      + pixels.data[index + 2] * 0.114 - 128) * 1.45 + 128;
+    const value = Math.max(0, Math.min(255, gray));
+    pixels.data[index] = value;
+    pixels.data[index + 1] = value;
+    pixels.data[index + 2] = value;
+  }
+  context.putImageData(pixels, 0, 0);
+  bitmap?.close();
+  return canvas;
+}
+
 function parseInvoice(text: string): InvoiceOcrExtraction {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invoiceNumber = text.match(/(?:invoice|bill)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9/-]{3,})/i)?.[1];
@@ -85,7 +117,14 @@ export const invoiceOcrProvider: InvoiceOcrProvider = {
       for (const source of sources) {
         if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
         const result = await worker.recognize(source);
-        text += `\n${result.data.text}`;
+        let pageText = result.data.text;
+        if (result.data.confidence < 60 || pageText.trim().length < 24) {
+          const enhanced = await enhanceForOcr(source);
+          if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
+          const retry = await worker.recognize(enhanced);
+          if (retry.data.confidence > result.data.confidence) pageText = retry.data.text;
+        }
+        text += `\n${pageText}`;
       }
       return parseInvoice(text);
     } finally {

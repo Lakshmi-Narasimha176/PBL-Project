@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V21; additive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V22; additive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -106,9 +106,11 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies all migrations V1–V21, including festival events, locality market prices, encrypted invoice metadata, shop market-profile fields, supplier quotes, and market intelligence evidence and validation tables. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies all migrations V1–V22, including festival events, locality market prices, encrypted invoice metadata, shop market-profile fields, supplier quotes, market intelligence evidence and validation tables, and festival calendar source metadata. Integration tests add uniquely named synthetic records for multiple shops.
 
 The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
+
+Festival calendars refresh daily from Nager.Date (national public holidays and provider-tagged subdivisions matched to the shop state); the Festival workspace also provides a manual refresh. Dates from that provider are public-calendar inputs, not a complete Indian festival directory. Imported events do not affect procurement until products are linked; candidate matches are suggestions for owner review. CAPI procurement recommendations refresh every six hours and create or update deduplicated owner notifications for actionable quantities. These alerts link to recommendations only; purchase drafts still require owner approval, and inventory changes only on recorded receipt.
 
 ## AI Model Capabilities & Limitations
 
