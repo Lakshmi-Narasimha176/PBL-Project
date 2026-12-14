@@ -34,6 +34,7 @@ public class MarketPriceService {
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
+    public boolean agmarknetConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
     @Transactional
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
@@ -50,7 +51,11 @@ public class MarketPriceService {
                 if(!(item instanceof java.util.Map<?,?> row)) continue;
                 try {
                     LocalDate priceDate=LocalDate.parse(field(row,"arrival_date").substring(0,10));
-                    prices.save(new MarketPrice(account.getShop(),field(row,"commodity"),district.trim(),field(row,"market"),
+                    String recordCommodity = field(row,"commodity");
+                    String market = field(row,"market");
+                    if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndUnitIgnoreCase(
+                            owner.shopId(), recordCommodity, district.trim(), market, priceDate, "quintal")) continue;
+                    prices.save(new MarketPrice(account.getShop(),recordCommodity,district.trim(),market,
                             new BigDecimal(field(row,"modal_price")),"quintal",priceDate,"data.gov.in AGMARKNET",Instant.now())); stored++;
                 } catch(RuntimeException invalidRecord) { /* Skip malformed provider rows. */ }
             }

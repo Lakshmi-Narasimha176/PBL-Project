@@ -3,6 +3,7 @@ package com.smartstock.notifications;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopNotification;
+import com.smartstock.ai.AiDtos;
 import com.smartstock.repositories.NotificationRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -134,6 +135,37 @@ public class NotificationService {
                         + "% increase in demand. Estimated additional demand is "
                         + additionalQuantity.stripTrailingZeros().toPlainString() + " units from " + startDate + ".",
                 "WARNING", "FESTIVAL_EVENT", eventId, key);
+    }
+
+    @Transactional
+    public void procurementRecommendation(Shop shop, AiDtos.ProcurementRecommendation recommendation,
+            LocalDate analyzedDate) {
+        if (recommendation == null || recommendation.productId() == null
+                || recommendation.suggestedQuantity() == null
+                || recommendation.suggestedQuantity().signum() <= 0) return;
+        String key = "AI_RECOMMENDATION:" + recommendation.productId() + ":" + analyzedDate;
+        if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
+        StringBuilder message = new StringBuilder("CAPI recommends ordering ")
+                .append(quantity(recommendation.suggestedQuantity())).append(" units.");
+        if (recommendation.suggestedSupplier() != null) message.append(" Suggested supplier: ")
+                .append(recommendation.suggestedSupplier()).append(".");
+        if (recommendation.expectedCost() != null) message.append(" Estimated cost: ₹")
+                .append(recommendation.expectedCost().stripTrailingZeros().toPlainString()).append(".");
+        if (recommendation.stockCoverageDays() != null && recommendation.supplierLeadTimeDays() != null
+                && recommendation.stockCoverageDays().compareTo(BigDecimal.valueOf(recommendation.supplierLeadTimeDays())) < 0) {
+            message.append(" Delay risk: estimated stock coverage is ")
+                    .append(recommendation.stockCoverageDays().stripTrailingZeros().toPlainString())
+                    .append(" days, below the supplier lead time of ")
+                    .append(recommendation.supplierLeadTimeDays()).append(" days.");
+        } else {
+            message.append(" Delay consequences could not be estimated reliably from current stock coverage and lead-time data.");
+        }
+        if (recommendation.reason() != null && !recommendation.reason().isBlank()) {
+            message.append(" Reason: ").append(recommendation.reason().trim());
+        }
+        String detail = message.length() > 1190 ? message.substring(0, 1187) + "..." : message.toString();
+        notifications.save(new ShopNotification(shop, "AI_RECOMMENDATION", "CAPI purchase recommendation",
+                detail, "INFORMATION", "PRODUCT", recommendation.productId(), key));
     }
 
     @Transactional

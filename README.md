@@ -40,6 +40,14 @@ $env:AI_SERVICE_TOKEN = '<shared-random-secret>'
 
 In local development, the AI service permits calls without `AI_SERVICE_TOKEN`. When configured, it requires matching `Authorization: Bearer` credentials on `/api/v1/ai/*`. Use a unique secret in deployed environments and set the same value for Spring Boot and FastAPI.
 
+### Automatic festival and procurement refresh
+
+The backend refreshes the shop-scoped India festival calendar daily at 02:20 IST and CAPI procurement recommendations daily at 06:00 IST. Imported festival dates come from the configurable `smartstock.festivals.calendar-url` source (default: `https://api.dharun.dev`); this source documents state filtering, but calculates panchang-based dates at New Delhi and identifies Islamic dates as expected. The app cannot validate a city-specific observance, so imported dates are visibly marked as suggestions for owner review. Product links use source names/tags plus a small explicit association list. Imported events use a neutral 1.0x uplift: CAPI applies an event demand factor only when the shop's own prior event sales support it. See the [provider's festival method and date limitations](https://api.dharun.dev/docs/festivals).
+
+When `DATA_GOV_IN_API_KEY` is configured, the backend attempts to refresh mapped commodities from Data.gov.in's [daily mandi price resource](https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi) at 04:35 IST. The official API key is available to registered portal users; the resource's API access may need to be enabled by Data.gov.in. Set each product's market commodity and each shop's state and city/district for the refresh to run. Without the key, the scheduled importer skips cleanly. `smartstock.market.agmarknet-refresh-cron`, `smartstock.ai.procurement-refresh-cron`, and `smartstock.festivals.refresh-cron` can override these schedules.
+
+CAPI refreshes use the same backend and AI service path as the owner-triggered analysis. Actionable results create tenant-scoped, once-per-day notifications. A delay warning is included when forecast stock coverage is shorter than the selected supplier's lead time; otherwise the notification says that delay impact could not be estimated from available data.
+
 ## Running the Services
 
 ### 1. Python 3.12 AI Service (FastAPI)

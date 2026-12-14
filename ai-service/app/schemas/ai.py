@@ -14,6 +14,13 @@ class SupplierQuoteContext(BaseModel):
     valid_until: date | None = None
     reliability_score: float | None = Field(default=None, ge=0, le=100)
     reliability_sample_size: int | None = Field(default=None, ge=5)
+    average_actual_delivery_days: float | None = Field(default=None, ge=0)
+    delivery_duration_sample_size: int | None = Field(default=None, ge=1)
+
+
+class MarketPriceObservation(BaseModel):
+    date: date
+    price: float = Field(ge=0)
 
 
 class ProductContext(BaseModel):
@@ -39,6 +46,7 @@ class ProductContext(BaseModel):
     market_area_fallback_reason: str | None = Field(default=None, max_length=500)
     market_name: str | None = Field(default=None, max_length=150)
     market_price_is_stale: bool = False
+    market_price_history: list[MarketPriceObservation] = Field(default_factory=list, max_length=90)
     supplier_quotes: list[SupplierQuoteContext] = Field(default_factory=list, max_length=100)
     supplier_quote_excluded_count: int = Field(default=0, ge=0)
     expiry_risk_quantity: float = Field(default=0, ge=0)
@@ -175,6 +183,15 @@ class ProcurementRecommendation(BaseModel):
     forecast_model: str | None = None
     forecast_validation_wape: float | None = None
     forecast_validation_bias: float | None = None
+    market_price_forecast: float | None = None
+    market_price_change_percent: float | None = None
+    market_price_forecast_confidence: Literal["low", "medium"] | None = None
+    market_price_timing: Literal[
+        "consider_purchase_before_projected_increase", "monitor_for_projected_decline", "no_significant_projected_change",
+        "insufficient_recent_market_history",
+    ] = "insufficient_recent_market_history"
+    supplier_average_actual_delivery_days: float | None = None
+    supplier_delivery_duration_sample_size: int | None = None
 
 
 class ProcurementRecommendationsResponse(BaseModel):

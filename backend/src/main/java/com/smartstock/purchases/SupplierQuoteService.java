@@ -66,10 +66,21 @@ public class SupplierQuoteService {
         BigDecimal reliability = sample < RELIABILITY_MINIMUM_ORDERS ? null
                 : BigDecimal.valueOf(complete).multiply(BigDecimal.valueOf(100))
                         .divide(BigDecimal.valueOf(sample), 2, RoundingMode.HALF_UP);
+        List<com.smartstock.entities.Purchase> completedPurchases = purchases
+                .findAllByShop_IdAndSupplier_IdAndStatusOrderByReceivedAtDesc(
+                        shopId, quote.getSupplier().getId(), PurchaseStatus.RECEIVED);
+        List<Long> deliverySeconds = completedPurchases.stream()
+                .filter(purchase -> purchase.getOrderedAt() != null && purchase.getReceivedAt() != null)
+                .map(purchase -> java.time.Duration.between(purchase.getOrderedAt(), purchase.getReceivedAt()).getSeconds())
+                .filter(seconds -> seconds >= 0).toList();
+        BigDecimal averageDeliveryDays = deliverySeconds.isEmpty() ? null
+                : BigDecimal.valueOf(deliverySeconds.stream().mapToLong(Long::longValue).average().orElse(0) / 86400.0)
+                        .setScale(2, RoundingMode.HALF_UP);
         return new SupplierQuoteResponse(quote.getId(), quote.getSupplier().getId(), quote.getSupplier().getName(),
                 quote.getProduct().getId(), quote.getSupplier().isActive(), quote.getProduct().getName(), quote.getProduct().getUnit(), quote.getUnitPrice(),
                 quote.getAvailableQuantity(), quote.getLeadTimeDays(), quote.getQuoteDate(), quote.getValidUntil(), stale,
                 reliability, sample >= RELIABILITY_MINIMUM_ORDERS ? Math.toIntExact(sample) : null,
-                reliability == null ? null : "Complete purchase receipt rate across " + outcomes.size() + " terminal order statuses; does not measure on-time delivery.");
+                reliability == null ? null : "Complete purchase receipt rate; separate from the observed completed-delivery duration.",
+                averageDeliveryDays, deliverySeconds.isEmpty() ? null : deliverySeconds.size());
     }
 }

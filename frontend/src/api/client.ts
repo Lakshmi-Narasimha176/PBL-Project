@@ -77,8 +77,13 @@ export interface AiProcurementRecommendation {
     market_area_fallback_reason: string | null; suggested_supplier_id: number | null;
   suggested_supplier: string | null; supplier_quote_price: number | null; supplier_lead_time_days: number | null;
   supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
-  supplier_reliability_sample_size: number | null; forecast_model: string | null;
+  supplier_reliability_sample_size: number | null; supplier_average_actual_delivery_days?: number | null;
+  supplier_delivery_duration_sample_size?: number | null; forecast_model: string | null;
   forecast_validation_wape: number | null; forecast_validation_bias: number | null;
+  market_price_forecast: number | null; market_price_change_percent: number | null;
+  market_price_forecast_confidence: 'low' | 'medium' | null;
+  market_price_timing: 'consider_purchase_before_projected_increase' | 'monitor_for_projected_decline'
+    | 'no_significant_projected_change' | 'insufficient_recent_market_history';
 }
 export interface AiProcurementInsights {
   analyzed_at: string; recommendations: AiProcurementRecommendation[];
@@ -92,6 +97,7 @@ export interface ProductFestivalEvent {
   startDate: string;
   endDate: string;
   productIds: number[];
+  automaticallyImported?: boolean;
 }
 
 export interface ProductFestivalEventRequest {
@@ -164,6 +170,7 @@ export interface SupplierQuote {
   productId: number; productName: string; unit: string; unitPrice: number;
   availableQuantity: number; leadTimeDays: number; quoteDate: string; validUntil: string | null;
   stale: boolean; completeDeliveryRate: number | null; reliabilitySampleSize: number | null; reliabilityBasis: string | null;
+  averageActualDeliveryDays: number | null; deliveryDurationSampleSize: number | null;
 }
 export interface SupplierQuoteRequest {
   supplierId: number; productId: number; unitPrice: number; availableQuantity: number;

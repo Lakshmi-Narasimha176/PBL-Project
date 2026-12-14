@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
-from math import sqrt
+from math import ceil, sqrt
 
 import numpy as np
 from sklearn.linear_model import LinearRegression
@@ -16,6 +16,7 @@ from app.schemas.ai import (
     FestivalContext,
 )
 from app.services.capi import evaluate_capi_objective
+from app.services.market_price import forecast_market_price
 
 
 def inventory_insights(request: InventoryInsightsRequest) -> dict:
@@ -482,19 +483,23 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 uncertainty_penalty = (0.0 if quote.reliability_score is None else
                                        (100.0 - quote.reliability_score) / 100.0 * 0.20)
                 return quote.unit_price * (1.0 + uncertainty_penalty)
-            if coverage_days_before_replenishment < min(q.lead_time_days for q in choices):
-                chosen_supplier = min(choices, key=lambda quote: (quote.lead_time_days,
+            def effective_lead_days(quote):
+                observed = quote.average_actual_delivery_days
+                return max(quote.lead_time_days, ceil(observed)) if observed is not None else quote.lead_time_days
+            if coverage_days_before_replenishment < min(effective_lead_days(q) for q in choices):
+                chosen_supplier = min(choices, key=lambda quote: (effective_lead_days(quote),
                                                                   quote_cost_with_reliability(quote),
                                                                   -(quote.reliability_score or 0)))
             else:
                 chosen_supplier = min(choices, key=lambda quote: (quote_cost_with_reliability(quote),
-                                                                  quote.lead_time_days,
+                                                                  effective_lead_days(quote),
                                                                   -(quote.reliability_score or 0)))
+            effective_supplier_lead_days = effective_lead_days(chosen_supplier)
             if forecast["data_sufficiency"] != "insufficient" and daily_demand is not None:
-                supplier_required = daily_demand * chosen_supplier.lead_time_days
+                supplier_required = daily_demand * effective_supplier_lead_days
                 quote_rmse = forecast["evaluation_metrics"]["rmse"]
                 if quote_rmse is not None:
-                    supplier_required += quote_rmse * sqrt(chosen_supplier.lead_time_days)
+                    supplier_required += quote_rmse * sqrt(effective_supplier_lead_days)
                 supplier_initial_quantity = max(supplier_required - available_stock, 0.0)
                 quote_affordable = (budget / chosen_supplier.unit_price
                                     if budget is not None and chosen_supplier.unit_price > 0 else supplier_initial_quantity)
@@ -572,8 +577,31 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                            "this history does not measure on-time delivery.")
                 if chosen_supplier.reliability_score < 60:
                     confidence = "low"
+            if chosen_supplier.average_actual_delivery_days is not None:
+                reason += (f" Completed purchases averaged {chosen_supplier.average_actual_delivery_days:.1f} delivery days "
+                           f"across {chosen_supplier.delivery_duration_sample_size} timestamped receipts; "
+                           "this historical average is used as a conservative lead-time floor, not an on-time guarantee. ")
         if historical_festival_applied and product.festival_confidence == "low":
             confidence = "low"
+
+        market_forecast = forecast_market_price(
+            product.market_price_history,
+            effective_supplier_lead_days if chosen_supplier is not None
+            else product.lead_time_days or request.horizon_days,
+        )
+        if market_forecast["market_price_forecast"] is not None:
+            change = market_forecast["market_price_change_percent"]
+            reason += (f" Directional market-price projection for the next "
+                       f"{effective_supplier_lead_days if chosen_supplier is not None else product.lead_time_days or request.horizon_days} "
+                       f"days is ₹{market_forecast['market_price_forecast']:.4f} per {product.unit} "
+                       f"({change:+.1f}% from the latest observation; {market_forecast['market_price_forecast_confidence']} confidence). "
+                       "This robust trend extrapolation is not accuracy-validated and is not a guaranteed future price.")
+            if market_forecast["market_price_timing"] == "consider_purchase_before_projected_increase":
+                reason += " Compare available supplier quotes and consider earlier purchasing if stock and budget allow."
+            elif market_forecast["market_price_timing"] == "monitor_for_projected_decline":
+                reason += " A downward trend is projected; consider monitoring prices if stock coverage permits."
+        elif product.market_price_history:
+            reason += " Market-price projection is unavailable because the recent history is insufficient or stale."
 
         capi_result = evaluate_capi_objective(
             quantity=float(suggested or 0.0), current_stock=available_stock,
@@ -609,9 +637,12 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             supplier_quote_valid_until=chosen_supplier.valid_until if chosen_supplier is not None else None,
             supplier_reliability_score=chosen_supplier.reliability_score if chosen_supplier is not None else None,
             supplier_reliability_sample_size=chosen_supplier.reliability_sample_size if chosen_supplier is not None else None,
+            supplier_average_actual_delivery_days=chosen_supplier.average_actual_delivery_days if chosen_supplier is not None else None,
+            supplier_delivery_duration_sample_size=chosen_supplier.delivery_duration_sample_size if chosen_supplier is not None else None,
             forecast_model=forecast["model_or_rule"],
             forecast_validation_wape=forecast["evaluation_metrics"].get("wape"),
             forecast_validation_bias=forecast["evaluation_metrics"].get("bias"),
+            **market_forecast,
         ))
         if remaining_budget is not None and recommendations[-1].expected_cost is not None:
             remaining_budget = max(remaining_budget - recommendations[-1].expected_cost, 0.0)

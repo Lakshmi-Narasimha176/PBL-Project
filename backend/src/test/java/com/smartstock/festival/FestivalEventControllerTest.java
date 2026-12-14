@@ -52,7 +52,7 @@ class FestivalEventControllerTest {
     @Test
     void createPassesAuthenticatedShopAndExplicitEventData() throws Exception {
         var response = new FestivalEventService.FestivalEventResponse(9L, "Ugadi", "Karnataka", "Bengaluru",
-                LocalDate.parse("2027-04-01"), LocalDate.parse("2027-04-02"), List.of(7L));
+                LocalDate.parse("2027-04-01"), LocalDate.parse("2027-04-02"), List.of(7L), false);
         when(service.create(eq(OWNER), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/v1/festival-events")

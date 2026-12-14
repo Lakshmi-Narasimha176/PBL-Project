@@ -24,6 +24,9 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
 
     long countByShop_IdAndSupplier_IdAndStatusIn(Long shopId, Long supplierId, List<PurchaseStatus> statuses);
 
+    List<Purchase> findAllByShop_IdAndSupplier_IdAndStatusOrderByReceivedAtDesc(
+            Long shopId, Long supplierId, PurchaseStatus status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select purchase from Purchase purchase where purchase.shop.id = :shopId and purchase.id = :purchaseId")
     Optional<Purchase> lockByShopIdAndPurchaseId(
