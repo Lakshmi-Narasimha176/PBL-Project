@@ -131,7 +131,7 @@ class MarketIntelligenceServiceTest {
         ReflectionTestUtils.setField(owner, "id", 10L);
 
         when(owners.findByIdAndShop_Id(10L, 100L)).thenReturn(Optional.of(owner));
-        when(owners.findAll()).thenReturn(List.of(owner));
+        when(owners.findAllWithShop()).thenReturn(List.of(owner));
         when(prices.save(any(MarketPrice.class))).thenAnswer(inv -> inv.getArgument(0));
         when(bulletins.save(any(MarketBulletin.class))).thenAnswer(inv -> inv.getArgument(0));
         when(predictions.save(any(MarketPricePrediction.class))).thenAnswer(inv -> inv.getArgument(0));
