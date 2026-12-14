@@ -308,3 +308,40 @@ Local tests used only isolated MySQL on 127.0.0.1:3307. Test-only JWT and invoic
 ### Deployment and operational blockers
 
 No production hosting provider/project, production database endpoint and credentials, production secret-manager values, HTTPS hostname/certificate, approved production React origin, or private persistent invoice-storage location was supplied. CORS is now configurable and wildcard origins are blocked, but its production allowlist cannot be filled without the actual frontend origin. Therefore no production deployment or production migration/smoke test was run. No production backup or restore was performed; the only database used here was isolated local test data. Production deployment, a backup/restore rehearsal, and production smoke checks remain blocked on the external environment configuration. Representative Indian shop sales/stock history is also unavailable, so practical forecast accuracy and festival/market recommendation quality remain unverified.
+
+
+## Scheduled festival and CAPI intelligence — 2026-12-14
+
+Implemented scheduled shop-scoped festival calendar imports, mapped AGMARKNET refresh, and daily CAPI recommendation notifications. The festival importer refreshes current and next year for each shop state, imports only national entries when state is unset, keeps owner-maintained calendar records authoritative, suggests product associations from source tags/names and a small association dictionary, and stores a neutral demand multiplier. CAPI still applies festival uplift only when shop history supports it. Imported event rows include source/review caveats in the owner UI.
+
+The market importer runs only when `DATA_GOV_IN_API_KEY`, shop state/city, and product commodity mappings are configured. CAPI now supplies up to 90 days of selected-locality prices to an explicitly unvalidated robust trend extrapolation. The estimate requires at least five observations with the latest no older than seven days, bounds its movement, and appears separately from historical observed-price change. This does not establish forecast accuracy. The Data.gov.in key/resource access was not configured, so no live market import was verified.
+
+Completed received purchases now record order and receipt timestamps for future supplier delivery-duration evidence. Supplier quote and CAPI displays distinguish complete-delivery rate from average duration; the latter is used as a conservative supplier lead-time floor when enough timestamped history exists. Older completed purchases lack these newly tracked timestamps and are excluded. This is not an on-time guarantee. Daily CAPI notifications call the existing Spring-to-FastAPI flow and deduplicate by shop/product/local date.
+
+| Area | Verification |
+|---|---|
+| AI service | `python -m pytest -q`: **69 passed, 0 failed, 0 skipped**. Includes trend projection and actual supplier delivery-duration regression tests. |
+| Spring Boot backend | `mvn test -q`: **154 passed, 0 failed, 0 errors, 22 skipped**. Skips are environment-gated integration tests; this run did not use a live MySQL/provider stack. |
+| React | `npm test -- --run`: **18 passed across 10 files**. |
+| React production build | `npm run build`: passed. Main JS 398.44 kB (114.31 kB gzip); lazy invoice OCR chunk 468.35 kB (143.04 kB gzip); PDF worker 1,271.92 kB. |
+| JavaFX | Not rerun in this pass; no JavaFX files changed. Prior JavaFX evidence above remains scoped to its earlier run. |
+| Live provider / complete workflow | Festival provider endpoint was independently reachable earlier, but no app-to-provider/MySQL import, live Data.gov.in integration, scheduled notification, production deployment or new cross-client journey was performed in this pass. |
+
+The upstream festival provider documents state filtering but calculates panchang dates at New Delhi and marks Islamic dates as expected; owners must review dates and extend multi-day events for their locality. AGMARKNET import may require Data.gov.in resource access activation in addition to a key. No production retailer data was available for validating festival uplift or market-price projections.
+
+## Complete all-gates test rerun — 2026-12-14
+
+All environment-gated suites were enabled and executed against a fresh local MySQL 8.0.46 instance running as an unprivileged process on `127.0.0.1:3307`. Separate schemas and accounts were used: `smartstock_test` for backend integration tests and `smartstock` for the running API used by the UI E2E tests. The system MySQL service on port 3306 was not started or modified. Test-only database passwords, JWT key, invoice encryption key, and AI service token were generated for this run and stored only under the operating-system temp directory, outside the repository. FastAPI ran at 8000 and Spring Boot at 8080; Spring health returned `UP`.
+
+The first enabled backend attempt lacked the required test JWT secret and failed context startup; I supplied a newly generated test-only key and reran the full suite. The final suite completed successfully with all prior environment-gated cases executed. The Flyway integration test had also been pinned to schema v20 despite the new V21 migration; its expectation was updated to v21 and it now asserts both `purchases.ordered_at` and `purchases.received_at`.
+
+| Suite | Command / configuration | Final result |
+|---|---|---|
+| Spring Boot backend and MySQL integrations | `mvn test -q`; MySQL and live-AI gates enabled, isolated `smartstock_test` on 3307, FastAPI live at 8000 | **154 passed, 0 failed, 0 errors, 0 skipped.** Fresh schema migrated through V21; Flyway verified all migrations and the new receipt timestamp columns. |
+| FastAPI AI service | `python -m pytest -q` | **69 passed, 0 failed, 0 skipped.** |
+| JavaFX desktop and live UI E2E | `mvn test -q` with `SMARTSTOCK_LIVE_E2E=true`; Spring/MySQL/FastAPI running | **152 passed, 0 failed, 0 errors, 0 skipped**, including all formerly gated desktop workflows. |
+| React unit/component suite | `npm test -- --run` | **18 passed across 10 files.** |
+| React browser E2E | `npm run e2e -- --reporter=list` with `SMARTSTOCK_LIVE_E2E=true` | **4 passed, 0 skipped**: one real Spring/FastAPI/MySQL recommendation workflow and three UI/error/fallback cases. |
+| React production build | `npm run build` | Passed. Main JS 398.44 kB (114.31 kB gzip); OCR JS 468.35 kB (143.04 kB gzip); PDF worker 1,271.92 kB. |
+
+The complete current application test set now has no skipped tests under the configured local integration environment. External AGMARKNET provider access, production hosting, and production retailer data are outside these automated tests and are not claimed as verified. The isolated MySQL and app test services were shut down after test completion; the isolated temp data directory was retained for auditability and is not part of the repository.

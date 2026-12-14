@@ -76,6 +76,11 @@ public class FestivalEvent {
         this.productIds.clear();
         this.productIds.addAll(productIds);
     }
+    public void markManuallyManaged() {
+        if (notes != null && notes.startsWith("AUTO_SOURCE:")) {
+            notes = "Owner reviewed and maintained this imported festival event.";
+        }
+    }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
     public String getName() { return name; }

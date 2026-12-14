@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V13; additive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V22; additive changes).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -29,11 +29,24 @@ $jwtRng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $jwtRng.GetBytes($jwtBytes)
 $env:SMARTSTOCK_JWT_SECRET = [Convert]::ToBase64String($jwtBytes)
 $jwtRng.Dispose()
+$env:SMARTSTOCK_ACCESS_TOKEN_LIFETIME = 'PT8H'
 
 # AI Service Configuration for Java Backend
 $env:AI_SERVICE_URL = 'http://127.0.0.1:8000'
 $env:AI_REQUEST_TIMEOUT = '8s'
+# Set the same randomly generated secret in both the backend and AI service environments.
+$env:AI_SERVICE_TOKEN = '<shared-random-secret>'
 ```
+
+In local development, the AI service permits calls without `AI_SERVICE_TOKEN`. When configured, it requires matching `Authorization: Bearer` credentials on `/api/v1/ai/*`. Use a unique secret in deployed environments and set the same value for Spring Boot and FastAPI.
+
+### Automatic festival and procurement refresh
+
+The backend refreshes the shop-scoped India festival calendar daily at 02:20 IST and CAPI procurement recommendations daily at 06:00 IST. Imported festival dates come from the configurable `smartstock.festivals.calendar-url` source (default: `https://api.dharun.dev`); this source documents state filtering, but calculates panchang-based dates at New Delhi and identifies Islamic dates as expected. The app cannot validate a city-specific observance, so imported dates are visibly marked as suggestions for owner review. Product links use source names/tags plus a small explicit association list. Imported events use a neutral 1.0x uplift: CAPI applies an event demand factor only when the shop's own prior event sales support it. See the [provider's festival method and date limitations](https://api.dharun.dev/docs/festivals).
+
+When `DATA_GOV_IN_API_KEY` is configured, the backend attempts to refresh mapped commodities from Data.gov.in's [daily mandi price resource](https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi) at 04:35 IST. The official API key is available to registered portal users; the resource's API access may need to be enabled by Data.gov.in. Set each product's market commodity and each shop's state and city/district for the refresh to run. Without the key, the scheduled importer skips cleanly. `smartstock.market.agmarknet-refresh-cron`, `smartstock.ai.procurement-refresh-cron`, and `smartstock.festivals.refresh-cron` can override these schedules.
+
+CAPI refreshes use the same backend and AI service path as the owner-triggered analysis. Actionable results create tenant-scoped, once-per-day notifications. A delay warning is included when forecast stock coverage is shorter than the selected supplier's lead time; otherwise the notification says that delay impact could not be estimated from available data.
 
 ## Running the Services
 
@@ -102,7 +115,7 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies all migrations V1–V13, including festival events, locality market prices, encrypted invoice metadata, and shop market-profile fields. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies all migrations V1–V22, including festival events, locality market prices, encrypted invoice metadata, shop market-profile fields, product-linked festivals, commodity mappings, supplier quotes, market intelligence tables, and completed purchase receipt timestamps. Integration tests add uniquely named synthetic records for multiple shops.
 
 The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
 

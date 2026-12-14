@@ -36,7 +36,7 @@ Status is based on this checkout's routes/screens, API client calls, test source
 ## Existing foundations retained
 
 - Spring Boot is the business system of record; both intended clients call its APIs, and FastAPI receives derived shop-scoped analytical payloads without database credentials.
-- JWT authentication, shop-scoped repositories/controllers, Flyway migrations V1–V20, invoice encryption and fingerprint-based duplicate protection are present.
+- JWT authentication, shop-scoped repositories/controllers, Flyway migrations V1–V22, invoice encryption and fingerprint-based duplicate protection are present.
 - Product editing, stock ledger adjustments, purchase lifecycle, FEFO allocation, festival history, market price observations, supplier quotes, CAPI, and forecasting validation code are present in the backend or desktop.
 - Browser invoice OCR uses Tesseract/PDF.js and owner review before draft creation. It does not currently satisfy automatic new catalogue item creation or desktop parity.
 - Forecast documentation explicitly limits benchmark claims to FreshRetailNet-50K and reports the lack of representative Indian shop data.
@@ -145,3 +145,16 @@ This section supersedes earlier test and status statements where newer run resul
 - JavaFX: full live-gated suite **151 passed, 0 failed, 0 errors, 0 skipped**, including the Billing/Purchases journeys and live AI Insights workspace test. The focused Billing/Purchases run also passed (**2/2**).
 
 Live integration establishes local behavior only. It does not verify hosted TLS/CORS, production secrets, production persistence, provider reliability, backup restoration or production startup/shutdown.
+
+
+## Automatic festival and CAPI refresh implementation — 2026-12-14
+
+| Capability | React | JavaFX | Real backend | Automated verification | Live verification |
+|---|---|---|---|---|---|
+| Scheduled festival calendar import | Festival workspace shows imported events with review/source caveats; owners can correct them | Existing authenticated Festivals workspace reads the same persisted events | Yes. Spring imports national and state-scoped entries into shop-owned event rows daily; it matches product name/category/commodity hints and preserves manually-managed events | Scheduler tests verify date extraction and product matching; existing event/controller and AI tests cover event handling | Provider GET was checked independently; scheduler-to-MySQL import was not run live in this pass |
+| Festival demand intelligence | Shows linked event context and forecast reasons | Shared event/analysis APIs | Yes. Existing shop-sales historical factors remain authoritative; imported events start neutral and do not create an assumed uplift | Existing FastAPI festival tests and Spring API tests; full AI suite passed | Existing prior live festival scenario is recorded above; no new retailer accuracy validation |
+| Local market refresh and price trend context | Shows dated observed history separately from an explicitly unvalidated short-horizon estimate | Existing native market workspace uses shared observation APIs; CAPI output is common backend logic | Yes. Daily Data.gov.in/AGMARKNET import runs only when a key exists and product/shop mappings are configured. CAPI takes recent dated observations and bounded robust trend extrapolation | Market-price forecast tests cover projection, stale/insufficient history; backend scheduler and dedup tests passed | No live Data.gov.in refresh: this checkout has no configured activated API key |
+| Supplier delivery context | Quote and CAPI views distinguish complete receipt rate from observed delivery duration | Shared persistent supplier quote API and same CAPI response | Yes. Completed purchases with ordered/received timestamps produce a historical average; CAPI uses it as a conservative lead-time floor | AI regression verifies actual duration is included in reason/output and increases the lead-time context; backend suite passed | No new production/live supplier workflow in this pass; pre-migration completed purchases have no timestamps and are excluded |
+| Automatic CAPI notifications | Existing notification workspace displays persisted messages | Existing notification workspace displays same shop-scoped messages | Yes. Daily scheduled CAPI calls actual Spring-to-FastAPI recommendation flow; actionable suggestions are deduplicated by shop/product/date | Scheduler unit test verifies service invocation and notification creation; backend suite passed | Not live-verified against a persistent database in this pass |
+
+Calendar and market-price scheduled imports depend on external provider access. Festival dates are suggestions (the upstream calendar documents New Delhi panchang calculations and expected Islamic dates); product associations use name/tags plus a limited association list and should be reviewed by the shop owner. AGMARKNET requires a Data.gov.in key and resource API access. Market price extrapolations are not validated predictions. Supplier completed-delivery rate is not an on-time metric. No production or new cross-client end-to-end test was performed in this pass.

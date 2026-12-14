@@ -12,13 +12,10 @@ def require_internal_token(
 ) -> None:
     expected = os.getenv("AI_SERVICE_TOKEN", "").strip()
     if not expected:
-        # Local development remains straightforward when no shared token is configured;
-        # production deployments should set AI_SERVICE_TOKEN on both Spring Boot and FastAPI.
+        # Local development remains straightforward; production must configure the same token on both services.
         return
-    if (
-        credentials is None
-        or credentials.scheme.lower() != "bearer"
-        or not hmac.compare_digest(credentials.credentials, expected)
+    if credentials is None or credentials.scheme.lower() != "bearer" or not hmac.compare_digest(
+        credentials.credentials, expected
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

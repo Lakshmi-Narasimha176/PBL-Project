@@ -79,6 +79,7 @@ public class FestivalEventService {
         if (notifications != null) notifications.resolveFestivalEvent(owner.shopId(), eventId);
         event.update(clean(request.eventName()), cleanOptional(request.state()), cleanOptional(request.city()),
                 request.startDate(), request.endDate(), normalizedProductIds(request.productIds()));
+        event.markManuallyManaged();
         FestivalEvent saved = events.save(event);
         publishDemandNotifications(owner, saved);
         return FestivalEventResponse.from(saved);
@@ -266,10 +267,11 @@ public class FestivalEventService {
     public record FestivalEventRequest(String eventName, String state, String city,
             LocalDate startDate, LocalDate endDate, List<Long> productIds) { }
     public record FestivalEventResponse(Long id, String eventName, String state, String city,
-            LocalDate startDate, LocalDate endDate, List<Long> productIds) {
+            LocalDate startDate, LocalDate endDate, List<Long> productIds, boolean automaticallyImported) {
         static FestivalEventResponse from(FestivalEvent event) {
             return new FestivalEventResponse(event.getId(), event.getEventName(), event.getState(), event.getCity(),
-                    event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList());
+                    event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
+                    event.getNotes() != null && event.getNotes().startsWith("AUTO_SOURCE:"));
         }
     }
     public record ProductDemandSignal(Long productId, String productName, BigDecimal normalDailyQuantity,

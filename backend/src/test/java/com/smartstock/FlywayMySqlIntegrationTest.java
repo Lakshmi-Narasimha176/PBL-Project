@@ -36,6 +36,9 @@ class FlywayMySqlIntegrationTest {
             "festival_events",
             "festival_event_products",
             "market_prices",
+            "market_bulletins",
+            "market_price_predictions",
+            "market_sync_logs",
             "invoice_documents",
             "supplier_product_quotes");
 
@@ -49,8 +52,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("20", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"),
+        assertEquals("22", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -61,12 +64,21 @@ class FlywayMySqlIntegrationTest {
                         + "('flyway_schema_history', 'shops', 'products', 'suppliers', 'purchases', "
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
-                        + "'market_prices', 'invoice_documents', 'supplier_product_quotes')",
+                        + "'market_prices', 'market_bulletins', 'market_price_predictions', 'market_sync_logs', "
+                        + "'invoice_documents', 'supplier_product_quotes')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
         missingTables.removeAll(tableNames);
         assertTrue(missingTables.isEmpty(), () -> "Missing migrated tables: " + missingTables);
+
+        Set<String> marketIntelligenceColumns = Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'market_prices' AND column_name IN "
+                        + "('min_price', 'max_price', 'arrival_quantity', 'arrival_unit', 'product_type', 'brand', 'pack_size')",
+                String.class));
+        assertEquals(Set.of("min_price", "max_price", "arrival_quantity", "arrival_unit", "product_type", "brand", "pack_size"),
+                marketIntelligenceColumns);
 
         List<String> inventoryColumns = jdbcTemplate.queryForList(
                 "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "
@@ -110,7 +122,7 @@ class FlywayMySqlIntegrationTest {
                         + "WHERE table_schema = DATABASE() AND "
                         + "((table_name = 'purchases' AND column_name IN "
                         + "('status', 'invoice_number', 'invoice_date', 'payment_status', 'payment_method', "
-                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges')) "
+                        + "'notes', 'subtotal', 'discount_amount', 'tax_amount', 'additional_charges', 'ordered_at', 'received_at')) "
                         + "OR (table_name = 'purchase_items' AND column_name IN "
                         + "('received_quantity', 'discount_amount', 'tax_rate', 'tax_amount')))",
                 String.class);
@@ -125,6 +137,8 @@ class FlywayMySqlIntegrationTest {
                         "purchases.discount_amount",
                         "purchases.tax_amount",
                         "purchases.additional_charges",
+                        "purchases.ordered_at",
+                        "purchases.received_at",
                         "purchase_items.received_quantity",
                         "purchase_items.discount_amount",
                         "purchase_items.tax_rate",

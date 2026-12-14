@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends
-
 from app.auth import require_internal_token
 from app.schemas.ai import (
     DemandForecastRequest,

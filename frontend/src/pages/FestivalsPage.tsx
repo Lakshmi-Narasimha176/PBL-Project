@@ -159,6 +159,7 @@ export function FestivalsPage() {
               <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
+            {item.automaticallyImported && <p className="notice notice-info" role="status">Suggested by the external festival calendar. Confirm the date for this locality and extend multi-day events before relying on them; this shop's historical sales are required before festival demand uplift is applied. Saving edits makes this event owner-managed.</p>}
             <p>Products: {item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}</p>
             {!analysis ? <p role="status">Loading historical comparison…</p>
               : analysis.dataSufficiency === 'INSUFFICIENT_HISTORY'

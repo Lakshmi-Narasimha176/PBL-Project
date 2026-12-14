@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createMarketPrice, getMarketLocations, getMarketPrices, getProducts, getShopProfile, importMarketPriceCsv, mapProductMarketCommodity, syncAgmarknet } from '../api/client';
 import type { MarketLocation, MarketPrice, Product } from '../api/client';
+import { localDateString } from '../utils/localDate';
 
 export function MarketPricesPage() {
   const [commodity,setCommodity]=useState(''); const [area,setArea]=useState(''); const [market,setMarket]=useState('');
-  const [prices,setPrices]=useState<MarketPrice[]>([]); const [price,setPrice]=useState(''); const [unit,setUnit]=useState('kg'); const [date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const [prices,setPrices]=useState<MarketPrice[]>([]); const [price,setPrice]=useState(''); const [unit,setUnit]=useState('kg'); const [date,setDate]=useState(localDateString());
   const [error,setError]=useState(''); const [message,setMessage]=useState(''); const [loading,setLoading]=useState(false);
   const [state,setState]=useState(''); const [district,setDistrict]=useState('');
   const [products,setProducts]=useState<Product[]>([]); const [selectedProduct,setSelectedProduct]=useState(''); const [mappedCommodity,setMappedCommodity]=useState('');

@@ -168,13 +168,19 @@ public final class AiDtos {
             @JsonProperty("supplier_reliability_sample_size") Integer supplierReliabilitySampleSize,
             @JsonProperty("forecast_model") String forecastModel,
             @JsonProperty("forecast_validation_wape") BigDecimal forecastValidationWape,
-            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias) {
+            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias,
+            @JsonProperty("market_price_forecast") BigDecimal marketPriceForecast,
+            @JsonProperty("market_price_change_percent") BigDecimal marketPriceChangePercent,
+            @JsonProperty("market_price_forecast_confidence") String marketPriceForecastConfidence,
+            @JsonProperty("market_price_timing") String marketPriceTiming,
+            @JsonProperty("supplier_average_actual_delivery_days") BigDecimal supplierAverageActualDeliveryDays,
+            @JsonProperty("supplier_delivery_duration_sample_size") Integer supplierDeliveryDurationSampleSize) {
         public ProcurementRecommendation(Long productId, String recommendationType, BigDecimal currentStock,
                 BigDecimal forecastDemand, BigDecimal suggestedQuantity, String reason, String confidence,
                 String dataSufficiency, String modelOrRule) {
             this(productId, recommendationType, currentStock, forecastDemand, suggestedQuantity, reason,
                     confidence, dataSufficiency, modelOrRule, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 

@@ -247,9 +247,12 @@ public class AiIntegrationService {
                             .findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(principal.shopId(), commodity);
                     String city = ownerAccount == null ? null : ownerAccount.getShop().getCity();
                     String state = ownerAccount == null ? null : ownerAccount.getShop().getState();
-                    localPrices = available.stream().min(java.util.Comparator
+                    String bestArea = available.stream().min(java.util.Comparator
                             .comparingInt((com.smartstock.entities.MarketPrice price) -> localityRank(
-                                    price.getMarketArea(), marketArea, city, state))).stream().toList();
+                                    price.getMarketArea(), marketArea, city, state)))
+                            .map(com.smartstock.entities.MarketPrice::getMarketArea).orElse(null);
+                    localPrices = bestArea == null ? List.of() : available.stream()
+                            .filter(price -> price.getMarketArea().equalsIgnoreCase(bestArea)).toList();
                 }
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
@@ -263,6 +266,17 @@ public class AiIntegrationService {
                     map.put("market_name", latest.getMarketName());
                     map.put("market_commodity", commodity);
                     map.put("market_area_fallback", localityFallback);
+                    java.time.LocalDate historyCutoff = java.time.LocalDate.now(timezone).minusDays(89);
+                    java.util.Map<LocalDate, BigDecimal> dailyMarketPrices = new java.util.TreeMap<>();
+                    for (var observation : localPrices) {
+                        if (!observation.getMarketName().equalsIgnoreCase(latest.getMarketName())
+                                || observation.getPriceDate().isBefore(historyCutoff)
+                                || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))) continue;
+                        BigDecimal converted = comparableUnitPrice(observation.getPrice(), observation.getUnit(), product.unit());
+                        if (converted != null) dailyMarketPrices.put(observation.getPriceDate(), converted);
+                    }
+                    map.put("market_price_history", dailyMarketPrices.entrySet().stream().map(entry -> Map.of(
+                            "date", entry.getKey().toString(), "price", entry.getValue())).toList());
                     if (localityFallback) map.put("market_area_fallback_reason", "No observation was available for "
                             + (marketArea == null || marketArea.isBlank() ? "a configured shop locality" : marketArea)
                             + "; using the best available shop-recorded locality match (" + localityLabel(
@@ -343,6 +357,8 @@ public class AiIntegrationService {
         context.put("valid_until", quote.validUntil() == null ? null : quote.validUntil().toString());
         context.put("reliability_score", decimalText(quote.completeDeliveryRate()));
         context.put("reliability_sample_size", quote.reliabilitySampleSize());
+        context.put("average_actual_delivery_days", decimalText(quote.averageActualDeliveryDays()));
+        context.put("delivery_duration_sample_size", quote.deliveryDurationSampleSize());
         return context;
     }
 
