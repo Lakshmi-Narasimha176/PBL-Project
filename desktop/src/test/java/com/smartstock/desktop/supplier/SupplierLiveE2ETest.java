@@ -134,6 +134,7 @@ class SupplierLiveE2ETest {
                 .companyName().equals("Desktop Live Supplier Updated"));
         assertEquals("Updated Desktop Contact",
                 view.supplierService().findById(supplierId).contactPerson());
+        awaitFx(() -> view.lookup("#supplier-view-" + supplierId) != null);
         runOnFxThread(() -> {
             ((Button) requireNode(view, "supplier-view-" + supplierId)).fire();
         });

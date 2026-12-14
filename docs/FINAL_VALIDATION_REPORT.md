@@ -345,3 +345,26 @@ The first enabled backend attempt lacked the required test JWT secret and failed
 | React production build | `npm run build` | Passed. Main JS 398.44 kB (114.31 kB gzip); OCR JS 468.35 kB (143.04 kB gzip); PDF worker 1,271.92 kB. |
 
 The complete current application test set now has no skipped tests under the configured local integration environment. External AGMARKNET provider access, production hosting, and production retailer data are outside these automated tests and are not claimed as verified. The isolated MySQL and app test services were shut down after test completion; the isolated temp data directory was retained for auditability and is not part of the repository.
+
+## Final release-candidate verification — 2026-12-14 (supersedes earlier counts/status)
+
+**Release branch:** `release/smartstock-rc-2026-12-14`<br>
+**Source baseline before this final E2E timing fix:** `3dd0d812a2ec983540c0c58e057c328047f52fea`
+The final working change adds a wait for the supplier action control after its record update, preventing the JavaFX live test from racing the virtualized table render. No application feature or assertion was weakened.
+
+| Suite | Final command/configuration | Result |
+|---|---|---|
+| Spring Boot, repositories, APIs, Flyway and live integrations | Full Maven backend test suite; isolated MySQL 8.0.46 schemas on `127.0.0.1:3307`, FastAPI live; integration gates enabled | **161 passed, 0 failed, 0 errors, 0 skipped.** Fresh test schema migrated through Flyway V22. |
+| FastAPI AI | `python -m pytest` with integration configuration | **74 passed, 0 failed, 0 skipped.** |
+| JavaFX | Full `mvn test -q`, `SMARTSTOCK_LIVE_E2E=true`, Spring/FastAPI/MySQL running | **152 passed, 0 failed, 0 errors, 0 skipped.** Includes live supplier workflow and gated desktop/API cases. |
+| React component/unit tests | `npm test -- --run` | **18 passed across 10 files.** |
+| React browser E2E | Playwright with `SMARTSTOCK_LIVE_E2E=true`, `SMARTSTOCK_API_URL=http://127.0.0.1:8080` | **4 passed, 0 failed, 0 skipped.** Includes live owner/product/recommendation workflow plus navigation, error and market fallback coverage. |
+| React production build | `npm run build` | **Passed.** Previously measured main chunk 398.45 kB (114.33 kB gzip), OCR chunk 468.35 kB (143.04 kB gzip), PDF worker 1,271.92 kB. |
+
+During the first repeat of browser E2E, a one-off `VITE_API_BASE_URL` override pointed at the backend root without `/api/v1`, bypassing the configured Vite proxy and the fixture request routes. The rerun removed that override, kept the live E2E API URL separate, and passed all four tests. The first full JavaFX rerun exposed a test/UI timing race after supplier update; the focused case then passed, followed by the full desktop suite with no skips.
+
+The integration environment used fresh test-only credentials outside the repository and an isolated MySQL service; no production database or credentials were used. Flyway V1–V22 were applied to the isolated integration schema. Local React and JavaFX E2E ran against the same local Spring/FastAPI services and isolated app database. The accelerated festival scheduler fetched its configured provider and inserted six `AUTO_SOURCE` events in the isolated database. The provider uses New Delhi panchang calculations and expected Islamic dates; imported dates and inferred product links need owner review.
+
+**Still unverified / blocked:** no `DATA_GOV_IN_API_KEY` or secondary/packaged-goods feed was configured, so live AGMARKNET/market collection and its scheduled updates were not verified. Forecasts were not validated over multiple days against representative retailer sales. Supplier delivery records are not proof of on-time performance. Multi-day notification deduplication was not observed over real elapsed days. No production hosting, public TLS/CORS, persistent production invoice storage, production migration, production backup/restore, or production smoke test was performed. These are deployment and external-data blockers, not passing integration results.
+
+At report writing, application code and reports remain on the release branch; pushing this branch does not deploy the application or alter the GitHub default branch.
