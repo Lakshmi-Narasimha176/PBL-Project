@@ -27,7 +27,7 @@ class ProcurementRecommendationSchedulerTest {
         ReflectionTestUtils.setField(shop, "id", 42L);
         ShopOwner owner = new ShopOwner(shop, "Owner", "owner@example.test", "hash");
         ReflectionTestUtils.setField(owner, "id", 7L);
-        when(owners.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(owner)));
+        when(owners.findAllWithShop(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(owner)));
         AiDtos.ProcurementRecommendation recommendation = new AiDtos.ProcurementRecommendation(
                 12L, "REPLENISH", BigDecimal.ONE, BigDecimal.TEN, new BigDecimal("4"),
                 "Observed demand exceeds available stock.", "medium", "sufficient", "weighted-history");
