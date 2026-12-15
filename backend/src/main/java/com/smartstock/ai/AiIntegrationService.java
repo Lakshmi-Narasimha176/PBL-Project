@@ -253,10 +253,12 @@ public class AiIntegrationService {
                 }
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
-                    BigDecimal comparablePrice = comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit());
+                    boolean supportedCurrency = "INR".equalsIgnoreCase(latest.getCurrency());
+                    BigDecimal comparablePrice = supportedCurrency
+                            ? comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit()) : null;
                     boolean stalePrice = latest.getPriceDate().isBefore(java.time.LocalDate.now().minusDays(7));
                     if (comparablePrice != null && !stalePrice) map.put("market_price", decimalText(comparablePrice));
-                    map.put("market_price_is_stale", stalePrice || comparablePrice == null);
+                    map.put("market_price_is_stale", stalePrice || comparablePrice == null || !supportedCurrency);
                     map.put("market_price_date", latest.getPriceDate().toString());
                     map.put("market_price_source", latest.getSource());
                     map.put("market_area", latest.getMarketArea());
@@ -276,7 +278,8 @@ public class AiIntegrationService {
                 map.put("expiry_risk_quantity", decimalText(inventoryBatchRepository
                         .findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO).stream()
                         .filter(batch -> batch.getProduct().getId().equals(product.id()))
-                        .filter(batch -> !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
+                        .filter(batch -> batch.getExpiryDate() != null
+                                && !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
                         .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add)));
             }
             contexts.add(map);

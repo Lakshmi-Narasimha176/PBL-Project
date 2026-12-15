@@ -399,8 +399,10 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       if(extractedLines.length) setLines(extractedLines);
       const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
         .filter(Boolean).length + extraction.items.length;
-      setOcrStatus(fields ? `Read suggestions from ${extraction.items.length} item line(s). Verify every field before saving.`
-        : 'No fields could be read reliably. Enter invoice details manually.');
+      const confidence = extraction.confidencePercent == null ? '' : ` OCR confidence: ${extraction.confidencePercent}%.`;
+      const warnings = extraction.warnings?.length ? ` ${extraction.warnings.join(' ')}` : '';
+      setOcrStatus(fields ? `Read suggestions from ${extraction.items.length} item line(s) across ${extraction.pageCount ?? 1} page(s).${confidence} Verify every field before saving.${warnings}`
+        : `No fields could be read reliably. Enter invoice details manually.${confidence}${warnings}`);
     } catch (reason) {
       if (!controller.signal.aborted) {
         setOcrStatus('');

@@ -29,6 +29,7 @@ public class FestivalEventService {
         if (request.endDate().isBefore(request.startDate())) throw new IllegalArgumentException("Event end date must be on or after its start date.");
         FestivalEvent event = events.findByShop_IdAndId(owner.shopId(), id).orElseThrow(FestivalEventNotFoundException::new);
         event.update(request.name().trim(), request.startDate(), request.endDate(), request.demandUplift(), request.notes());
+        event.markOwnerDateOverride();
         return response(events.save(event));
     }
     @Transactional

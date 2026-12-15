@@ -103,6 +103,19 @@ def test_insufficient_market_observations_reports_honestly() -> None:
     assert pred.accuracy_status == "unvalidated_insufficient_history"
 
 
+def test_market_series_do_not_mix_market_unit_definition_or_currency() -> None:
+    start = datetime.now(timezone.utc).date() - timedelta(days=9)
+    observations = _points("Rice", "Bengaluru", [40.0 + i for i in range(10)], start=start)
+    observations += [point.model_copy(update={"market_name": "Other Mandi"}) for point in observations]
+    observations += [point.model_copy(update={"price_definition": "SUPPLIER_QUOTE"}) for point in observations[:10]]
+    observations += [point.model_copy(update={"unit": "quintal", "market_name": "Another Mandi"}) for point in observations[:10]]
+    observations += [point.model_copy(update={"currency": "USD"}) for point in observations[:10]]
+
+    result = analyze_market_intelligence(MarketIntelligenceRequest(observations=observations, horizon_days=14))
+
+    assert result["series_analyzed"] == 5
+
+
 def test_market_intelligence_api_endpoint_contract() -> None:
     today = datetime.now(timezone.utc).date()
     obs = [

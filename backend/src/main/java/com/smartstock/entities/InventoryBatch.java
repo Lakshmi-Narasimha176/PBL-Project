@@ -19,8 +19,9 @@ public class InventoryBatch {
     @Column(name = "purchase_item_id")
     private Long purchaseItemId;
     @Column(name = "batch_number", length = 100) private String batchNumber;
-    @Column(name = "expiry_date", nullable = false) private LocalDate expiryDate;
+    @Column(name = "expiry_date") private LocalDate expiryDate;
     @Column(nullable = false, precision = 19, scale = 4) private BigDecimal quantity;
+    @Column(name = "unit_cost", precision = 19, scale = 4) private BigDecimal unitCost;
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt = Instant.now();
 
@@ -30,6 +31,11 @@ public class InventoryBatch {
         this.shop = shop; this.product = product; this.purchaseItemId = purchaseItemId;
         this.batchNumber = batchNumber; this.expiryDate = expiryDate; this.quantity = quantity;
     }
+    public InventoryBatch(Shop shop, Product product, Long purchaseItemId, String batchNumber,
+            LocalDate expiryDate, BigDecimal quantity, BigDecimal unitCost) {
+        this(shop, product, purchaseItemId, batchNumber, expiryDate, quantity);
+        this.unitCost = unitCost;
+    }
     public void addQuantity(java.math.BigDecimal receivedQuantity) { quantity = quantity.add(receivedQuantity); }
     public void removeQuantity(BigDecimal soldQuantity) {
         if (soldQuantity == null || soldQuantity.signum() <= 0 || soldQuantity.compareTo(quantity) > 0) {
@@ -38,9 +44,12 @@ public class InventoryBatch {
         quantity = quantity.subtract(soldQuantity);
     }
     public Long getId() { return id; }
+    public Long getPurchaseItemId() { return purchaseItemId; }
     public Shop getShop() { return shop; }
     public Product getProduct() { return product; }
     public String getBatchNumber() { return batchNumber; }
     public LocalDate getExpiryDate() { return expiryDate; }
     public BigDecimal getQuantity() { return quantity; }
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCostIfMissing(BigDecimal cost) { if (unitCost == null) unitCost = cost; }
 }

@@ -188,6 +188,18 @@ class MarketIntelligenceServiceTest {
     }
 
     @Test
+    void providerStatusShowsConfigurationAndKeepsOpenFoodFactsMetadataOnly() {
+        when(syncLogs.findTop20ByShop_IdOrderBySyncedAtDesc(100L)).thenReturn(List.of());
+        when(prices.findAllByShop_IdOrderByPriceDateDesc(100L)).thenReturn(List.of());
+
+        var statuses = intelligenceService.providerStatuses(PRINCIPAL);
+
+        assertEquals("CONFIGURED_NOT_TESTED", statuses.getFirst().status());
+        assertEquals("METADATA_ONLY_NOT_A_PRICE_FEED", statuses.getLast().status());
+        assertTrue(statuses.getLast().lastDiagnostic().contains("no price observations"));
+    }
+
+    @Test
     void validatesPendingPredictionsAgainstActualSubsequentMarketPrices() {
         LocalDate baseDate = LocalDate.now().minusDays(4);
         MarketPricePrediction pending = new MarketPricePrediction(

@@ -34,18 +34,26 @@ public class MarketPriceService {
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
+    public boolean isDataGovConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
     @Transactional
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
         if (state==null||state.isBlank()||district==null||district.isBlank()||commodity==null||commodity.isBlank())
             throw new IllegalArgumentException("State, district, and commodity are required for AGMARKNET synchronization.");
         try {
-            java.util.Map<String,Object> body=dataGov.get().uri(uri -> uri.path("/resource/9ef84268-d588-465a-a308-a864a43d0070")
-                    .queryParam("api-key",dataGovApiKey).queryParam("format","json").queryParam("limit","100")
-                    .queryParam("filters[state]",state.trim()).queryParam("filters[district]",district.trim())
-                    .queryParam("filters[commodity]",commodity.trim()).build()).retrieve().body(new org.springframework.core.ParameterizedTypeReference<>() {});
-            if(body==null||!(body.get("records") instanceof List<?> records)) throw new IllegalStateException("AGMARKNET returned an invalid response.");
-            ShopOwner account=owners.findByIdAndShop_Id(owner.ownerId(),owner.shopId()).orElseThrow(); int stored=0;
+            List<Object> records = new ArrayList<>();
+            int offset = 0;
+            final int pageSize = 100;
+            final int maxRecords = 1000;
+            while (offset < maxRecords) {
+                java.util.Map<String,Object> body = fetchAgmarknetPage(state.trim(), district.trim(), commodity.trim(), pageSize, offset);
+                if(body==null||!(body.get("records") instanceof List<?> page)) throw new IllegalStateException("AGMARKNET returned an invalid response; expected a records array.");
+                records.addAll(page);
+                if (page.size() < pageSize) break;
+                offset += page.size();
+            }
+            ShopOwner account=owners.lockByIdAndShopId(owner.ownerId(), owner.shopId())
+                    .or(() -> owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId())).orElseThrow(); int stored=0;
             for(Object item:records) {
                 if(!(item instanceof java.util.Map<?,?> row)) continue;
                 try {
@@ -53,27 +61,67 @@ public class MarketPriceService {
                     String commName = field(row,"commodity").trim();
                     String marketName = field(row,"market").trim();
                     String sourceName = "data.gov.in AGMARKNET";
-                    if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
-                            account.getShop().getId(), commName, marketName, priceDate, sourceName)) {
+                    if (prices.existsEquivalentObservation(account.getShop().getId(), commName, district.trim(), marketName,
+                            priceDate, sourceName, "quintal", "INR", "AGMARKNET_MODAL_MANDI_PRICE")) {
                         continue;
                     }
-                    MarketPrice record = new MarketPrice(account.getShop(), commName, district.trim(), marketName,
-                            new BigDecimal(field(row,"modal_price")), "quintal", priceDate, sourceName, Instant.now());
-                    record.enrichDetails(
-                            optionalDecimal(row, "min_price"),
-                            optionalDecimal(row, "max_price"),
-                            optionalDecimal(row, "arrivals_in_qtl", "arrival_quantity", "arrivals"),
-                            optionalDecimal(row, "arrivals_in_qtl", "arrival_quantity", "arrivals") != null ? "quintal" : null,
-                            "COMMODITY",
-                            null,
-                            null);
+                    BigDecimal modalPrice = new BigDecimal(field(row,"modal_price"));
+                    BigDecimal arrivals = optionalDecimal(row, "arrivals_in_qtl", "arrival_quantity", "arrivals");
+                    MarketPrice record = new MarketObservation(sourceName,
+                            agmarknetRecordId(row, state.trim(), district.trim(), priceDate), "AGMARKNET_MODAL_MANDI_PRICE", "INR",
+                            commName, state.trim(), district.trim(), marketName, modalPrice, "quintal", priceDate, Instant.now(),
+                            optionalDecimal(row, "min_price"), optionalDecimal(row, "max_price"), arrivals,
+                            arrivals == null ? null : "quintal", "COMMODITY", null, null).toEntity(account.getShop());
                     prices.save(record); stored++;
                 } catch(RuntimeException invalidRecord) { /* Skip malformed provider rows. */ }
             }
             return stored;
+        } catch (org.springframework.web.client.RestClientResponseException error) {
+            if (error.getStatusCode().value() == 401 || error.getStatusCode().value() == 403) {
+                throw new IllegalStateException("AGMARKNET rejected access. Verify the API key and confirm that this resource's API is activated.");
+            }
+            if (error.getStatusCode().value() == 404) {
+                throw new IllegalStateException("AGMARKNET resource endpoint was not found; verify DATA_GOV_IN_BASE_URL and resource API activation.");
+            }
+            if (error.getStatusCode().value() == 429) {
+                throw new IllegalStateException("AGMARKNET rate limit reached. Retry during the next scheduled synchronization.");
+            }
+            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
         } catch(org.springframework.web.client.RestClientException error) {
             throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
         }
+    }
+    private java.util.Map<String, Object> fetchAgmarknetPage(String state, String district, String commodity, int limit, int offset) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return dataGov.get().uri(uri -> uri.path("/resource/9ef84268-d588-465a-a308-a864a43d0070")
+                        .queryParam("api-key", dataGovApiKey).queryParam("format", "json")
+                        .queryParam("limit", limit).queryParam("offset", offset)
+                        .queryParam("filters[state]", state).queryParam("filters[district]", district)
+                        .queryParam("filters[commodity]", commodity).build())
+                        .retrieve().body(new org.springframework.core.ParameterizedTypeReference<>() { });
+            } catch (org.springframework.web.client.RestClientResponseException error) {
+                int code = error.getStatusCode().value();
+                if ((code == 429 || code >= 500) && attempt < 2) {
+                    String retryAfter = error.getResponseHeaders() == null ? null : error.getResponseHeaders().getFirst("Retry-After");
+                    long delay = retryAfter == null ? 200L << attempt : retryAfterDelay(retryAfter, 200L << attempt);
+                    pause(delay);
+                    continue;
+                }
+                throw error;
+            } catch (org.springframework.web.client.ResourceAccessException error) {
+                if (attempt >= 2) throw error;
+                pause(200L << attempt);
+            }
+        }
+    }
+    private static long retryAfterDelay(String value, long fallback) {
+        try { return Math.min(2_000, Math.max(0, Long.parseLong(value.trim()) * 1000)); }
+        catch (NumberFormatException ignored) { return fallback; }
+    }
+    private static void pause(long millis) {
+        try { Thread.sleep(Math.min(2_000, millis)); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException("Market sync was interrupted."); }
     }
     private static String field(java.util.Map<?,?> row,String key) { Object value=row.get(key); if(value==null||value.toString().isBlank()) throw new IllegalArgumentException(); return value.toString(); }
     private static BigDecimal optionalDecimal(java.util.Map<?,?> row, String... keys) {
@@ -102,6 +150,15 @@ public class MarketPriceService {
             }
         }
         return LocalDate.parse(text);
+    }
+
+    private static String agmarknetRecordId(java.util.Map<?, ?> row, String state, String district, LocalDate date) {
+        String identity = String.join("|", state, district, field(row, "market"),
+                field(row, "commodity"), String.valueOf(row.get("variety")), date.toString());
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
 
     @Transactional(readOnly=true)
@@ -154,8 +211,11 @@ public class MarketPriceService {
     public MarketPriceResponse create(ShopOwnerPrincipal owner, MarketPriceRequest request) {
         if (request.priceDate().isAfter(LocalDate.now().plusDays(1))) throw new IllegalArgumentException("Price date cannot be in the future.");
         ShopOwner account=owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId()).orElseThrow();
-        MarketPrice saved=prices.save(new MarketPrice(account.getShop(), request.commodity().trim(), request.marketArea().trim(),
-                request.marketName().trim(), request.price(), request.unit().trim(), request.priceDate(), request.source().trim(), Instant.now()));
+        MarketPrice saved = new MarketObservation(request.source().trim(), null, "MANUAL_OBSERVATION", "INR",
+                request.commodity().trim(), account.getShop().getState(), request.marketArea().trim(), request.marketName().trim(),
+                request.price(), request.unit().trim(), request.priceDate(), Instant.now(), null, null, null, null,
+                "COMMODITY", null, null).toEntity(account.getShop());
+        saved=prices.save(saved);
         return response(saved, prices.findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(owner.shopId(), request.commodity().trim(), request.marketArea().trim()));
     }
 
@@ -176,8 +236,13 @@ public class MarketPriceService {
                 java.util.Map<String,String> values=new java.util.HashMap<>(); for(int i=0;i<columns.size();i++) values.put(columns.get(i),fields.get(i).trim());
                 LocalDate priceDate=LocalDate.parse(values.get("price_date"));
                 if(priceDate.isAfter(LocalDate.now().plusDays(1))) throw new IllegalArgumentException("Future price date on row " + row + ".");
-                staged.add(new MarketPrice(account.getShop(),required(values,"commodity"),required(values,"market_area"),required(values,"market_name"),
-                        new BigDecimal(required(values,"price")),required(values,"unit"),priceDate,required(values,"source"),Instant.now()));
+                BigDecimal sourcePrice = new BigDecimal(required(values,"price"));
+                String sourceUnit = required(values,"unit");
+                staged.add(new MarketObservation(required(values,"source"), values.get("source_record_id"),
+                        values.getOrDefault("price_definition", "MANUAL_CSV_OBSERVATION"), values.getOrDefault("currency", "INR"),
+                        required(values,"commodity"), values.getOrDefault("state", account.getShop().getState()),
+                        required(values,"market_area"), required(values,"market_name"), sourcePrice, sourceUnit,
+                        priceDate, Instant.now(), null, null, null, null, "COMMODITY", null, null).toEntity(account.getShop()));
                 if(staged.size()>5000) throw new IllegalArgumentException("CSV may contain at most 5000 data rows.");
             }
             if(staged.isEmpty()) throw new IllegalArgumentException("CSV contains no price records.");
@@ -187,12 +252,21 @@ public class MarketPriceService {
 
     private static MarketPriceResponse response(MarketPrice row, List<MarketPrice> series) {
         MarketPrice previous=series.stream().filter(other -> other.getMarketName().equalsIgnoreCase(row.getMarketName())
-                && other.getUnit().equalsIgnoreCase(row.getUnit()) && other.getPriceDate().isBefore(row.getPriceDate()))
+                && other.getUnit().equalsIgnoreCase(row.getUnit())
+                && java.util.Objects.equals(definition(other), definition(row))
+                && java.util.Objects.equals(other.getCurrency(), row.getCurrency())
+                && java.util.Objects.equals(other.getProductType(), row.getProductType())
+                && other.getPriceDate().isBefore(row.getPriceDate()))
                 .findFirst().orElse(null);
         BigDecimal change=previous==null?null:row.getPrice().subtract(previous.getPrice());
         BigDecimal percent=previous==null||previous.getPrice().signum()==0?null:change.multiply(BigDecimal.valueOf(100)).divide(previous.getPrice(),2,RoundingMode.HALF_UP);
         return new MarketPriceResponse(row.getId(),row.getCommodity(),row.getMarketArea(),row.getMarketName(),row.getPrice(),row.getUnit(),row.getPriceDate(),row.getSource(),row.getSourceTimestamp(),
-                row.getPriceDate().isBefore(LocalDate.now().minusDays(7))||row.getSourceTimestamp().isBefore(Instant.now().minusSeconds(7*86400)),change,percent);
+                row.getPriceDate().isBefore(LocalDate.now().minusDays(7))||row.getSourceTimestamp().isBefore(Instant.now().minusSeconds(7*86400)),change,percent,
+                row.getNormalizedPrice(), row.getNormalizedUnit(), row.getNormalizationFactor(), row.getNormalizationRuleVersion(),
+                row.getSourceRecordId(), row.getPriceDefinition(), row.getStateName(), row.getCurrency());
+    }
+    private static String definition(MarketPrice row) {
+        return row.getPriceDefinition() == null ? row.getSource() : row.getPriceDefinition();
     }
     private static String required(java.util.Map<String,String> values,String key) { String value=values.get(key); if(value==null||value.isBlank()) throw new IllegalArgumentException("CSV field '"+key+"' is required."); return value; }
     private static List<String> parseCsv(String line) {

@@ -1,6 +1,7 @@
 package com.smartstock.festival;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -34,8 +35,8 @@ class FestivalCalendarSyncServiceTest {
                     exchange.getRequestURI().getPath().lastIndexOf('/') + 1));
             String body = "[{\"date\":\"" + year + "-01-26\",\"name\":\"Republic Day\","
                     + "\"nationalHoliday\":true,\"subdivisionCodes\":null,\"holidayTypes\":[\"Public\"]},"
-                    + "{\"date\":\"" + year + "-11-01\",\"name\":\"Karnataka Rajyotsava\","
-                    + "\"nationalHoliday\":false,\"subdivisionCodes\":[\"IN-KA\"],\"holidayTypes\":[\"Public\"]},"
+                    + "{\"startDate\":\"" + year + "-11-01\",\"endDate\":\"" + year + "-11-02\",\"name\":\"Karnataka Rajyotsava\","
+                    + "\"localName\":\"Kannada Rajyotsava\",\"nationalHoliday\":false,\"subdivisionCodes\":[\"IN-KA\"],\"holidayTypes\":[\"Public\"]},"
                     + "{\"date\":\"" + year + "-11-01\",\"name\":\"Tamil Day\","
                     + "\"nationalHoliday\":false,\"subdivisionCodes\":[\"IN-TN\"],\"holidayTypes\":[\"Public\"]},"
                     + "{\"date\":\"" + year + "-12-01\",\"name\":\"Observance\","
@@ -78,6 +79,22 @@ class FestivalCalendarSyncServiceTest {
             assertEquals(8, stored.size());
             assertEquals(4, stored.values().stream().filter(event -> event.getState() == null).count());
             assertEquals(4, stored.values().stream().filter(event -> "Karnataka".equals(event.getState())).count());
+            FestivalEvent multiDay = stored.values().stream().filter(event -> event.getName().equals("Karnataka Rajyotsava"))
+                    .findFirst().orElseThrow();
+            assertEquals(multiDay.getStartDate().plusDays(1), multiDay.getEndDate());
+            assertEquals(multiDay.getStartDate(), multiDay.getSourceStartDate());
+            assertEquals("Kannada Rajyotsava", multiDay.getRegionalName());
+            assertEquals("PROVIDER_CANDIDATE", multiDay.getDateStatus());
+            assertTrue(multiDay.getProductIds().isEmpty());
+
+            LocalDate ownerDate = multiDay.getStartDate().plusDays(2);
+            multiDay.update(multiDay.getName(), multiDay.getState(), multiDay.getCity(), ownerDate, ownerDate, java.util.Set.of());
+            multiDay.applyImported(multiDay.getName(), multiDay.getRegionalName(), multiDay.getState(),
+                    multiDay.getSourceStartDate(), multiDay.getSourceEndDate(), "Nager.Date", multiDay.getSourceKey(),
+                    "nager-date-v4:test", false, "STATE_UT", "refresh");
+            assertEquals(ownerDate, multiDay.getStartDate());
+            assertEquals("CONFLICTING_SOURCE", multiDay.getDateStatus());
+            assertTrue(multiDay.getCalendarDateNotes().contains("owner-resolved"));
             // Every refresh upserts the same eight source keys across the configured year window.
             verify(events, times(16)).save(any(FestivalEvent.class));
         } finally {

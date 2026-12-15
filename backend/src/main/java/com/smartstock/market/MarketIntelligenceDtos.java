@@ -98,6 +98,11 @@ public final class MarketIntelligenceDtos {
             Instant syncedAt) {
     }
 
+    public record MarketProviderStatusResponse(
+            String provider, String status, boolean configured, Instant lastAttemptAt,
+            Instant lastSuccessAt, Instant nextScheduledAttemptAt, LocalDate latestObservationDate,
+            String lastDiagnostic) { }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UnusualMovementDto(
             String commodity,

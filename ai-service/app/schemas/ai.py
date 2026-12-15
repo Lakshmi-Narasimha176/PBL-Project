@@ -195,6 +195,8 @@ class MarketPricePoint(BaseModel):
     source: str = Field(min_length=1, max_length=150)
     source_timestamp: str | None = None
     product_type: Literal["COMMODITY", "PACKAGED"] = "COMMODITY"
+    price_definition: str = Field(default="UNSPECIFIED", max_length=64)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
 
 
 class MarketBulletinInput(BaseModel):

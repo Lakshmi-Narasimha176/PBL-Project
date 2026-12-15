@@ -46,6 +46,11 @@ public class MarketPriceController {
             @AuthenticationPrincipal ShopOwnerPrincipal owner) {
         return intelligenceService.overview(owner);
     }
+    @GetMapping("/providers")
+    public List<MarketIntelligenceDtos.MarketProviderStatusResponse> providers(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner) {
+        return intelligenceService.providerStatuses(owner);
+    }
     @PostMapping("/auto-match")
     public List<MarketIntelligenceDtos.ProductCommodityMatchResponse> autoMatch(
             @AuthenticationPrincipal ShopOwnerPrincipal owner,

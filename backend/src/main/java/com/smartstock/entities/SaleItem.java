@@ -74,6 +74,9 @@ public class SaleItem {
     @Column(name = "unit_cost_at_sale", precision = 19, scale = 4)
     private BigDecimal unitCostAtSale;
 
+    @Column(name = "cost_of_goods_sold", precision = 19, scale = 4)
+    private BigDecimal costOfGoodsSold;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant createdAt;
@@ -116,7 +119,11 @@ public class SaleItem {
         this.unitPrice = unitPrice;
         this.lineTotal = lineTotal;
         this.unitCostAtSale = unitCostAtSale;
+        this.costOfGoodsSold = unitCostAtSale == null ? null : quantity.multiply(unitCostAtSale)
+                .setScale(4, java.math.RoundingMode.HALF_UP);
     }
+
+    public void setCostOfGoodsSold(BigDecimal value) { this.costOfGoodsSold = value; }
 
     public Long getId() {
         return id;
@@ -157,6 +164,7 @@ public class SaleItem {
     public BigDecimal getUnitCostAtSale() {
         return unitCostAtSale;
     }
+    public BigDecimal getCostOfGoodsSold() { return costOfGoodsSold; }
 
     public Instant getCreatedAt() {
         return createdAt;

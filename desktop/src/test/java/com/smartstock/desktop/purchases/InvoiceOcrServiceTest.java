@@ -3,6 +3,7 @@ package com.smartstock.desktop.purchases;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.awt.Color;
@@ -63,6 +64,17 @@ class InvoiceOcrServiceTest {
         assertEquals("Rice", extraction.lines().getFirst().productName());
         assertEquals(new BigDecimal("2"), extraction.lines().getFirst().quantity());
         assertEquals(new BigDecimal("10.50"), extraction.lines().getFirst().unitCost());
+    }
+
+    @Test
+    void rejectsPdfBeyondSupportedPageLimitWithoutSilentlyDroppingPages() throws Exception {
+        Path pdfPath = temporaryDirectory.resolve("too-many-pages.pdf");
+        try (var document = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            for (int i = 0; i < 6; i++) document.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            document.save(pdfPath.toFile());
+        }
+        var error = assertThrows(java.io.IOException.class, () -> new InvoiceOcrService().extract(pdfPath));
+        assertTrue(error.getMessage().contains("up to 5 pages"));
     }
 
     @Test

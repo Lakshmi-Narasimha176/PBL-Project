@@ -19,7 +19,8 @@ public interface InventoryBatchRepository extends Repository<InventoryBatch, Lon
     Optional<InventoryBatch> findByShop_IdAndPurchaseItemId(Long shopId, Long purchaseItemId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select batch from InventoryBatch batch where batch.shop.id = :shopId "
-            + "and batch.product.id = :productId order by batch.expiryDate asc, batch.createdAt asc, batch.id asc")
+            + "and batch.product.id = :productId order by case when batch.expiryDate is null then 1 else 0 end, "
+            + "batch.expiryDate asc, batch.createdAt asc, batch.id asc")
     List<InventoryBatch> lockAllByShopIdAndProductId(@Param("shopId") Long shopId,
             @Param("productId") Long productId);
 }

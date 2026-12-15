@@ -30,14 +30,14 @@ public interface SaleItemRepository extends Repository<SaleItem, Long> {
     List<Object[]> topSelling(@Param("shopId") Long shopId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to, org.springframework.data.domain.Pageable pageable);
 
-    @Query("select coalesce(sum(i.quantity * i.unitCostAtSale), 0), count(i), count(i.unitCostAtSale) "
+    @Query("select coalesce(sum(i.costOfGoodsSold), 0), count(i), count(i.costOfGoodsSold) "
             + "from SaleItem i where i.shop.id = :shopId and i.sale.shop.id = :shopId "
             + "and i.sale.soldAt >= :from and i.sale.soldAt < :to")
     List<Object[]> costSummary(@Param("shopId") Long shopId, @Param("from") java.time.Instant from,
             @Param("to") java.time.Instant to);
 
     @Query("select i.product.id, i.product.name, i.product.sku, sum(i.quantity), sum(i.lineTotal), "
-            + "coalesce(sum(i.quantity * i.unitCostAtSale), 0), count(i), count(i.unitCostAtSale) "
+            + "coalesce(sum(i.costOfGoodsSold), 0), count(i), count(i.costOfGoodsSold) "
             + "from SaleItem i where i.shop.id = :shopId and i.sale.shop.id = :shopId "
             + "and i.sale.soldAt >= :from and i.sale.soldAt < :to "
             + "group by i.product.id, i.product.name, i.product.sku order by sum(i.quantity) desc")

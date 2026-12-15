@@ -17,6 +17,9 @@ export interface InvoiceOcrExtraction {
   invoiceNumber?: string;
   invoiceDate?: string;
   items: ExtractedInvoiceLine[];
+  confidencePercent?: number;
+  pageCount?: number;
+  warnings?: string[];
 }
 
 export interface InvoiceOcrProvider {
@@ -24,19 +27,27 @@ export interface InvoiceOcrProvider {
 }
 
 async function readPdf(file: File, signal: AbortSignal): Promise<HTMLCanvasElement[]> {
-  const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
-  const pages: HTMLCanvasElement[] = [];
-  for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 5); pageNumber += 1) {
-    if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
-    const page = await pdf.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: 1.8 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
-    pages.push(canvas);
+  const loadingTask = getDocument({ data: await file.arrayBuffer() });
+  try {
+    const pdf = await loadingTask.promise;
+    if (pdf.numPages > 5) {
+      throw new Error(`This PDF has ${pdf.numPages} pages. Browser OCR supports up to 5 pages per invoice.`);
+    }
+    const pages: HTMLCanvasElement[] = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1.8 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+      pages.push(canvas);
+    }
+    return pages;
+  } finally {
+    await loadingTask.destroy();
   }
-  return pages;
 }
 
 async function enhanceForOcr(source: File | HTMLCanvasElement): Promise<HTMLCanvasElement> {
@@ -114,19 +125,31 @@ export const invoiceOcrProvider: InvoiceOcrProvider = {
     const worker = await createWorker('eng');
     try {
       let text = '';
+      let confidenceSum = 0;
+      let confidencePages = 0;
       for (const source of sources) {
         if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
         const result = await worker.recognize(source);
         let pageText = result.data.text;
+        let pageConfidence = result.data.confidence;
         if (result.data.confidence < 60 || pageText.trim().length < 24) {
           const enhanced = await enhanceForOcr(source);
           if (signal.aborted) throw new DOMException('OCR cancelled', 'AbortError');
           const retry = await worker.recognize(enhanced);
-          if (retry.data.confidence > result.data.confidence) pageText = retry.data.text;
+          if (retry.data.confidence > pageConfidence) {
+            pageText = retry.data.text;
+            pageConfidence = retry.data.confidence;
+          }
         }
+        confidenceSum += pageConfidence;
+        confidencePages += 1;
         text += `\n${pageText}`;
       }
-      return parseInvoice(text);
+      const parsed = parseInvoice(text);
+      const confidencePercent = confidencePages ? Math.round(confidenceSum / confidencePages) : 0;
+      const warnings = [...(parsed.items.length ? [] : ['No table-like item lines were recognized.']),
+        ...(confidencePercent < 60 ? ['OCR confidence is low; verify every field against the original.'] : [])];
+      return { ...parsed, confidencePercent, pageCount: sources.length, warnings };
     } finally {
       await worker.terminate();
     }

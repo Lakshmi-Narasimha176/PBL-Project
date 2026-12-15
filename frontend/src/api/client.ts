@@ -223,6 +223,12 @@ export interface MarketLocation {
   localityMatch: 'SAME_LOCALITY' | 'SAME_CITY' | 'SAME_STATE' | 'OTHER_AREA' | 'UNKNOWN';
 }
 
+export interface MarketProviderStatus {
+  provider: string; status: string; configured: boolean; lastAttemptAt: string | null;
+  lastSuccessAt: string | null; nextScheduledAttemptAt: string | null;
+  latestObservationDate: string | null; lastDiagnostic: string | null;
+}
+
 export interface Notification {
   id: number;
   type: string;
@@ -466,6 +472,9 @@ export function getMarketPrices(commodity: string, marketArea: string, from?: st
 }
 export function getMarketLocations(commodity: string, signal?: AbortSignal): Promise<MarketLocation[]> {
   return request(`/market-prices/locations?${new URLSearchParams({ commodity })}`, { signal });
+}
+export function getMarketProviderStatuses(signal?: AbortSignal): Promise<MarketProviderStatus[]> {
+  return request('/market-prices/providers', { signal });
 }
 export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'>): Promise<MarketPrice> {
   return request('/market-prices', { method: 'POST', body: JSON.stringify(input) });

@@ -239,10 +239,13 @@ public class PurchaseService {
                         item,
                         null,
                         "Purchase #" + purchaseId + " receipt"));
-                if (requestItem != null && requestItem.expiryDate() != null && batches != null) {
+                if (batches != null) {
+                    BigDecimal batchCost = receivedUnitCost(purchase, item, purchaseItems);
                     InventoryBatch batch = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId())
                             .orElseGet(() -> new InventoryBatch(purchase.getShop(), product, item.getId(),
-                                    requestItem.batchNumber(), requestItem.expiryDate(), BigDecimal.ZERO));
+                                    requestItem == null ? null : requestItem.batchNumber(),
+                                    requestItem == null ? null : requestItem.expiryDate(), BigDecimal.ZERO, batchCost));
+                    batch.setUnitCostIfMissing(batchCost);
                     batch.addQuantity(delta);
                     batches.save(batch);
                 }
@@ -515,6 +518,25 @@ public class PurchaseService {
 
     private static BigDecimal round(BigDecimal value) {
         return value.setScale(4, RoundingMode.HALF_UP);
+    }
+
+    /** Inventory cost excludes tax, deducts line discounts, and allocates shared charges by net line value. */
+    private static BigDecimal receivedUnitCost(com.smartstock.entities.Purchase purchase, PurchaseItem item,
+            List<PurchaseItem> purchaseItems) {
+        BigDecimal netValue = item.getUnitCost().multiply(item.getQuantity()).subtract(item.getDiscountAmount());
+        BigDecimal allNet = purchaseItems.stream().map(line -> line.getUnitCost().multiply(line.getQuantity())
+                .subtract(line.getDiscountAmount())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        // If the lines are fully discounted but shared freight/handling exists, allocate it
+        // using gross line value so received stock still carries its attributable cost.
+        BigDecimal allocationBasis = allNet.signum() == 0
+                ? purchaseItems.stream().map(line -> line.getUnitCost().multiply(line.getQuantity()))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                : allNet;
+        BigDecimal allocationValue = allNet.signum() == 0
+                ? item.getUnitCost().multiply(item.getQuantity()) : netValue;
+        BigDecimal share = allocationBasis.signum() == 0 ? BigDecimal.ZERO
+                : purchase.getAdditionalCharges().multiply(allocationValue).divide(allocationBasis, 8, RoundingMode.HALF_UP);
+        return round(netValue.add(share).divide(item.getQuantity(), 8, RoundingMode.HALF_UP));
     }
 
     private record PurchaseTotals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal total) {

@@ -1,6 +1,8 @@
 package com.smartstock.desktop.purchases;
 
 import java.awt.image.BufferedImage;
+import java.awt.Graphics2D;
+import java.awt.image.RescaleOp;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,8 +51,12 @@ public final class InvoiceOcrService {
             try (PDDocument document = Loader.loadPDF(file.toFile())) {
                 if (document.isEncrypted()) throw new IOException("Password-protected PDFs are not supported.");
                 if (document.getNumberOfPages() == 0) throw new IOException("The PDF has no pages.");
+                if (document.getNumberOfPages() > MAX_PDF_PAGES) {
+                    throw new IOException("This PDF has " + document.getNumberOfPages()
+                            + " pages. Desktop OCR supports up to " + MAX_PDF_PAGES + " pages per invoice.");
+                }
                 PDFRenderer renderer = new PDFRenderer(document);
-                for (int i = 0; i < Math.min(document.getNumberOfPages(), MAX_PDF_PAGES); i++) {
+                for (int i = 0; i < document.getNumberOfPages(); i++) {
                     PDRectangle bounds = document.getPage(i).getMediaBox();
                     double width = bounds.getWidth() * 180 / 72;
                     double height = bounds.getHeight() * 180 / 72;
@@ -69,8 +75,19 @@ public final class InvoiceOcrService {
         try {
             engine.setDatapath(LoadLibs.extractTessResources("tessdata").getAbsolutePath());
             StringBuilder text = new StringBuilder();
-            for (BufferedImage page : pages) text.append(engine.doOCR(page)).append('\n');
-            return parse(text.toString());
+            for (BufferedImage page : pages) {
+                String recognized = engine.doOCR(page);
+                if (recognized.trim().length() < 24) {
+                    String enhanced = engine.doOCR(enhanceForOcr(page));
+                    if (enhanced.trim().length() > recognized.trim().length()) recognized = enhanced;
+                }
+                text.append(recognized).append('\n');
+            }
+            InvoiceOcrExtraction parsed = parse(text.toString());
+            List<String> warnings = new ArrayList<>(parsed.warnings());
+            warnings.add("A calibrated confidence score is unavailable in the desktop OCR runtime; verify every field against the original.");
+            return new InvoiceOcrExtraction(parsed.supplierName(), parsed.invoiceNumber(), parsed.invoiceDate(),
+                    parsed.lines(), pages.size(), warnings);
         } catch (TesseractException | UnsatisfiedLinkError error) {
             throw new IOException("Local OCR is unavailable. Check the desktop OCR runtime installation.", error);
         }
@@ -127,8 +144,10 @@ public final class InvoiceOcrService {
                 try { count = reader.getNumImages(true); }
                 catch (UnsupportedOperationException unsupported) { count = 1; }
                 if (count < 1) throw new IOException("The image contains no readable frames.");
+                if (count > MAX_PDF_PAGES) throw new IOException("This image has " + count
+                        + " frames. Desktop OCR supports up to " + MAX_PDF_PAGES + " frames per invoice.");
                 List<BufferedImage> images = new ArrayList<>();
-                for (int i = 0; i < Math.min(count, MAX_PDF_PAGES); i++) {
+                for (int i = 0; i < count; i++) {
                     if ((long) reader.getWidth(i) * reader.getHeight(i) > MAX_IMAGE_PIXELS) {
                         throw new IOException("Invoice image dimensions exceed the supported limit.");
                     }
@@ -189,7 +208,15 @@ public final class InvoiceOcrService {
                 // OCR can produce malformed numeric text; omit it and require manual entry.
             }
         }
-        return new InvoiceOcrExtraction(supplier, invoice, date, items);
+        List<String> warnings = items.isEmpty() ? List.of("No table-like item lines were recognized.") : List.of();
+        return new InvoiceOcrExtraction(supplier, invoice, date, items, 0, warnings);
+    }
+
+    private static BufferedImage enhanceForOcr(BufferedImage source) {
+        BufferedImage gray = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D graphics = gray.createGraphics();
+        try { graphics.drawImage(source, 0, 0, null); } finally { graphics.dispose(); }
+        return new RescaleOp(1.25f, -20f, null).filter(gray, null);
     }
 
     private static String firstMatch(Pattern pattern, String text) {

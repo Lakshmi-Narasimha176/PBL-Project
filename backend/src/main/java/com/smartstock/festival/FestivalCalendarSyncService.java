@@ -84,7 +84,6 @@ public class FestivalCalendarSyncService {
         try { zone = ZoneId.of(shop.getTimezone()); }
         catch (RuntimeException invalidZone) { zone = ZoneId.of("Asia/Kolkata"); }
         LocalDate today = LocalDate.now(zone);
-        List<com.smartstock.entities.Product> catalog = products.findAllByShop_IdOrderByNameAsc(shop.getId());
         int imported = 0;
         for (int year = today.getYear() - 2; year <= today.getYear() + 1; year++) {
             List<Map<String, Object>> holidays;
@@ -97,28 +96,25 @@ public class FestivalCalendarSyncService {
             if (holidays == null) continue;
             for (Map<String, Object> holiday : holidays) {
                 FestivalDate item = parse(holiday);
-                if (item == null || item.date().getYear() != year || !isPublicHoliday(holiday)
+                if (item == null || item.startDate().getYear() != year || !isPublicHoliday(holiday)
                         || !(item.national() || subdivision != null && item.subdivisions().contains(subdivision))) continue;
                 String regionalState = item.national() ? null : shop.getState().trim();
                 String key = sourceKey(year, item.name(), regionalState);
                 FestivalEvent existing = events.findByShop_IdAndSourceKey(shop.getId(), key).orElse(null);
                 if (existing == null) {
-                    List<Long> exactTitleMatches = catalog.stream()
-                            .filter(product -> product.isActive() && FestivalProductMatcher.normalize(product.getName())
-                                    .equals(FestivalProductMatcher.normalize(item.name())))
-                            .map(com.smartstock.entities.Product::getId).filter(java.util.Objects::nonNull).toList();
-                    Set<Long> exactTitleProducts = exactTitleMatches.size() == 1
-                            ? Set.of(exactTitleMatches.getFirst()) : Set.of();
                     FestivalEvent event = new FestivalEvent(shop, item.name(), regionalState, null,
-                            item.date(), item.date(), exactTitleProducts);
-                    event.setCalendarSource(SOURCE, key);
+                            item.startDate(), item.endDate(), Set.of());
+                    event.applyImported(item.name(), item.regionalName(), regionalState, item.startDate(), item.endDate(),
+                            SOURCE, key, "nager-date-v4:" + year, item.tentative(), item.national() ? "NATIONAL" : "STATE_UT",
+                            "Provider dates are calendar candidates; this source does not resolve city-level observance differences.");
                     FestivalEvent saved = events.save(event);
-                    if (saved.getId() != null && exactTitleProducts.isEmpty()
-                            && !saved.getStartDate().isBefore(today)) {
+                    if (saved.getId() != null && !saved.getStartDate().isBefore(today)) {
                         notifications.festivalCalendarReview(shop, saved.getId(), saved.getName(), saved.getStartDate());
                     }
                 } else {
-                    existing.updateImported(item.name(), regionalState, item.date(), item.date(), SOURCE, key);
+                    existing.applyImported(item.name(), item.regionalName(), regionalState, item.startDate(), item.endDate(),
+                            SOURCE, key, "nager-date-v4:" + year, item.tentative(), item.national() ? "NATIONAL" : "STATE_UT",
+                            "Provider dates are calendar candidates; this source does not resolve city-level observance differences.");
                     events.save(existing);
                 }
                 imported++;
@@ -143,18 +139,25 @@ public class FestivalCalendarSyncService {
 
     private static FestivalDate parse(Map<String, Object> holiday) {
         try {
-            if (holiday.get("date") == null || holiday.get("name") == null) return null;
-            LocalDate date = LocalDate.parse(holiday.get("date").toString());
+            Object rawDate = holiday.getOrDefault("startDate", holiday.getOrDefault("start_date", holiday.get("date")));
+            if (rawDate == null || holiday.get("name") == null) return null;
+            LocalDate date = LocalDate.parse(rawDate.toString());
+            Object rawEnd = holiday.getOrDefault("endDate", holiday.getOrDefault("end_date", rawDate));
+            LocalDate endDate = LocalDate.parse(rawEnd.toString());
+            if (endDate.isBefore(date)) return null;
             String name = holiday.get("name").toString().trim();
             if (name.isEmpty()) return null;
             if (name.length() > 120) name = name.substring(0, 120);
+            String regionalName = holiday.get("localName") == null ? null : holiday.get("localName").toString().trim();
             Object values = holiday.get("subdivisionCodes");
             Set<String> subdivisions = values instanceof List<?> list
                     ? list.stream().filter(value -> value != null)
                             .map(value -> value.toString().toUpperCase(Locale.ROOT))
                             .collect(java.util.stream.Collectors.toSet())
                     : Set.of();
-            return new FestivalDate(date, name, Boolean.TRUE.equals(holiday.get("nationalHoliday")), subdivisions);
+            boolean tentative = name.matches("(?i).*\\b(eid|ramzan|ramadan|muharram|milad|bakrid|bakra eid)\\b.*");
+            return new FestivalDate(date, endDate, name, regionalName, tentative,
+                    Boolean.TRUE.equals(holiday.get("nationalHoliday")), subdivisions);
         } catch (RuntimeException invalid) { return null; }
     }
 
@@ -182,5 +185,6 @@ public class FestivalCalendarSyncService {
         }
     }
 
-    private record FestivalDate(LocalDate date, String name, boolean national, Set<String> subdivisions) { }
+    private record FestivalDate(LocalDate startDate, LocalDate endDate, String name, String regionalName,
+            boolean tentative, boolean national, Set<String> subdivisions) { }
 }

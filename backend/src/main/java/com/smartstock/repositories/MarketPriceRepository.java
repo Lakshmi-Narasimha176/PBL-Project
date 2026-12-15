@@ -13,4 +13,18 @@ public interface MarketPriceRepository extends Repository<MarketPrice, Long> {
     List<MarketPrice> findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseAndPriceDateBetweenOrderByPriceDateDesc(Long shopId, String commodity, String marketArea, LocalDate from, LocalDate to);
     boolean existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
             Long shopId, String commodity, String marketName, LocalDate priceDate, String source);
+    @org.springframework.data.jpa.repository.Query("select case when count(p) > 0 then true else false end from MarketPrice p where p.shop.id = :shopId "
+            + "and lower(p.commodity) = lower(:commodity) and lower(p.marketArea) = lower(:marketArea) "
+            + "and lower(p.marketName) = lower(:marketName) and p.priceDate = :priceDate "
+            + "and lower(p.source) = lower(:source) and lower(p.unit) = lower(:unit) "
+            + "and p.currency = :currency and coalesce(p.priceDefinition, p.source) = :priceDefinition")
+    boolean existsEquivalentObservation(@org.springframework.data.repository.query.Param("shopId") Long shopId,
+            @org.springframework.data.repository.query.Param("commodity") String commodity,
+            @org.springframework.data.repository.query.Param("marketArea") String marketArea,
+            @org.springframework.data.repository.query.Param("marketName") String marketName,
+            @org.springframework.data.repository.query.Param("priceDate") LocalDate priceDate,
+            @org.springframework.data.repository.query.Param("source") String source,
+            @org.springframework.data.repository.query.Param("unit") String unit,
+            @org.springframework.data.repository.query.Param("currency") String currency,
+            @org.springframework.data.repository.query.Param("priceDefinition") String priceDefinition);
 }

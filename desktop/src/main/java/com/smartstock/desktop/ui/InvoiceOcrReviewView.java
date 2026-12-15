@@ -60,6 +60,8 @@ final class InvoiceOcrReviewView extends VBox {
         invoiceNumber.setText(value(extraction.invoiceNumber()));
         invoiceDate.setValue(extraction.invoiceDate());
         for (InvoiceOcrExtraction.Line line : extraction.lines()) addLine(line, products);
+        if (!extraction.warnings().isEmpty()) status.setText(String.join(" ", extraction.warnings()));
+        else status.setText("OCR confidence score is unavailable on desktop. Verify all extracted values against the original invoice.");
 
         Button addLine = new Button("Add line manually");
         addLine.setOnAction(event -> addLine(null, products));

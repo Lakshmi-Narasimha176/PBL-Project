@@ -34,6 +34,14 @@ public class MarketPrice {
     @Column(name = "price_date", nullable = false) private LocalDate priceDate;
     @Column(nullable = false, length = 150) private String source;
     @Column(name = "source_timestamp", nullable = false, columnDefinition = "TIMESTAMP(6)") private Instant sourceTimestamp;
+    @Column(name = "normalized_price", precision = 19, scale = 4) private BigDecimal normalizedPrice;
+    @Column(name = "normalized_unit", length = 32) private String normalizedUnit;
+    @Column(name = "normalization_factor", precision = 19, scale = 8) private BigDecimal normalizationFactor;
+    @Column(name = "normalization_rule_version", length = 40) private String normalizationRuleVersion;
+    @Column(name = "source_record_id", length = 200) private String sourceRecordId;
+    @Column(name = "price_definition", length = 64) private String priceDefinition;
+    @Column(name = "state_name", length = 100) private String stateName;
+    @Column(length = 3, nullable = false) private String currency = "INR";
     @CreationTimestamp @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)") private Instant createdAt;
     protected MarketPrice() { }
     public MarketPrice(Shop shop, String commodity, String marketArea, String marketName, BigDecimal price,
@@ -52,6 +60,14 @@ public class MarketPrice {
         this.brand = brand;
         this.packSize = packSize;
     }
+    public void recordNormalization(BigDecimal normalizedPrice, String normalizedUnit, BigDecimal factor, String ruleVersion) {
+        this.normalizedPrice = normalizedPrice; this.normalizedUnit = normalizedUnit;
+        this.normalizationFactor = factor; this.normalizationRuleVersion = ruleVersion;
+    }
+    public void recordSourceDetails(String sourceRecordId, String priceDefinition, String stateName, String currency) {
+        this.sourceRecordId = sourceRecordId; this.priceDefinition = priceDefinition; this.stateName = stateName;
+        if (currency != null && !currency.isBlank()) this.currency = currency.trim().toUpperCase(java.util.Locale.ROOT);
+    }
     public Long getId(){return id;} public Shop getShop(){return shop;} public String getCommodity(){return commodity;}
     public String getMarketArea(){return marketArea;} public String getMarketName(){return marketName;} public BigDecimal getPrice(){return price;}
     public BigDecimal getMinPrice(){return minPrice;} public BigDecimal getMaxPrice(){return maxPrice;}
@@ -59,4 +75,12 @@ public class MarketPrice {
     public String getProductType(){return productType;} public String getBrand(){return brand;} public String getPackSize(){return packSize;}
     public String getUnit(){return unit;} public LocalDate getPriceDate(){return priceDate;} public String getSource(){return source;}
     public Instant getSourceTimestamp(){return sourceTimestamp;} public Instant getCreatedAt(){return createdAt;}
+    public BigDecimal getNormalizedPrice() { return normalizedPrice; }
+    public String getNormalizedUnit() { return normalizedUnit; }
+    public BigDecimal getNormalizationFactor() { return normalizationFactor; }
+    public String getNormalizationRuleVersion() { return normalizationRuleVersion; }
+    public String getSourceRecordId() { return sourceRecordId; }
+    public String getPriceDefinition() { return priceDefinition; }
+    public String getStateName() { return stateName; }
+    public String getCurrency() { return currency; }
 }

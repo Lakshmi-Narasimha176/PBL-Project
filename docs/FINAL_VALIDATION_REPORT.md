@@ -1,5 +1,21 @@
 # Final validation report
 
+## 2026-12-15 implementation pass
+
+This pass started from a clean `main` checkout at `53ec68fa14add0278d74927ccf029b70dcbc989c`; this differs from the older requested baseline `f785a6c5…`. Existing edits were preserved. No commit, merge, push, deployment, or production database migration was performed.
+
+Changes cover market provider provenance/normalization and operator status, safer external-feed record validation and bounded AGMARKNET paging/retries, a rolling-origin market forecast evaluator, festival date provenance and owner overrides, and lot-level receipt costing plus exact sale COGS allocations. Both invoice OCR clients now report review warnings and reject documents beyond five pages/frames rather than silently dropping pages. React exposes the market provider status endpoint and explicitly labels Open Food Facts as metadata-only.
+
+Validation on this checkout: AI service full suite **72 passed**; React Vitest **18 passed** and production build passed; JavaFX OCR service tests **5 passed**; focused backend tests **22 passed**; full backend suite **166 run, 0 failed, 22 skipped**. The repository finder test now skips explicitly `@Query`-annotated methods because they are validated by their declared query rather than a derived method name. The 22 backend skips include opt-in MySQL and live-AI integration tests; fresh-schema/upgrade MySQL tests were not run without isolated database configuration. Live provider tests and multi-day scheduling recovery remain blocked by external credentials/resource activation and observation access. No local retailer outcomes were available for an accuracy claim.
+
+The worktree remains uncommitted. The legacy release results later in this report describe their earlier checkout and must not be interpreted as evidence for these changes.
+
+## Lot cost and COGS implementation update (2026-12-15)
+
+Purchase receipts now preserve per-unit lot cost after line discounts and a proportional allocation of shared purchase charges by net line value. Purchase tax is excluded from inventory cost. Receipts create lots even when expiry is unknown; dated lots are consumed before undated lots, while expired lots remain unsellable. Sale-item cost allocations persist exact quantities, lot references and unit costs. COGS reporting uses the line's exact total cost snapshot rather than multiplying a rounded weighted-average unit cost. Existing lots with unknown cost and legacy unbatched stock use the catalogue purchase cost at sale time, tagged as legacy. Migrations V23 and V24 add these fields and allocation records without rewriting costs from unavailable historical lot data.
+
+No live retailer/accounting data was used. See the current implementation-pass status above for test results and the remaining migration verification limits.
+
 **Date:** 2026-12-13  
 **Scope:** Release preparation; no major feature work.
 

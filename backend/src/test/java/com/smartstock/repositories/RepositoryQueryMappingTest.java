@@ -42,7 +42,8 @@ class RepositoryQueryMappingTest {
 
         for (RepositoryEntity repository : repositories) {
             for (Method method : repository.repositoryType().getDeclaredMethods()) {
-                if (method.getName().startsWith("find") || method.getName().startsWith("exists")) {
+                if ((method.getName().startsWith("find") || method.getName().startsWith("exists"))
+                        && method.getAnnotation(Query.class) == null) {
                     assertDoesNotThrow(
                             () -> new PartTree(method.getName(), repository.entityType()),
                             repository.repositoryType().getSimpleName() + "." + method.getName());

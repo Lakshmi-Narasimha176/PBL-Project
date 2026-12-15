@@ -40,7 +40,8 @@ class FlywayMySqlIntegrationTest {
             "supplier_product_quotes",
             "market_bulletins",
             "market_price_predictions",
-            "market_sync_logs");
+            "market_sync_logs",
+            "sale_item_cost_allocations");
 
     @Autowired
     private Flyway flyway;
@@ -52,8 +53,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("22", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"),
+        assertEquals("26", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -65,7 +66,7 @@ class FlywayMySqlIntegrationTest {
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
                         + "'market_prices', 'invoice_documents', 'supplier_product_quotes', 'market_bulletins', "
-                        + "'market_price_predictions', 'market_sync_logs')",
+                        + "'market_price_predictions', 'market_sync_logs', 'sale_item_cost_allocations')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -98,9 +99,9 @@ class FlywayMySqlIntegrationTest {
 
         List<String> saleItemCostColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
-                        + "AND table_name = 'sale_items' AND column_name = 'unit_cost_at_sale'",
+                        + "AND table_name = 'sale_items' AND column_name IN ('unit_cost_at_sale', 'cost_of_goods_sold')",
                 String.class);
-        assertEquals(List.of("unit_cost_at_sale"), saleItemCostColumns);
+        assertEquals(Set.of("unit_cost_at_sale", "cost_of_goods_sold"), Set.copyOf(saleItemCostColumns));
 
         List<String> registrationProfileColumns = jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "

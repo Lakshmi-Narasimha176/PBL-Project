@@ -25,6 +25,9 @@ describe('MarketPricesPage', () => {
       if (url.includes('/market-prices/locations')) {
         return { ok: true, status: 200, json: async () => [{ marketArea: 'Electronic City', marketName: 'Hosur Road Market', latestPriceDate: '2026-12-11', source: 'AGMARKNET', stale: false, localityMatch: 'SAME_CITY' }] } as Response;
       }
+      if (url.includes('/market-prices/providers')) {
+        return { ok: true, status: 200, json: async () => [{ provider: 'AGMARKNET', status: 'NOT_CONFIGURED', configured: false, lastAttemptAt: null, lastSuccessAt: null, nextScheduledAttemptAt: null, latestObservationDate: null, lastDiagnostic: 'API key or resource activation required' }] } as Response;
+      }
       if (url.includes('/products')) return { ok: true, status: 200, json: async () => [] } as Response;
       if (init?.method === 'POST' && url.includes('/market-prices')) {
         const inputPrice = JSON.parse(String(init.body));
@@ -38,6 +41,8 @@ describe('MarketPricesPage', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<MemoryRouter><MarketPricesPage /></MemoryRouter>);
+    expect(await screen.findByText('AGMARKNET')).toBeInTheDocument();
+    expect(screen.getByText('not configured')).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText('Commodity'), { target: { value: 'Tomato' } });
     expect(await screen.findByText('Sarjapur APMC')).toBeInTheDocument();
     expect(screen.getByText('Shop ledger')).toBeInTheDocument();

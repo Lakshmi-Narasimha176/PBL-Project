@@ -36,7 +36,7 @@ Status is based on this checkout's routes/screens, API client calls, test source
 ## Existing foundations retained
 
 - Spring Boot is the business system of record; both intended clients call its APIs, and FastAPI receives derived shop-scoped analytical payloads without database credentials.
-- JWT authentication, shop-scoped repositories/controllers, Flyway migrations V1–V20, invoice encryption and fingerprint-based duplicate protection are present.
+- JWT authentication, shop-scoped repositories/controllers, Flyway migrations through V25, invoice encryption and fingerprint-based duplicate protection are present.
 - Product editing, stock ledger adjustments, purchase lifecycle, FEFO allocation, festival history, market price observations, supplier quotes, CAPI, and forecasting validation code are present in the backend or desktop.
 - Browser invoice OCR uses Tesseract/PDF.js and owner review before draft creation. It does not currently satisfy automatic new catalogue item creation or desktop parity.
 - Forecast documentation explicitly limits benchmark claims to FreshRetailNet-50K and reports the lack of representative Indian shop data.

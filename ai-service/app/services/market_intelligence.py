@@ -232,9 +232,11 @@ def analyze_market_intelligence(request: MarketIntelligenceRequest) -> dict:
     now = datetime.now(timezone.utc)
     today = now.date()
 
-    grouped: dict[tuple[str, str], list[MarketPricePoint]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, str, str, str, str], list[MarketPricePoint]] = defaultdict(list)
     for point in request.observations:
-        key = (point.commodity.strip().lower(), point.market_area.strip().lower())
+        key = (point.commodity.strip().lower(), point.market_area.strip().lower(),
+               (point.market_name or "").strip().lower(), point.unit.strip().lower(),
+               point.price_definition.strip().lower(), point.currency.upper(), point.product_type)
         grouped[key].append(point)
 
     all_anomalies: list[UnusualPriceMovement] = []
@@ -247,7 +249,7 @@ def analyze_market_intelligence(request: MarketIntelligenceRequest) -> dict:
             if upcoming_festival_days is None or delta < upcoming_festival_days:
                 upcoming_festival_days = delta
 
-    for (_comm_key, _area_key), pts in sorted(grouped.items()):
+    for (_comm_key, _area_key, _market_key, _unit_key, _definition_key, _currency_key, _type_key), pts in sorted(grouped.items()):
         commodity = pts[0].commodity.strip()
         market_area = pts[0].market_area.strip()
         unit = pts[-1].unit

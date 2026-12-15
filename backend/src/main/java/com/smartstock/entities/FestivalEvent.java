@@ -46,6 +46,14 @@ public class FestivalEvent {
     private String sourceName;
     @Column(name = "source_key", length = 200)
     private String sourceKey;
+    @Column(name = "regional_name", length = 150) private String regionalName;
+    @Column(name = "source_revision", length = 80) private String sourceRevision;
+    @Column(name = "source_start_date") private LocalDate sourceStartDate;
+    @Column(name = "source_end_date") private LocalDate sourceEndDate;
+    @Column(name = "date_status", nullable = false, length = 32) private String dateStatus = "OWNER_ENTERED";
+    @Column(name = "date_tentative", nullable = false) private boolean dateTentative;
+    @Column(name = "date_scope", nullable = false, length = 24) private String dateScope = "SHOP_LOCAL";
+    @Column(name = "calendar_date_notes", length = 1000) private String calendarDateNotes;
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "festival_event_products", joinColumns = {
             @JoinColumn(name = "festival_event_id", referencedColumnName = "id"),
@@ -79,18 +87,40 @@ public class FestivalEvent {
         this.city = city;
         this.productIds.clear();
         this.productIds.addAll(productIds);
+        if (sourceName != null) dateStatus = "OWNER_OVERRIDE";
     }
     public void updateImported(String eventName, String state, LocalDate startDate, LocalDate endDate,
             String sourceName, String sourceKey) {
-        update(eventName, startDate, endDate, demandUplift == null ? BigDecimal.ZERO : demandUplift, notes);
+        applyImported(eventName, null, state, startDate, endDate, sourceName, sourceKey,
+                "unknown", false, state == null ? "NATIONAL" : "STATE_UT", null);
+    }
+    public void applyImported(String eventName, String regionalName, String state, LocalDate startDate, LocalDate endDate,
+            String sourceName, String sourceKey, String sourceRevision, boolean tentative, String scope, String notes) {
+        this.sourceStartDate = startDate;
+        this.sourceEndDate = endDate;
+        boolean ownerResolved = "OWNER_OVERRIDE".equals(dateStatus) || "CONFLICTING_SOURCE".equals(dateStatus);
+        boolean conflict = ownerResolved && (!this.startDate.equals(startDate) || !this.endDate.equals(endDate));
+        update(eventName, ownerResolved ? this.startDate : startDate, ownerResolved ? this.endDate : endDate,
+                demandUplift == null ? BigDecimal.ZERO : demandUplift, this.notes);
         this.state = state;
         this.city = null;
         this.sourceName = sourceName;
         this.sourceKey = sourceKey;
+        this.regionalName = regionalName;
+        this.sourceRevision = sourceRevision;
+        this.dateTentative = tentative;
+        this.dateScope = scope;
+        this.calendarDateNotes = conflict
+                ? "Provider date differs from the owner-resolved date; original provider dates are retained. " + safeNote(notes)
+                : notes;
+        this.dateStatus = conflict ? "CONFLICTING_SOURCE" : tentative ? "TENTATIVE" : ownerResolved ? "OWNER_OVERRIDE" : "PROVIDER_CANDIDATE";
     }
     public void setCalendarSource(String sourceName, String sourceKey) {
         this.sourceName = sourceName;
         this.sourceKey = sourceKey;
+    }
+    public void markOwnerDateOverride() {
+        if (sourceName != null) dateStatus = "OWNER_OVERRIDE";
     }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
@@ -104,6 +134,15 @@ public class FestivalEvent {
     public String getNotes() { return notes; }
     public String getSourceName() { return sourceName; }
     public String getSourceKey() { return sourceKey; }
+    public String getRegionalName() { return regionalName; }
+    public String getSourceRevision() { return sourceRevision; }
+    public LocalDate getSourceStartDate() { return sourceStartDate; }
+    public LocalDate getSourceEndDate() { return sourceEndDate; }
+    public String getDateStatus() { return dateStatus; }
+    public boolean isDateTentative() { return dateTentative; }
+    public String getDateScope() { return dateScope; }
+    public String getCalendarDateNotes() { return calendarDateNotes; }
+    private static String safeNote(String note) { return note == null ? "" : note; }
     public Set<Long> getProductIds() { return Set.copyOf(productIds); }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
