@@ -8,6 +8,8 @@ import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.SaleRepository;
+import com.smartstock.repositories.SaleReturnItemRepository;
+import com.smartstock.repositories.SaleReturnRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import java.math.BigDecimal;

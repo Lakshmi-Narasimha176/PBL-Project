@@ -5,11 +5,16 @@ import com.smartstock.entities.PurchaseStatus;
 import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.SaleRepository;
+import com.smartstock.repositories.SaleReturnItemRepository;
+import com.smartstock.repositories.SaleReturnRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,13 +26,24 @@ public class ReportsService {
     private final SaleItemRepository saleItems;
     private final PurchaseRepository purchases;
     private final EntityManager entityManager;
+    private final SaleReturnRepository saleReturns;
+    private final SaleReturnItemRepository saleReturnItems;
 
     public ReportsService(SaleRepository sales, SaleItemRepository saleItems,
             PurchaseRepository purchases, EntityManager entityManager) {
+        this(sales, saleItems, purchases, entityManager, null, null);
+    }
+
+    @Autowired
+    public ReportsService(SaleRepository sales, SaleItemRepository saleItems,
+            PurchaseRepository purchases, EntityManager entityManager,
+            SaleReturnRepository saleReturns, SaleReturnItemRepository saleReturnItems) {
         this.sales = sales;
         this.saleItems = saleItems;
         this.purchases = purchases;
         this.entityManager = entityManager;
+        this.saleReturns = saleReturns;
+        this.saleReturnItems = saleReturnItems;
     }
 
     @Transactional(readOnly = true)
@@ -40,9 +56,32 @@ public class ReportsService {
         Object[] summary = sales.summary(owner.shopId(), from, to).get(0);
         Object[] costSummary = saleItems.costSummary(owner.shopId(), from, to).get(0);
         long saleLineCount = number(costSummary[1]);
-        boolean costsComplete = saleLineCount == number(costSummary[2]);
-        BigDecimal revenueExcludingTaxAndDiscount = decimal(summary[0]).subtract(decimal(summary[1]));
-        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]) : null;
+        boolean saleCostsComplete = saleLineCount == number(costSummary[2]);
+
+        BigDecimal refundedSubtotal = BigDecimal.ZERO;
+        BigDecimal refundedDiscount = BigDecimal.ZERO;
+        BigDecimal refundedTotal = BigDecimal.ZERO;
+        BigDecimal cogsReversed = BigDecimal.ZERO;
+        boolean returnCostsComplete = true;
+        if (saleReturns != null) {
+            List<Object[]> returnRows = saleReturns.settledSummary(owner.shopId(), from, to);
+            if (!returnRows.isEmpty()) {
+                Object[] ret = returnRows.get(0);
+                refundedSubtotal = decimal(ret[0]);
+                refundedDiscount = decimal(ret[1]);
+                refundedTotal = decimal(ret[3]);
+                cogsReversed = decimal(ret[4]);
+                long returnCount = number(ret[5]);
+                long knownReturnCostCount = number(ret[6]);
+                returnCostsComplete = returnCount == knownReturnCostCount;
+            }
+        }
+
+        boolean costsComplete = saleCostsComplete && returnCostsComplete;
+        BigDecimal grossRevenueExTaxDiscount = decimal(summary[0]).subtract(decimal(summary[1]));
+        BigDecimal netReturnExTaxDiscount = refundedSubtotal.subtract(refundedDiscount);
+        BigDecimal revenueExcludingTaxAndDiscount = grossRevenueExTaxDiscount.subtract(netReturnExTaxDiscount);
+        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]).subtract(cogsReversed) : null;
         BigDecimal grossProfit = costsComplete ? revenueExcludingTaxAndDiscount.subtract(costOfGoodsSold) : null;
         BigDecimal margin = costsComplete && revenueExcludingTaxAndDiscount.signum() != 0
                 ? grossProfit.multiply(new BigDecimal("100")).divide(revenueExcludingTaxAndDiscount, 2,
@@ -62,14 +101,28 @@ public class ReportsService {
                         PageRequest.of(0, 20)).stream()
                 .map(row -> new ReportsResponse.ProductSales(((Number) row[0]).longValue(), row[1].toString(),
                         row[2] == null ? "" : row[2].toString(), decimal(row[3]), decimal(row[4]))).toList();
+
+        Map<Long, Object[]> returnsByProduct = new LinkedHashMap<>();
+        if (saleReturnItems != null) {
+            for (Object[] rRow : saleReturnItems.settledByProduct(owner.shopId(), from, to)) {
+                returnsByProduct.put(((Number) rRow[0]).longValue(), rRow);
+            }
+        }
         List<ReportsResponse.ProductProfitability> productProfitability = saleItems.profitabilityByProduct(
                         owner.shopId(), from, to, PageRequest.of(0, 20)).stream()
                 .map(row -> {
-                    boolean productCostsComplete = number(row[6]) == number(row[7]);
-                    BigDecimal productCost = productCostsComplete ? decimal(row[5]) : null;
-                    BigDecimal lineRevenue = decimal(row[4]);
-                    return new ReportsResponse.ProductProfitability(((Number) row[0]).longValue(),
-                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]),
+                    Long productId = ((Number) row[0]).longValue();
+                    Object[] retRow = returnsByProduct.get(productId);
+                    boolean saleProductCostsComplete = number(row[6]) == number(row[7]);
+                    boolean retProductCostsComplete = retRow == null || number(retRow[4]) == number(retRow[5]);
+                    boolean productCostsComplete = saleProductCostsComplete && retProductCostsComplete;
+                    BigDecimal retQty = retRow == null ? BigDecimal.ZERO : decimal(retRow[1]);
+                    BigDecimal retNetRev = retRow == null ? BigDecimal.ZERO : decimal(retRow[2]);
+                    BigDecimal retCogs = retRow == null ? BigDecimal.ZERO : decimal(retRow[3]);
+                    BigDecimal productCost = productCostsComplete ? decimal(row[5]).subtract(retCogs) : null;
+                    BigDecimal lineRevenue = decimal(row[4]).subtract(retNetRev);
+                    return new ReportsResponse.ProductProfitability(productId,
+                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]).subtract(retQty),
                             lineRevenue, productCost,
                             productCostsComplete ? lineRevenue.subtract(productCost) : null);
                 }).toList();
@@ -89,11 +142,11 @@ public class ReportsService {
                 .map(row -> new ReportsResponse.SupplierPurchases(row[0].toString(), decimal(row[1]), number(row[2])))
                 .toList();
         return new ReportsResponse(from, to,
-                new ReportsResponse.Sales(decimal(summary[3]), number(summary[4]), dailySales, payments, bestSellers),
+                new ReportsResponse.Sales(decimal(summary[3]).subtract(refundedTotal), number(summary[4]), dailySales, payments, bestSellers),
                 new ReportsResponse.Purchases(expenditure, purchases.countForReport(owner.shopId(),
                         PurchaseStatus.CANCELLED, from, to), dailyPurchases, supplierPurchases),
                 costsComplete, costsComplete ? null
-                        : "One or more sold lines in this range predate cost snapshots or have no recorded purchase cost; gross profit and margin are unavailable.",
+                        : "One or more sold or returned lines in this range predate cost snapshots or have no recorded purchase cost; gross profit and margin are unavailable.",
                 new ReportsResponse.ProfitAndLoss(revenueExcludingTaxAndDiscount, costOfGoodsSold, grossProfit,
                         margin, productProfitability));
     }

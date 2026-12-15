@@ -52,6 +52,12 @@ public class SaleItem {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 4)
     private BigDecimal quantity;
 
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "returned_quantity", nullable = false, precision = 19, scale = 4)
+    private BigDecimal returnedQuantity = BigDecimal.ZERO.setScale(4);
+
     @NotBlank
     @Size(max = 32)
     @Column(name = "unit", nullable = false, length = 32)
@@ -147,6 +153,21 @@ public class SaleItem {
 
     public BigDecimal getQuantity() {
         return quantity;
+    }
+
+    public BigDecimal getReturnedQuantity() {
+        return returnedQuantity == null ? BigDecimal.ZERO : returnedQuantity;
+    }
+
+    public void addReturnedQuantity(BigDecimal delta) {
+        if (delta == null || delta.signum() <= 0) {
+            throw new IllegalArgumentException("Returned quantity must be positive.");
+        }
+        BigDecimal updated = getReturnedQuantity().add(delta);
+        if (updated.compareTo(quantity) > 0) {
+            throw new IllegalArgumentException("Returned quantity cannot exceed original sold quantity.");
+        }
+        this.returnedQuantity = updated;
     }
 
     public String getUnit() {

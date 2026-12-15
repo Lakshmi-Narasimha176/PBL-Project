@@ -25,6 +25,11 @@ public class SaleItemCostAllocation {
         this.shopId = shopId; this.saleItemId = saleItemId; this.inventoryBatchId = inventoryBatchId;
         this.allocatedQuantity = allocatedQuantity; this.unitCost = unitCost; this.costSource = costSource;
     }
+    public Long getId() { return id; }
+    public Long getShopId() { return shopId; }
+    public Long getSaleItemId() { return saleItemId; }
+    public Long getInventoryBatchId() { return inventoryBatchId; }
     public BigDecimal getAllocatedQuantity() { return allocatedQuantity; }
     public BigDecimal getUnitCost() { return unitCost; }
+    public String getCostSource() { return costSource; }
 }

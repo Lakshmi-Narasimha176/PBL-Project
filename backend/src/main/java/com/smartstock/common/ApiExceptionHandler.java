@@ -14,7 +14,10 @@ import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
 import com.smartstock.purchases.DuplicateInvoiceException;
+import com.smartstock.sales.IdempotencyConflictException;
+import com.smartstock.sales.InvalidReturnException;
 import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.ReturnNotFoundException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
@@ -117,6 +120,21 @@ public class ApiExceptionHandler {
     @ExceptionHandler(SaleNotFoundException.class)
     ResponseEntity<ProblemDetail> handleSaleNotFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,"Sale not found","The requested sale was not found.","SALE_NOT_FOUND"));
+    }
+    @ExceptionHandler(InvalidReturnException.class)
+    ResponseEntity<ProblemDetail> handleInvalidReturn(InvalidReturnException exception) {
+        return ResponseEntity.badRequest().body(problem(
+                HttpStatus.BAD_REQUEST, "Invalid return or refund", exception.getMessage(), "INVALID_RETURN"));
+    }
+    @ExceptionHandler(ReturnNotFoundException.class)
+    ResponseEntity<ProblemDetail> handleReturnNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(
+                HttpStatus.NOT_FOUND, "Return not found", "The requested sale return was not found.", "RETURN_NOT_FOUND"));
+    }
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT, "Idempotency key conflict", exception.getMessage(), "IDEMPOTENCY_CONFLICT"));
     }
     @ExceptionHandler(AiIntegrationException.class)
     ResponseEntity<ProblemDetail> handleAiUnavailable(AiIntegrationException exception) {

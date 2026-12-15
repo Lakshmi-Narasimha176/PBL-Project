@@ -12,8 +12,12 @@ import com.smartstock.entities.MarketSyncLog;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Purchase;
 import com.smartstock.entities.PurchaseItem;
+import com.smartstock.entities.QuarantinedInventory;
+import com.smartstock.entities.RefundTransaction;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
+import com.smartstock.entities.SaleReturn;
+import com.smartstock.entities.SaleReturnItem;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.entities.StockMovement;
@@ -38,7 +42,11 @@ class RepositoryQueryMappingTest {
                 new RepositoryEntity(MarketPriceRepository.class, MarketPrice.class, true),
                 new RepositoryEntity(MarketBulletinRepository.class, MarketBulletin.class, true),
                 new RepositoryEntity(MarketPricePredictionRepository.class, MarketPricePrediction.class, true),
-                new RepositoryEntity(MarketSyncLogRepository.class, MarketSyncLog.class, true));
+                new RepositoryEntity(MarketSyncLogRepository.class, MarketSyncLog.class, true),
+                new RepositoryEntity(SaleReturnRepository.class, SaleReturn.class, true),
+                new RepositoryEntity(SaleReturnItemRepository.class, SaleReturnItem.class, true),
+                new RepositoryEntity(QuarantinedInventoryRepository.class, QuarantinedInventory.class, true),
+                new RepositoryEntity(RefundTransactionRepository.class, RefundTransaction.class, true));
 
         for (RepositoryEntity repository : repositories) {
             for (Method method : repository.repositoryType().getDeclaredMethods()) {

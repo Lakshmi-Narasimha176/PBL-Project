@@ -17,6 +17,10 @@ public interface InventoryBatchRepository extends Repository<InventoryBatch, Lon
             LocalDate expiryDate, java.math.BigDecimal quantity);
     List<InventoryBatch> findAllByShop_IdAndQuantityGreaterThan(Long shopId, java.math.BigDecimal quantity);
     Optional<InventoryBatch> findByShop_IdAndPurchaseItemId(Long shopId, Long purchaseItemId);
+    Optional<InventoryBatch> findByShop_IdAndId(Long shopId, Long id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select batch from InventoryBatch batch where batch.shop.id = :shopId and batch.id = :batchId")
+    Optional<InventoryBatch> lockByShopIdAndBatchId(@Param("shopId") Long shopId, @Param("batchId") Long batchId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select batch from InventoryBatch batch where batch.shop.id = :shopId "
             + "and batch.product.id = :productId order by case when batch.expiryDate is null then 1 else 0 end, "
