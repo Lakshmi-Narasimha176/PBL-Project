@@ -25,7 +25,7 @@ public final class ReturnDtos {
             @Size(max = 120) String externalReference,
             @Size(max = 128) String idempotencyKey,
             Boolean settleImmediately,
-            @Valid List<ItemRequest> items) {
+            List<@Valid ItemRequest> items) {
 
         public record ItemRequest(
                 @NotNull Long saleItemId,

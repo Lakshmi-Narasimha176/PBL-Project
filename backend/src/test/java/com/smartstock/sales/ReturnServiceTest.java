@@ -119,28 +119,28 @@ class ReturnServiceTest {
         when(movements.sumQuantityByShopAndProduct(eq(100L), any())).thenReturn(new BigDecimal("10.0000"));
 
         AtomicLong ids = new AtomicLong(1);
-        when(saleReturns.save(any())).thenAnswer(inv -> {
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturn r = inv.getArgument(0);
             if (r.getId() == null) ReflectionTestUtils.setField(r, "id", ids.getAndIncrement());
             return r;
-        });
-        when(saleReturnItems.save(any())).thenAnswer(inv -> {
+        }).when(saleReturns).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturnItem item = inv.getArgument(0);
             if (item.getId() == null) ReflectionTestUtils.setField(item, "id", ids.getAndIncrement());
             return item;
-        });
-        when(returnBatchAllocations.save(any())).thenAnswer(inv -> {
+        }).when(saleReturnItems).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturnBatchAllocation a = inv.getArgument(0);
             if (a.getId() == null) ReflectionTestUtils.setField(a, "id", ids.getAndIncrement());
             return a;
-        });
-        when(refundTransactions.save(any())).thenAnswer(inv -> {
+        }).when(returnBatchAllocations).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             RefundTransaction tx = inv.getArgument(0);
             if (tx.getId() == null) ReflectionTestUtils.setField(tx, "id", ids.getAndIncrement());
             return tx;
-        });
-        when(quarantinedInventory.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(saleItems.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        }).when(refundTransactions).save(any());
+        org.mockito.Mockito.doAnswer(inv -> inv.getArgument(0)).when(quarantinedInventory).save(any());
+        org.mockito.Mockito.doAnswer(inv -> inv.getArgument(0)).when(saleItems).save(any());
 
         service = new ReturnService(sales, saleItems, saleCostAllocations, saleReturns, saleReturnItems,
                 returnBatchAllocations, quarantinedInventory, refundTransactions, products, batches, movements, notifications);
@@ -156,18 +156,18 @@ class ReturnServiceTest {
                 .thenAnswer(inv -> storedReturnItems.stream().filter(i -> i.getSaleItem().getId().equals(1001L)).toList());
         when(saleReturnItems.findAllByShop_IdAndSaleItem_IdAndSaleReturn_StatusNot(eq(100L), eq(1002L), eq(SaleReturn.ReturnStatus.REJECTED)))
                 .thenAnswer(inv -> storedReturnItems.stream().filter(i -> i.getSaleItem().getId().equals(1002L)).toList());
-        when(saleReturns.save(any())).thenAnswer(inv -> {
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturn r = inv.getArgument(0);
             if (r.getId() == null) ReflectionTestUtils.setField(r, "id", (long) (storedReturns.size() + 1));
             if (!storedReturns.contains(r)) storedReturns.add(r);
             return r;
-        });
-        when(saleReturnItems.save(any())).thenAnswer(inv -> {
+        }).when(saleReturns).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturnItem item = inv.getArgument(0);
             if (item.getId() == null) ReflectionTestUtils.setField(item, "id", (long) (storedReturnItems.size() + 10));
             if (!storedReturnItems.contains(item)) storedReturnItems.add(item);
             return item;
-        });
+        }).when(saleReturnItems).save(any());
 
         // Partial 1: Return riceLine (33.33 of 99.99)
         ReturnDtos.SaleReturnResponse part1 = service.createReturn(OWNER, 501L,
@@ -335,24 +335,24 @@ class ReturnServiceTest {
         List<SaleReturnItem> storedReturnItems = new ArrayList<>();
         RefundTransaction[] storedTx = new RefundTransaction[1];
 
-        when(saleReturns.save(any())).thenAnswer(inv -> {
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturn r = inv.getArgument(0);
             if (r.getId() == null) ReflectionTestUtils.setField(r, "id", 900L);
             if (!storedReturns.contains(r)) storedReturns.add(r);
             return r;
-        });
-        when(saleReturnItems.save(any())).thenAnswer(inv -> {
+        }).when(saleReturns).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             SaleReturnItem i = inv.getArgument(0);
             if (i.getId() == null) ReflectionTestUtils.setField(i, "id", 910L);
             if (!storedReturnItems.contains(i)) storedReturnItems.add(i);
             return i;
-        });
-        when(refundTransactions.save(any())).thenAnswer(inv -> {
+        }).when(saleReturnItems).save(any());
+        org.mockito.Mockito.doAnswer(inv -> {
             RefundTransaction tx = inv.getArgument(0);
             if (tx.getId() == null) ReflectionTestUtils.setField(tx, "id", 920L);
             storedTx[0] = tx;
             return tx;
-        });
+        }).when(refundTransactions).save(any());
         when(saleReturns.lockByShopIdAndReturnId(100L, 900L)).thenAnswer(inv -> Optional.of(storedReturns.getFirst()));
         when(saleReturns.findByShop_IdAndId(100L, 900L)).thenAnswer(inv -> Optional.of(storedReturns.getFirst()));
         when(saleReturnItems.findAllByShop_IdAndSaleReturn_IdOrderByIdAsc(100L, 900L)).thenReturn(storedReturnItems);
@@ -377,7 +377,7 @@ class ReturnServiceTest {
         ReturnDtos.SaleReturnResponse rejected = service.reject(OWNER, 900L, new ReturnDtos.RejectReturnRequest("No receipt"));
         assertEquals(SaleReturn.ReturnStatus.REJECTED, rejected.status());
         assertEquals("No receipt", rejected.rejectionReason());
-        assertEquals(BigDecimal.ZERO, riceLine.getReturnedQuantity());
+        assertEquals(0, riceLine.getReturnedQuantity().compareTo(BigDecimal.ZERO));
 
         // Because rejected is excluded, another valid return on riceLine can now succeed & settle!
         when(saleReturnItems.findAllByShop_IdAndSaleItem_IdAndSaleReturn_StatusNot(100L, 1001L, SaleReturn.ReturnStatus.REJECTED))

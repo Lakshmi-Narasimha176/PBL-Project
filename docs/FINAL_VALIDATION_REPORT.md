@@ -1,5 +1,11 @@
 # Final validation report
 
+## Returns and refunds validation update (2026-12-15)
+
+The current checkout already contained V27 plus shop-scoped return/refund APIs and transactional service logic. This pass added V28 composite tenant foreign keys for owner, batch, and original sale-cost allocation references, along with amount and disposition quantity checks. The Flyway schema assertion now expects V28 and checks the return/refund tables and tenant constraints. A separate opt-in MySQL test migrates a disposable schema from V24 through current, seeds a sale-cost allocation, and checks that allocation history survives the upgrade and that a cross-tenant owner reference is rejected. The MySQL integration suite also now includes a settlement failure rollback case.
+
+Validation on this checkout: full backend suite **178 run, 0 failed, 25 skipped**; focused return service, controller, and repository tests passed. MySQL fresh-schema, V24 upgrade, concurrency, and rollback cases were skipped because `SMARTSTOCK_MYSQL_INTEGRATION` and the dedicated migration-test connection settings are not configured. Therefore migration SQL and DB-enforced behavior have test coverage defined, but were not executed against MySQL in this pass. No payment processor is connected; `SETTLED` records the shop's refund confirmation and payment reference.
+
 ## 2026-12-15 implementation pass
 
 This pass started from a clean `main` checkout at `53ec68fa14add0278d74927ccf029b70dcbc989c`; this differs from the older requested baseline `f785a6c5…`. Existing edits were preserved. No commit, merge, push, deployment, or production database migration was performed.

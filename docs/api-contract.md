@@ -67,6 +67,19 @@ All sales routes require a bearer token. The shop scope always comes from the au
 
 Invalid request values return `400` (`VALIDATION_ERROR` or `INVALID_SALE`); missing or foreign products return `404` (`PRODUCT_NOT_FOUND`); insufficient stock returns `409` (`INSUFFICIENT_STOCK`). Missing or foreign sale IDs return `404` (`SALE_NOT_FOUND`). Unauthenticated calls return `401`. Transaction failures roll back the sale, lines, and movements together.
 
+### Sales returns and refunds
+
+Return endpoints require the authenticated shop owner. Sale and return IDs are always resolved with the principal's shop ID; foreign-shop IDs are reported as not found.
+
+- `POST /api/v1/sales/{saleId}/returns` accepts either `fullReturn: true` or item rows (`saleItemId`, positive `quantity`, optional condition), plus a required reason. `Idempotency-Key` may be provided as a header or in the body. The server calculates line gross, proportional discount, tax, and refund total from the persisted sale; submitted refund amounts are not accepted. Returns default to immediate settlement. Set `settleImmediately: false` to persist a pending request for later approval/rejection/settlement.
+- Conditions are `SALEABLE`, `DAMAGED`, `EXPIRED`, or `NON_SALEABLE`. Only saleable stock with a non-expired original lot is restored to inventory; other units are recorded in quarantine. Each return records the original sale-lot allocation and cost evidence where available.
+- `GET /api/v1/sales/{saleId}/returns` lists a sale's return history. `GET /api/v1/returns?status=PENDING` lists shop returns; `GET /api/v1/returns/{returnId}` fetches one return. `POST /api/v1/returns/{returnId}/approve`, `/reject` (reason required), and `/settle` advance a pending/approved return. `GET /api/v1/refunds?status=SETTLED&saleId=...` lists refund audit transactions; `GET /api/v1/quarantined-stock` lists quarantined returned inventory.
+- Sale-row write locks serialize return reservations and settlement; a shop-scoped unique idempotency key prevents duplicate requests. All writes occur in one Spring transaction, so a persistence failure rolls back refund, return, stock, and movement records together.
+- A `409 IDEMPOTENCY_CONFLICT` means a key was reused with a different request. Invalid or over-return quantities/state transitions return `400`; missing or foreign sale/return IDs return `404`.
+- `SETTLED` is the shop's recorded confirmation that the refund was paid. The API stores payment method and optional external reference; it does not call a payment gateway or initiate a transfer.
+
+For a fresh MySQL schema, set `SMARTSTOCK_MYSQL_INTEGRATION=true` and the `SMARTSTOCK_TEST_DB_*` variables, then run `mvn -f backend/pom.xml -Dtest=FlywayMySqlIntegrationTest test`; it validates the current schema version. The separate V24 upgrade test requires a disposable MySQL account that can create and drop databases: set `SMARTSTOCK_MYSQL_MIGRATION_UPGRADE=true` and `SMARTSTOCK_MIGRATION_TEST_HOST`, `SMARTSTOCK_MIGRATION_TEST_PORT`, `SMARTSTOCK_MIGRATION_TEST_USERNAME`, and `SMARTSTOCK_MIGRATION_TEST_PASSWORD`, then run `mvn -f backend/pom.xml -Dtest=ReturnsMigrationUpgradeMySqlTest test`. It migrates a UUID-named temporary schema from V24 through current and removes that schema afterward.
+
 ## Purchases and dashboard
 
 All purchase, supplier, and dashboard routes require a bearer token. Shop ownership is resolved from `ShopOwnerPrincipal`; client-provided shop IDs are not accepted.

@@ -1,6 +1,7 @@
 package com.smartstock.sales;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
 @ActiveProfiles("mysql-test")
@@ -53,6 +55,7 @@ class ReturnsMySqlIntegrationTest {
     @Autowired private SaleItemRepository saleItems;
     @Autowired private RefundTransactionRepository refundTransactions;
     @Autowired private QuarantinedInventoryRepository quarantinedInventory;
+    @Autowired private JdbcTemplate jdbc;
 
     @Test
     void concurrentReturnRequestsSerializeUnderLockWithoutOverRefunding() throws Exception {
@@ -117,5 +120,42 @@ class ReturnsMySqlIntegrationTest {
         assertEquals(0, movements.sumQuantityByShopAndProduct(shop.getId(), product.getId())
                 .compareTo(new BigDecimal("5.0000")));
         assertEquals(1, refundTransactions.findAllByShop_IdAndSale_IdOrderByRecordedAtDescIdDesc(shop.getId(), sale.id()).size());
+    }
+
+    @Test
+    void settlementFailureRollsBackReturnRefundAndStockChanges() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Shop shop = shops.save(new Shop("Rollback " + suffix, "Main"));
+        ShopOwner owner = owners.saveAndFlush(new ShopOwner(shop, "Owner " + suffix,
+                "rollback-" + suffix + "@example.test", "hash"));
+        ShopOwnerPrincipal principal = new ShopOwnerPrincipal(owner.getId(), shop.getId());
+        Product product = products.save(new Product(shop, "Oil " + suffix, "OIL-" + suffix, "Grocery", "litre",
+                new BigDecimal("80.0000"), new BigDecimal("100.0000"), new BigDecimal("1.0000")));
+        movements.save(new StockMovement(shop, product, StockMovementType.OPENING,
+                new BigDecimal("3.0000"), "litre", null, null, "Opening stock"));
+        InventoryBatch batch = batches.save(new InventoryBatch(shop, product, null, "RB-" + suffix,
+                LocalDate.now().plusDays(60), new BigDecimal("3.0000"), new BigDecimal("80.0000")));
+        SaleResponse sale = salesService.create(principal, new SaleRequest(
+                List.of(new SaleRequest.Item(product.getId(), new BigDecimal("1.0000"), new BigDecimal("100.0000"))),
+                BigDecimal.ZERO, BigDecimal.ZERO, "CASH"));
+        SaleItem line = saleItems.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(shop.getId(), sale.id()).getFirst();
+
+        // Settlement computes the shop's local date after audit rows are written. An invalid
+        // timezone forces a runtime persistence-workflow failure and exercises transaction rollback.
+        jdbc.update("UPDATE shops SET timezone = ? WHERE id = ?", "Invalid/Timezone", shop.getId());
+        ReturnDtos.CreateReturnRequest request = new ReturnDtos.CreateReturnRequest(false, null,
+                "Rollback validation", null, "CASH", null, null, true,
+                List.of(new ReturnDtos.CreateReturnRequest.ItemRequest(line.getId(), new BigDecimal("1.0000"),
+                        SaleReturnItem.ReturnCondition.SALEABLE)));
+
+        assertThrows(java.time.DateTimeException.class, () -> returnService.createReturn(principal, sale.id(), request, null));
+
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale_returns WHERE shop_id = ?", Integer.class, shop.getId()));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM refund_transactions WHERE shop_id = ?", Integer.class, shop.getId()));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale_return_items WHERE shop_id = ?", Integer.class, shop.getId()));
+        assertEquals(0, saleItems.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(shop.getId(), sale.id())
+                .getFirst().getReturnedQuantity().compareTo(BigDecimal.ZERO));
+        assertEquals(0, batches.findByShop_IdAndId(shop.getId(), batch.getId()).orElseThrow().getQuantity()
+                .compareTo(new BigDecimal("2.0000")));
     }
 }
