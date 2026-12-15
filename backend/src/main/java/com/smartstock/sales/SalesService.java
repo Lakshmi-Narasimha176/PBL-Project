@@ -85,10 +85,10 @@ public class SalesService {
         List<SaleResponse.Item> responseItems=new ArrayList<>(); int line=1;
         for (SaleRequest.Item input:request.items()) {
             Product product=locked.get(input.productId());
-            deductFefo(batchesByProduct.get(product.getId()), input.quantity(), product);
+            BigDecimal actualUnitCost = deductFefo(batchesByProduct.get(product.getId()), input.quantity(), product);
             BigDecimal lineTotal=lineTotal(input);
             SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),
-                    input.unitPrice(),lineTotal,product.getPurchasePrice()));
+                    input.unitPrice(),lineTotal,actualUnitCost));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
             responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
@@ -96,19 +96,33 @@ public class SalesService {
                 notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
         return response(sale,responseItems);
     }
-    private static void deductFefo(List<InventoryBatch> productBatches, BigDecimal soldQuantity, Product product) {
-        if (productBatches == null || productBatches.isEmpty()) return;
+    private static BigDecimal deductFefo(List<InventoryBatch> productBatches, BigDecimal soldQuantity, Product product) {
+        if (productBatches == null || productBatches.isEmpty()) return product.getPurchasePrice();
         LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
         BigDecimal remaining = soldQuantity;
+        BigDecimal totalCost = BigDecimal.ZERO;
+        BigDecimal trackedTaken = BigDecimal.ZERO;
         for (InventoryBatch batch : productBatches) {
             if (batch.getExpiryDate().isBefore(today) || batch.getQuantity().signum() <= 0) continue;
             BigDecimal allocated = batch.getQuantity().min(remaining);
             if (allocated.signum() > 0) {
+                if (batch.getUnitCost() == null) {
+                    throw new IllegalStateException("Batch cost is missing; sale was not completed.");
+                }
                 batch.removeQuantity(allocated);
+                totalCost = totalCost.add(allocated.multiply(batch.getUnitCost()));
+                trackedTaken = trackedTaken.add(allocated);
                 remaining = remaining.subtract(allocated);
             }
-            if (remaining.signum() == 0) return;
+            if (remaining.signum() == 0) break;
         }
+        if (remaining.signum() > 0) {
+            if (product.getPurchasePrice() == null) {
+                throw new IllegalStateException("Legacy unbatched stock has no catalogue cost; sale was not completed.");
+            }
+            totalCost = totalCost.add(remaining.multiply(product.getPurchasePrice()));
+        }
+        return totalCost.divide(soldQuantity, 4, RoundingMode.HALF_UP);
     }
     @Transactional(readOnly=true)
     public Page<SaleResponse> list(ShopOwnerPrincipal owner, Instant from, Instant to, Pageable pageable) {

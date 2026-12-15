@@ -1,4 +1,4 @@
-# SmartStock 2.0 — CAPI AI Integration
+# SmartStock
 
 Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procurement Intelligence (CAPI).
 

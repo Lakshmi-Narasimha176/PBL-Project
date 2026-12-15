@@ -242,7 +242,8 @@ public class PurchaseService {
                 if (requestItem != null && requestItem.expiryDate() != null && batches != null) {
                     InventoryBatch batch = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId())
                             .orElseGet(() -> new InventoryBatch(purchase.getShop(), product, item.getId(),
-                                    requestItem.batchNumber(), requestItem.expiryDate(), BigDecimal.ZERO));
+                                    requestItem.batchNumber(), requestItem.expiryDate(), BigDecimal.ZERO,
+                                    receivedUnitCost(item)));
                     batch.addQuantity(delta);
                     batches.save(batch);
                 }
@@ -515,6 +516,11 @@ public class PurchaseService {
 
     private static BigDecimal round(BigDecimal value) {
         return value.setScale(4, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal receivedUnitCost(PurchaseItem item) {
+        BigDecimal net = item.getUnitCost().multiply(item.getQuantity()).subtract(item.getDiscountAmount());
+        return net.divide(item.getQuantity(), 4, RoundingMode.HALF_UP);
     }
 
     private record PurchaseTotals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal total) {
