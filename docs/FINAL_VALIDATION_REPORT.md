@@ -378,3 +378,25 @@ The implementation review confirms the festival importer consumes one candidate 
 Targeted software checks on this branch: `mvn -Dtest=IndianFestivalCalendarSchedulerTest test` — **2 passed, 0 failed, 0 skipped**; `python -m pytest tests/test_market_price.py tests/test_forecast.py -q` — **13 passed**. These verify scheduler parsing/matching and forecast behavior only; no calendar authority comparison or commercial accuracy is implied. Maven printed unauthenticated private-feed metadata warnings, but dependency resolution and the requested test completed successfully.
 
 No production or forecast accuracy claim is made. Field validation remains blocked until participating retailers provide authorized anonymized sales, stock availability, event and procurement outcomes, and comparable dated market prices with source/market/unit provenance.
+
+## V24 isolated MySQL accounting verification — 2026-12-15
+
+Docker was invoked using the previously verified executable path. One temporary `mysql:8.0` container ran MySQL 8.0.46 and published port 33308 only on `127.0.0.1`. Ports 3306 and 3307 were free; the existing Windows MySQL service was not started or changed. The `mysql-test` profile targets `smartstock_test` and obtains host, port, username and password from `SMARTSTOCK_TEST_DB_HOST`, `SMARTSTOCK_TEST_DB_PORT`, `SMARTSTOCK_TEST_DB_USERNAME`, and `SMARTSTOCK_TEST_DB_PASSWORD`. Test-only values were used; no development or production database credentials were used.
+
+The blank `smartstock_test` schema successfully applied Flyway V1–V24, and the Spring/JPA context validated the migrated schema. A separately provisioned `smartstock_v23` schema was migrated from blank through V23 and then upgraded with V24. Both schemas reported V24 after verification. The V23 migration test resets only this dedicated test schema so it can be rerun against the same isolated service.
+
+| Suite | Command/configuration | Result |
+|---|---|---|
+| Spring Boot full backend suite | `mvn -q test`; MySQL and live AI gates enabled; isolated MySQL at `127.0.0.1:33308`; FastAPI at `127.0.0.1:8000` | **166 passed, 0 failed, 0 errors, 0 skipped.** |
+| Flyway database integration | Included in full suite; blank-database V1–V24 and V23→V24 paths | **2 passed.** |
+| Sales allocation integration | Included in full suite; mixed-cost FEFO, partial batch consumption, legacy unknown cost, concurrent sales, and allocation-write rollback | **8 passed.** |
+| Reports MySQL integration | Included in full suite; known-cost reconciliation and unknown COGS behavior | **2 passed.** Unknown cost remained unavailable/null, not zero. |
+| Live FastAPI integration | Included in full suite with an integration-only service token | **3 passed.** FastAPI health and authenticated status both returned HTTP 200 before the run. |
+
+The first migration attempt revealed that MySQL requires a composite `(shop_id, id)` index on `inventory_batches` for V24's tenant-scoped foreign key. V24 now adds that index before creating the allocation table. Full application context startup then exposed two constructors marked as required autowiring on `SalesService`; the obsolete annotation was removed so Spring injects the constructor with the allocation repository. Both fixes were followed by the successful full-suite run.
+
+The final suite verified persisted batch IDs, quantities and unit costs. Selling six units consumed two units at cost 3 and four at cost 5, persisted weighted unit cost 4.3333, and left the expected remainder. A legacy unbatched sale retained null COGS. A controlled second-allocation persistence exception rolled back the sale, lines, ledger movement, allocation writes and batch quantities. Two simultaneous six-unit sales against ten units produced exactly one completed sale and four units remaining. Reports kept unknown COGS unavailable.
+
+After verification, the temporary MySQL container and local FastAPI process were stopped and removed. The only schemas were the isolated test schemas created inside that container; the normal development database and production data were not touched.
+
+**Accounting milestone status: incomplete.** The database migration and sale-allocation checks passed, but the repository still has no sale returns/refunds workflow to define restocking eligibility, preserve/reverse original allocation COGS, and account for damaged or expired returns. Cross-client React/JavaFX purchase-to-stock and sale-to-stock verification was not part of this run. These gaps are not represented as verified.

@@ -33,7 +33,6 @@ public class SalesService {
             StockMovementRepository movements, NotificationService notifications) {
         this(products, sales, items, movements, notifications, null, null);
     }
-    @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches) {
         this(products, sales, items, movements, notifications, batches, null);

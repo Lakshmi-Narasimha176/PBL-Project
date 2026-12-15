@@ -1,6 +1,7 @@
 package com.smartstock;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,11 +10,13 @@ import java.util.List;
 import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.test.context.ActiveProfiles;
 
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
@@ -40,7 +43,8 @@ class FlywayMySqlIntegrationTest {
             "market_price_predictions",
             "market_sync_logs",
             "invoice_documents",
-            "supplier_product_quotes");
+            "supplier_product_quotes",
+            "sale_batch_allocations");
 
     @Autowired
     private Flyway flyway;
@@ -48,12 +52,21 @@ class FlywayMySqlIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
+
+    @Value("${spring.datasource.username}")
+    private String datasourceUsername;
+
+    @Value("${spring.datasource.password}")
+    private String datasourcePassword;
+
     @Test
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("22", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22"),
+        assertEquals("24", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -65,7 +78,7 @@ class FlywayMySqlIntegrationTest {
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
                         + "'market_prices', 'market_bulletins', 'market_price_predictions', 'market_sync_logs', "
-                        + "'invoice_documents', 'supplier_product_quotes')",
+                        + "'invoice_documents', 'supplier_product_quotes', 'sale_batch_allocations')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -171,7 +184,7 @@ class FlywayMySqlIntegrationTest {
                         + "AND table_name = 'inventory_batches'",
                 String.class);
         assertEquals(Set.of("id", "shop_id", "product_id", "purchase_item_id", "batch_number", "expiry_date",
-                "quantity", "created_at"), Set.copyOf(batchColumns));
+                "quantity", "unit_cost", "created_at"), Set.copyOf(batchColumns));
         List<String> batchIndexes = jdbcTemplate.queryForList(
                 "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = DATABASE() "
                         + "AND table_name = 'inventory_batches'",
@@ -193,5 +206,52 @@ class FlywayMySqlIntegrationTest {
                 String.class);
         assertEquals(Set.of("shop_category", "phone_number", "city", "state", "pin_code"),
                 Set.copyOf(shopProfileColumns));
+
+        Set<String> allocationColumns = Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'sale_batch_allocations'",
+                String.class));
+        assertEquals(Set.of("id", "shop_id", "sale_item_id", "inventory_batch_id", "quantity", "unit_cost",
+                "allocation_type", "created_at"), allocationColumns);
+    }
+
+    @Test
+    void aV23DatabaseUpgradesToV24() {
+        String v23Url = datasourceUrl.replace("/smartstock_test?", "/smartstock_v23?");
+        assertNotEquals(datasourceUrl, v23Url, "test profile must point at the isolated smartstock_test schema");
+
+        // This is a dedicated, separately provisioned integration schema. Reset only this test schema
+        // so the V23 -> V24 path remains repeatable when the same MySQL container is reused.
+        Flyway.configure()
+                .dataSource(v23Url, datasourceUsername, datasourcePassword)
+                .locations("classpath:db/migration")
+                .cleanDisabled(false)
+                .load()
+                .clean();
+
+        Flyway v23 = Flyway.configure()
+                .dataSource(v23Url, datasourceUsername, datasourcePassword)
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("23"))
+                .load();
+        v23.migrate();
+        assertEquals("23", v23.info().current().getVersion().getVersion());
+
+        Flyway upgrade = Flyway.configure()
+                .dataSource(v23Url, datasourceUsername, datasourcePassword)
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("24"))
+                .load();
+        upgrade.migrate();
+        assertEquals("24", upgrade.info().current().getVersion().getVersion());
+
+        JdbcTemplate v23Jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                v23Url, datasourceUsername, datasourcePassword));
+        assertEquals(1, v23Jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'inventory_batches' AND column_name = 'unit_cost'", Integer.class));
+        assertEquals(1, v23Jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'sale_batch_allocations'", Integer.class));
     }
 }

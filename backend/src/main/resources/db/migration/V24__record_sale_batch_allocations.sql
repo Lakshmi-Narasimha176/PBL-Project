@@ -1,3 +1,8 @@
+-- MySQL requires a referenced composite key to have a matching index. The
+-- existing batch indexes cover shop/product and shop/expiry, but not shop/id.
+ALTER TABLE inventory_batches
+    ADD KEY ix_inventory_batches_shop_id (shop_id, id);
+
 CREATE TABLE sale_batch_allocations (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,

@@ -11,6 +11,10 @@ import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -48,6 +52,7 @@ class SalesMySqlIntegrationTest {
     @TestConfiguration
     static class MovementFailureHookConfig {
         static final ThreadLocal<Consumer<StockMovement>> BEFORE_SAVE = new ThreadLocal<>();
+        static final ThreadLocal<Consumer<SaleBatchAllocation>> BEFORE_ALLOCATION_SAVE = new ThreadLocal<>();
 
         @Bean
         static BeanPostProcessor stockMovementSaveHookPostProcessor() {
@@ -67,6 +72,33 @@ class SalesMySqlIntegrationTest {
                                     if (hook != null) {
                                         hook.accept(movement);
                                     }
+                                }
+                                try {
+                                    return method.invoke(delegate, args);
+                                } catch (InvocationTargetException ex) {
+                                    throw ex.getTargetException();
+                                }
+                            });
+                }
+            };
+        }
+
+        @Bean
+        static BeanPostProcessor saleBatchAllocationSaveHookPostProcessor() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (!(bean instanceof SaleBatchAllocationRepository delegate)) {
+                        return bean;
+                    }
+                    return Proxy.newProxyInstance(
+                            SaleBatchAllocationRepository.class.getClassLoader(),
+                            new Class<?>[] { SaleBatchAllocationRepository.class },
+                            (proxy, method, args) -> {
+                                if ("save".equals(method.getName()) && args != null && args.length == 1
+                                        && args[0] instanceof SaleBatchAllocation allocation) {
+                                    Consumer<SaleBatchAllocation> hook = BEFORE_ALLOCATION_SAVE.get();
+                                    if (hook != null) hook.accept(allocation);
                                 }
                                 try {
                                     return method.invoke(delegate, args);
@@ -131,19 +163,125 @@ class SalesMySqlIntegrationTest {
     void saleConsumesNonExpiredBatchesByFefoAndLeavesExpiredQuantityUntouched() {
         LocalDate today = LocalDate.now(java.time.ZoneId.of(shop.getTimezone()));
         InventoryBatch soon = batches.save(new InventoryBatch(shop, rice, null, "SOON",
-                today.plusDays(2), new BigDecimal("2.0000")));
+                today.plusDays(2), new BigDecimal("2.0000"), new BigDecimal("3.0000")));
         InventoryBatch later = batches.save(new InventoryBatch(shop, rice, null, "LATER",
-                today.plusDays(20), new BigDecimal("5.0000")));
+                today.plusDays(20), new BigDecimal("5.0000"), new BigDecimal("5.0000")));
         InventoryBatch expired = batches.save(new InventoryBatch(shop, rice, null, "EXPIRED",
                 today.minusDays(1), new BigDecimal("1.0000")));
 
-        salesService.create(owner, request(line(rice, "6", "3.50")));
+        SaleResponse sale = salesService.create(owner, request(line(rice, "6", "3.50")));
 
         assertBatchQuantity(soon.getId(), "0.0000");
         assertBatchQuantity(later.getId(), "1.0000");
         assertBatchQuantity(expired.getId(), "1.0000");
         assertDecimalEquals("4.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
                 "ledger stock after FEFO sale");
+        List<java.util.Map<String, Object>> recorded = jdbc.queryForList(
+                "SELECT a.quantity, a.unit_cost, a.allocation_type, b.id AS batch_id "
+                        + "FROM sale_batch_allocations a JOIN sale_items i ON i.id = a.sale_item_id "
+                        + "LEFT JOIN inventory_batches b ON b.id = a.inventory_batch_id "
+                        + "WHERE a.shop_id = ? AND i.sale_id = ? ORDER BY a.id",
+                shop.getId(), sale.id());
+        assertEquals(2, recorded.size(), "each FEFO batch portion must have its own persisted allocation");
+        assertDecimalEquals("2.0000", (BigDecimal) recorded.get(0).get("quantity"), "first batch allocation quantity");
+        assertDecimalEquals("3.0000", (BigDecimal) recorded.get(0).get("unit_cost"), "first batch allocation cost");
+        assertEquals("BATCH", recorded.get(0).get("allocation_type"));
+        assertEquals(soon.getId().longValue(), ((Number) recorded.get(0).get("batch_id")).longValue());
+        assertDecimalEquals("4.0000", (BigDecimal) recorded.get(1).get("quantity"), "second batch allocation quantity");
+        assertDecimalEquals("5.0000", (BigDecimal) recorded.get(1).get("unit_cost"), "second batch allocation cost");
+        BigDecimal saleCost = jdbc.queryForObject(
+                "SELECT unit_cost_at_sale FROM sale_items WHERE shop_id = ? AND sale_id = ?",
+                BigDecimal.class, shop.getId(), sale.id());
+        assertDecimalEquals("4.3333", saleCost, "weighted per-unit cost snapshot across batches");
+    }
+
+    @Test
+    void unbatchedLegacySalePersistsNullableCostAndDoesNotInventCogs() {
+        SaleResponse sale = salesService.create(owner, request(line(rice, "1", "3.50")));
+
+        List<java.util.Map<String, Object>> recorded = jdbc.queryForList(
+                "SELECT inventory_batch_id, quantity, unit_cost, allocation_type FROM sale_batch_allocations "
+                        + "WHERE shop_id = ? AND sale_item_id IN (SELECT id FROM sale_items WHERE shop_id = ? AND sale_id = ?)",
+                shop.getId(), shop.getId(), sale.id());
+        assertEquals(1, recorded.size());
+        assertNull(recorded.getFirst().get("inventory_batch_id"));
+        assertEquals("LEGACY", recorded.getFirst().get("allocation_type"));
+        assertDecimalEquals("1.0000", (BigDecimal) recorded.getFirst().get("quantity"), "legacy allocation quantity");
+        assertNull(recorded.getFirst().get("unit_cost"), "unknown legacy cost must remain unknown");
+        assertNull(jdbc.queryForObject("SELECT unit_cost_at_sale FROM sale_items WHERE shop_id = ? AND sale_id = ?",
+                BigDecimal.class, shop.getId(), sale.id()));
+    }
+
+    @Test
+    void allocationPersistenceFailureRollsBackSaleLedgerAndBatchQuantities() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of(shop.getTimezone()));
+        InventoryBatch soon = batches.save(new InventoryBatch(shop, rice, null, "ROLLBACK-SOON",
+                today.plusDays(1), new BigDecimal("2.0000"), new BigDecimal("2.0000")));
+        InventoryBatch later = batches.save(new InventoryBatch(shop, rice, null, "ROLLBACK-LATER",
+                today.plusDays(2), new BigDecimal("2.0000"), new BigDecimal("4.0000")));
+        long saleCount = countSales(shop);
+        long itemCount = countSaleItems(shop);
+        long movementCount = countSaleMovements(shop);
+        long allocationCount = countAllocations(shop);
+        AtomicInteger saves = new AtomicInteger();
+        MovementFailureHookConfig.BEFORE_ALLOCATION_SAVE.set(allocation -> {
+            if (saves.incrementAndGet() == 2) {
+                throw new DataIntegrityViolationException("simulated allocation persistence failure");
+            }
+        });
+        try {
+            assertThrows(DataIntegrityViolationException.class,
+                    () -> salesService.create(owner, request(line(rice, "3", "3.50"))));
+        } finally {
+            MovementFailureHookConfig.BEFORE_ALLOCATION_SAVE.remove();
+        }
+
+        assertEquals(2, saves.get(), "failure must occur after the first allocation write was attempted");
+        assertEquals(saleCount, countSales(shop));
+        assertEquals(itemCount, countSaleItems(shop));
+        assertEquals(movementCount, countSaleMovements(shop));
+        assertEquals(allocationCount, countAllocations(shop));
+        assertBatchQuantity(soon.getId(), "2.0000");
+        assertBatchQuantity(later.getId(), "2.0000");
+        assertDecimalEquals("10.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
+                "ledger quantity after allocation rollback");
+    }
+
+    @Test
+    void concurrentSalesAgainstTheSameStockCannotOversell() throws Exception {
+        long saleCount = countSales(shop);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> sellSix = () -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("sale start timed out");
+                try {
+                    salesService.create(owner, request(line(rice, "6", "3.50")));
+                    return true;
+                } catch (InsufficientStockException expected) {
+                    return false;
+                }
+            };
+            var first = pool.submit(sellSix);
+            var second = pool.submit(sellSix);
+            assertTrue(ready.await(10, TimeUnit.SECONDS), "both sales should be ready before release");
+            start.countDown();
+
+            int committed = (first.get(30, TimeUnit.SECONDS) ? 1 : 0)
+                    + (second.get(30, TimeUnit.SECONDS) ? 1 : 0);
+            assertEquals(1, committed, "only one six-unit sale may consume ten units of stock");
+            assertEquals(saleCount + 1, countSales(shop));
+            assertEquals(1, countSaleMovements(shop));
+            assertEquals(1, countAllocations(shop));
+            assertDecimalEquals("4.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
+                    "stock after serialized concurrent sales");
+        } finally {
+            start.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "sale workers should terminate");
+        }
     }
 
     @Test
@@ -239,6 +377,10 @@ class SalesMySqlIntegrationTest {
     private long countSaleMovements(Shop targetShop) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND movement_type = 'SALE'",
                 Long.class, targetShop.getId());
+    }
+    private long countAllocations(Shop targetShop) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM sale_batch_allocations WHERE shop_id = ?", Long.class,
+                targetShop.getId());
     }
     private void assertBatchQuantity(Long batchId, String expected) {
         BigDecimal quantity = jdbc.queryForObject(
