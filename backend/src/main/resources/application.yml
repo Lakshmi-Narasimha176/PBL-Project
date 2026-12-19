@@ -72,6 +72,8 @@ smartstock:
       enabled: ${PROCUREMENT_NOTIFICATIONS_ENABLED:true}
       initial-delay-ms: ${PROCUREMENT_NOTIFICATIONS_INITIAL_DELAY_MS:120000}
       sync-interval-ms: ${PROCUREMENT_NOTIFICATIONS_SYNC_INTERVAL_MS:21600000}
+  firebase:
+    project-id: ${FIREBASE_PROJECT_ID:smart-stock-6c97f}
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:
