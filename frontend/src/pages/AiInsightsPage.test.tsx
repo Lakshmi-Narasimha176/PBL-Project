@@ -73,6 +73,7 @@ describe('AiInsightsPage', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'
       && String(init.body).includes('"availableBudget":500'))).toBe(true));
     const request = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/ai/procurement-recommendations') && init?.method === 'POST').at(-1);
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer token');
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ leadTimeDays: 3, horizonDays: 14, availableBudget: 500, marketArea: 'KR Market' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh insights' }));
@@ -97,5 +98,34 @@ describe('AiInsightsPage', () => {
     }));
     render(<MemoryRouter><AiInsightsPage /></MemoryRouter>);
     expect(await screen.findAllByText('AI service is temporarily unavailable.')).toHaveLength(2);
+  });
+
+  it('identifies a forbidden secondary market-history request while procurement succeeds', async () => {
+    sessionStorage.setItem('smartstock.accessToken', 'do-not-log-this-token');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const product = { id: 5, name: 'Tomato', sku: 'TOM', marketCommodity: 'Tomato', unit: 'kg' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/products')) return { ok: true, status: 200, json: async () => [product] } as Response;
+      if (url.endsWith('/shop-profile')) return { ok: true, status: 200, json: async () => ({ city: 'Bengaluru' }) } as Response;
+      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [] } as Response;
+      if (url.endsWith('/ai/inventory-insights')) return { ok: true, status: 200, json: async () => ({ risks: [] }) } as Response;
+      if (url.includes('/ai/procurement-recommendations')) return { ok: true, status: 200, json: async () => ({ recommendations: [{
+        product_id: 5, recommendation_type: 'replenish', current_stock: 1, forecast_demand: 5,
+        suggested_quantity: 4, reason: 'Procurement analysis succeeded.', confidence: 'medium',
+        data_sufficiency: 'sufficient', model_or_rule: 'threshold',
+      }] }) } as Response;
+      if (url.includes('/market-prices?')) return { ok: false, status: 403, json: async () => ({ detail: 'Forbidden' }) } as Response;
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<MemoryRouter><AiInsightsPage /></MemoryRouter>);
+
+    expect(await screen.findByText('Procurement analysis succeeded.')).toBeInTheDocument();
+    expect(await screen.findByText('Some product market histories could not be loaded.')).toBeInTheDocument();
+    expect(warning).toHaveBeenCalledWith('[SmartStock API] request failed', {
+      method: 'GET', path: '/market-prices', status: 403, failureComponent: 'browser-api-response',
+    });
+    expect(JSON.stringify(warning.mock.calls)).not.toContain('do-not-log-this-token');
   });
 });

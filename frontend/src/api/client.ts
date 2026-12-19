@@ -428,6 +428,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(`${appConfig.apiBaseUrl}${path}`, { ...init, headers });
   if (!response.ok) {
+    // Keep diagnostics useful for identifying secondary page requests without ever logging headers or bodies.
+    console.warn('[SmartStock API] request failed', {
+      method: (init?.method ?? 'GET').toUpperCase(),
+      path: path.split('?')[0],
+      status: response.status,
+      failureComponent: 'browser-api-response',
+    });
     if (response.status === 401 && hadToken) {
       sessionStorage.removeItem('smartstock.accessToken');
       sessionStorage.removeItem('smartstock.shopName');

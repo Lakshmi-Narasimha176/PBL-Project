@@ -9,7 +9,14 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '127.0.0.1',
       proxy: {
-        '/api': env.VITE_BACKEND_URL ?? 'http://127.0.0.1:8080',
+        '/api': {
+          target: env.VITE_BACKEND_URL ?? 'http://127.0.0.1:8080',
+          configure(proxy) {
+            // The browser request is same-origin with Vite; do not turn it into a cross-origin
+            // request when forwarding to the local backend's stricter CORS filter.
+            proxy.on('proxyReq', proxyRequest => proxyRequest.removeHeader('origin'));
+          },
+        },
       },
     },
   };
