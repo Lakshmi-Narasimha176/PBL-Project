@@ -91,6 +91,52 @@ class ShopOwnerAuthServiceTest {
     }
 
     @Test
+    void googleLoginCreatesShopOwnerForNewVerifiedGoogleEmail() {
+        when(shopOwnerRepository.findByEmail("google@example.com")).thenReturn(Optional.empty());
+        when(shopRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(shopOwnerRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jwtTokenService.issue(any())).thenReturn(
+                new IssuedAccessToken("google-token", Instant.parse("2026-01-01T00:15:00Z")));
+
+        AuthResponse response = authService.loginWithGoogle(
+                " Google@Example.com ", "Google Owner", "Google Shop", "Market Road");
+
+        verify(shopOwnerRepository).saveAndFlush(ownerCaptor.capture());
+        ShopOwner savedOwner = ownerCaptor.getValue();
+        assertEquals("Google Owner", savedOwner.getOwnerName());
+        assertEquals("google@example.com", savedOwner.getEmail());
+        assertEquals("Google Shop", savedOwner.getShop().getName());
+        assertEquals("Market Road", savedOwner.getShop().getLocation());
+        assertTrue(savedOwner.getPasswordHash().startsWith("encoded-"));
+        assertEquals("google-token", response.accessToken());
+    }
+
+    @Test
+    void googleLoginReusesExistingOwnerWithoutCreatingAnotherShop() {
+        Shop shop = new Shop("Existing Shop", "Existing Location");
+        ShopOwner owner = new ShopOwner(shop, "Existing Owner", "google@example.com", "stored-hash");
+        when(shopOwnerRepository.findByEmail("google@example.com")).thenReturn(Optional.of(owner));
+        when(jwtTokenService.issue(owner)).thenReturn(
+                new IssuedAccessToken("existing-google-token", Instant.parse("2026-01-01T00:15:00Z")));
+
+        AuthResponse response = authService.loginWithGoogle(
+                "google@example.com", "Google Name", null, null);
+
+        assertEquals("existing-google-token", response.accessToken());
+        assertEquals("Existing Shop", response.shopName());
+        verify(shopRepository, org.mockito.Mockito.never()).save(any());
+        verify(shopOwnerRepository, org.mockito.Mockito.never()).saveAndFlush(any());
+    }
+
+    @Test
+    void googleLoginRequiresShopDetailsForNewOwner() {
+        when(shopOwnerRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+
+        assertThrows(GoogleAccountSetupRequiredException.class,
+                () -> authService.loginWithGoogle("new@example.com", "New Owner", null, null));
+    }
+
+    @Test
     void registrationRejectsDuplicateEmailCaseInsensitively() {
         when(shopOwnerRepository.existsByEmail("owner@example.com")).thenReturn(true);
 
