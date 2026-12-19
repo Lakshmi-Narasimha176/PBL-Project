@@ -38,6 +38,9 @@ public final class InvoiceOcrService {
     private static final Pattern ITEM = Pattern.compile(
             "^(.{2,}?)\\s+(\\d+(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s*$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern LABELED_ITEM = Pattern.compile(
+            "^(.+?)\\s+([\\d.]+)\\s*(kg|g|litres?|liters?|l|pcs?|packs?|quintals?)\\s+(?:₹|rs\\.?\\s*)?([\\d,]+(?:\\.\\d+)?)\\s*(?:discount|disc\\.?)\\s*[:=-]?\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:gst|tax)\\s*[:=-]?\\s*([\\d.]+)\\s*%?",
+            Pattern.CASE_INSENSITIVE);
 
     public InvoiceOcrExtraction extract(Path file) throws IOException {
         long size = Files.size(file);
@@ -65,15 +68,42 @@ public final class InvoiceOcrService {
         }
 
         Tesseract engine = new Tesseract();
-        engine.setLanguage("eng");
+        engine.setLanguage(System.getProperty("smartstock.ocr.languages", "eng"));
         try {
-            engine.setDatapath(LoadLibs.extractTessResources("tessdata").getAbsolutePath());
+            engine.setDatapath(System.getProperty("smartstock.ocr.tessdata",
+                    LoadLibs.extractTessResources("tessdata").getAbsolutePath()));
             StringBuilder text = new StringBuilder();
-            for (BufferedImage page : pages) text.append(engine.doOCR(page)).append('\n');
+            for (BufferedImage page : pages) text.append(engine.doOCR(prepareForRecognition(page))).append('\n');
             return parse(text.toString());
         } catch (TesseractException | UnsatisfiedLinkError error) {
             throw new IOException("Local OCR is unavailable. Check the desktop OCR runtime installation.", error);
         }
+    }
+
+    private static BufferedImage prepareForRecognition(BufferedImage image) {
+        BufferedImage gray = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_BYTE_GRAY);
+        var graphics = gray.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0, 0, gray.getWidth(), gray.getHeight());
+            graphics.drawImage(image, 0, 0, null);
+        } finally { graphics.dispose(); }
+        var raster = gray.getRaster();
+        int[] histogram = new int[256];
+        for (int y = 0; y < gray.getHeight(); y++)
+            for (int x = 0; x < gray.getWidth(); x++) histogram[raster.getSample(x, y, 0)]++;
+        long cutoff = (long) gray.getWidth() * gray.getHeight() / 100;
+        int low = 0, high = 255;
+        long count = 0;
+        while (low < 255 && count + histogram[low] <= cutoff) count += histogram[low++];
+        count = 0;
+        while (high > low && count + histogram[high] <= cutoff) count += histogram[high--];
+        if (high - low < 20) return gray;
+        int[] lookup = new int[256];
+        for (int i = 0; i < 256; i++) lookup[i] = Math.max(0, Math.min(255, (i - low) * 255 / (high - low)));
+        for (int y = 0; y < gray.getHeight(); y++)
+            for (int x = 0; x < gray.getWidth(); x++) raster.setSample(x, y, 0, lookup[raster.getSample(x, y, 0)]);
+        return gray;
     }
 
     /** The backend stores PDF/JPEG/PNG only; preserve those, and package other decoded formats as a PDF. */
@@ -168,6 +198,10 @@ public final class InvoiceOcrService {
     }
 
     public static InvoiceOcrExtraction parse(String text) {
+        StringBuilder normalized = new StringBuilder();
+        text.codePoints().forEach(c -> normalized.appendCodePoint(
+                c >= 0x966 && c <= 0x96f ? '0' + c - 0x966 : c));
+        text = normalized.toString();
         List<String> lines = text.lines().map(String::trim).filter(line -> !line.isBlank()).toList();
         String invoice = firstMatch(INVOICE, text);
         String dateText = firstMatch(DATE, text);
@@ -176,14 +210,31 @@ public final class InvoiceOcrService {
                 .filter(line -> !line.matches("(?i)^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\\.).*"))
                 .findFirst().orElse(null);
         List<InvoiceOcrExtraction.Line> items = new ArrayList<>();
-        for (String line : lines) {
+        for (String rawLine : lines) {
+            String batch = firstMatch(Pattern.compile("\\b(?:batch|lot)(?:\\s*(?:no\\.?|number|#))?\\s*[:#=-]\\s*([\\p{L}\\p{N}/_-]+)", Pattern.CASE_INSENSITIVE), rawLine);
+            String expiryText = firstMatch(Pattern.compile("\\b(?:expiry|exp|expires)(?:\\s*date)?\\s*[:#=-]\\s*(\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4})", Pattern.CASE_INSENSITIVE), rawLine);
+            LocalDate expiry = expiryText == null ? null : parseDate(expiryText);
+            String line = rawLine.replaceFirst("(?iu)\\s+\\b(?:batch|lot|expiry|exp|expires)(?:\\s*(?:no\\.?|number|date|#))?\\s*[:#=-].*$", "").trim();
+            Matcher labeled = LABELED_ITEM.matcher(line);
+            if (labeled.find()) {
+                try {
+                    var quantity = new java.math.BigDecimal(labeled.group(2));
+                    var cost = new java.math.BigDecimal(labeled.group(4).replace(",", ""));
+                    var discount = new java.math.BigDecimal(labeled.group(5).replace(",", ""));
+                    var tax = new java.math.BigDecimal(labeled.group(6));
+                    if (quantity.signum() > 0) items.add(new InvoiceOcrExtraction.Line(
+                            labeled.group(1).trim(), quantity, cost, discount, tax, labeled.group(3), batch, expiry));
+                } catch (NumberFormatException ignored) { }
+                continue;
+            }
             Matcher match = ITEM.matcher(line);
             if (!match.matches() || match.group(1).trim().matches("(?i)^(subtotal|total|tax|discount|grand total).*")) continue;
             try {
                 var quantity = new java.math.BigDecimal(match.group(2));
                 var unitCost = new java.math.BigDecimal(match.group(3).replace(",", ""));
                 if (quantity.signum() > 0 && unitCost.signum() >= 0) {
-                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost));
+                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost,
+                            java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, null, batch, expiry));
                 }
             } catch (NumberFormatException ignored) {
                 // OCR can produce malformed numeric text; omit it and require manual entry.

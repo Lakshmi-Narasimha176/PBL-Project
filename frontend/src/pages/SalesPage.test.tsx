@@ -68,7 +68,7 @@ describe('SalesPage', () => {
         return { ok: true, status: 201, json: async () => returns[0] } as Response;
       }
       if (url.endsWith('/sales/returns/9/approve')) {
-        const body = JSON.parse(String(init?.body)); expect(body.items).toEqual([{ saleItemId: 41, approvedQuantity: 1, restockQuantity: 1 }]);
+        const body = JSON.parse(String(init?.body)); expect(body.items).toEqual([{ saleItemId: 41, approvedQuantity: 1, restockQuantity: 1, quarantineReason: 'DAMAGED' }]);
         returns = [{ ...returns[0], status: 'APPROVED', items: [{ ...(returns[0].items as Record<string, unknown>[])[0], approvedQuantity: 1, subtotalRefunded: 10, discountReversed: 1, taxReversed: 0.45, refundAmount: 9.45 }], refund: { id: 12, amount: 9.45, paymentMethod: 'CASH', status: 'PENDING', externalReference: null, createdAt: sale.soldAt, settledAt: null } }];
         return { ok: true, status: 200, json: async () => returns[0] } as Response;
       }

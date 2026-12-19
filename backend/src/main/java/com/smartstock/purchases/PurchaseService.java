@@ -239,13 +239,20 @@ public class PurchaseService {
                         item,
                         null,
                         "Purchase #" + purchaseId + " receipt"));
-                if (requestItem != null && requestItem.expiryDate() != null && batches != null) {
-                    InventoryBatch batch = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId())
-                            .orElseGet(() -> new InventoryBatch(purchase.getShop(), product, item.getId(),
-                                    requestItem.batchNumber(), requestItem.expiryDate(), BigDecimal.ZERO,
-                                    receivedUnitCost(item)));
-                    batch.addQuantity(delta);
-                    batches.save(batch);
+                if (requestItem != null && batches != null) {
+                    InventoryBatch existing = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId()).orElse(null);
+                    String lot = requestItem.batchNumber() == null || requestItem.batchNumber().isBlank()
+                            ? null : requestItem.batchNumber().trim();
+                    if (existing != null && (lot != null && !lot.equals(existing.getBatchNumber())
+                            || requestItem.expiryDate() != null && !requestItem.expiryDate().equals(existing.getExpiryDate()))) {
+                        throw new InvalidPurchaseException("A partial receipt must use the original lot and expiry.");
+                    }
+                    if (existing != null || lot != null || requestItem.expiryDate() != null) {
+                        InventoryBatch batch = existing != null ? existing : new InventoryBatch(purchase.getShop(), product,
+                                item.getId(), lot, requestItem.expiryDate(), BigDecimal.ZERO, receivedUnitCost(item));
+                        batch.addQuantity(delta);
+                        batches.save(batch);
+                    }
                 }
                 if (notifications != null) notifications.stockChanged(product,
                         movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId()));
@@ -379,7 +386,7 @@ public class PurchaseService {
                         item.getTaxRate(),
                         item.getTaxAmount(),
                         item.getLineTotal(),
-                        refs.getOrDefault(item.getId(), List.of())))
+                        refs.getOrDefault(item.getId(), List.of()), item.getSuggestedBatchNumber(), item.getSuggestedExpiryDate()))
                 .toList();
         return new PurchaseResponse(
                 purchase.getId(),
@@ -415,7 +422,7 @@ public class PurchaseService {
             BigDecimal tax = round(base.subtract(input.discountAmount())
                     .multiply(input.taxRate()).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
             BigDecimal lineTotal = round(base.subtract(input.discountAmount()).add(tax));
-            items.save(new PurchaseItem(
+            PurchaseItem saved = new PurchaseItem(
                     shop,
                     purchase,
                     product,
@@ -426,7 +433,9 @@ public class PurchaseService {
                     input.discountAmount(),
                     input.taxRate(),
                     tax,
-                    lineTotal));
+                    lineTotal);
+            saved.setLotSuggestion(input.suggestedBatchNumber(), input.suggestedExpiryDate());
+            items.save(saved);
         }
     }
 

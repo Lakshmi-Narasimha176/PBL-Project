@@ -19,7 +19,7 @@ public class InventoryBatch {
     @Column(name = "purchase_item_id")
     private Long purchaseItemId;
     @Column(name = "batch_number", length = 100) private String batchNumber;
-    @Column(name = "expiry_date", nullable = false) private LocalDate expiryDate;
+    @Column(name = "expiry_date") private LocalDate expiryDate;
     @Column(nullable = false, precision = 19, scale = 4) private BigDecimal quantity;
     @Column(name = "unit_cost", precision = 19, scale = 4) private BigDecimal unitCost;
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")

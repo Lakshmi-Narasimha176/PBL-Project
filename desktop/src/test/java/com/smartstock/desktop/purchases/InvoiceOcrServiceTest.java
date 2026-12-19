@@ -20,6 +20,24 @@ class InvoiceOcrServiceTest {
     @TempDir Path temporaryDirectory;
 
     @Test
+    void readsLabeledDiscountTaxAndUnitWithDevanagariDigits() {
+        var line = InvoiceOcrService.parse("Rice २ kg १०.५० Discount १.०० GST ५%").lines().getFirst();
+        assertEquals(new BigDecimal("2"), line.quantity());
+        assertEquals(new BigDecimal("10.50"), line.unitCost());
+        assertEquals(new BigDecimal("1.00"), line.discountAmount());
+        assertEquals(new BigDecimal("5"), line.taxRate());
+        assertEquals("kg", line.unit());
+    }
+
+    @Test
+    void readsLotAndExpiryWithoutGuessingInvalidDates() {
+        var line = InvoiceOcrService.parse("Rice 2 10.50 21.00 Lot: R-12 Expiry: 31/12/2028").lines().getFirst();
+        assertEquals("R-12", line.batchNumber());
+        assertEquals(java.time.LocalDate.of(2028, 12, 31), line.expiryDate());
+        assertNull(InvoiceOcrService.parse("Rice 2 10.50 21.00 Expiry: 31/02/2028").lines().getFirst().expiryDate());
+    }
+
+    @Test
     void recognizesFieldsFromARealInvoiceImage() throws Exception {
         Path imagePath = temporaryDirectory.resolve("sample-invoice.png");
         BufferedImage image = new BufferedImage(1500, 620, BufferedImage.TYPE_INT_RGB);

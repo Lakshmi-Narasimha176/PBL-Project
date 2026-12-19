@@ -34,6 +34,7 @@ final class InvoiceOcrReviewView extends VBox {
     private final VBox lines = new VBox(6);
     private final Label status = new Label();
     private final List<LineEditor> editors = new ArrayList<>();
+    private final List<ProductInfo> catalogue = new ArrayList<>();
     private final Button confirm = new Button("Confirm and create purchase draft");
 
     InvoiceOcrReviewView(BackendApi api, Path file, InvoiceOcrExtraction extraction,
@@ -42,6 +43,7 @@ final class InvoiceOcrReviewView extends VBox {
         this.api = api;
         this.file = file;
         this.completed = completed;
+        catalogue.addAll(products);
         setPadding(new Insets(14));
         supplier.setId("invoice-ocr-supplier");
         invoiceNumber.setId("invoice-ocr-number");
@@ -81,7 +83,7 @@ final class InvoiceOcrReviewView extends VBox {
     private void addLine(InvoiceOcrExtraction.Line suggestion, List<ProductInfo> products) {
         ComboBox<ProductInfo> product = new ComboBox<>();
         product.setId("invoice-ocr-product-" + (editors.size() + 1));
-        product.getItems().setAll(products.stream().filter(ProductInfo::active).toList());
+        product.getItems().setAll(catalogue.stream().filter(ProductInfo::active).toList());
         product.setConverter(converter(ProductInfo::name));
         product.setPromptText("Match product (required)");
         TextField quantity = new TextField(suggestion == null ? "1" : suggestion.quantity().toPlainString());
@@ -90,23 +92,85 @@ final class InvoiceOcrReviewView extends VBox {
         TextField unitCost = new TextField(suggestion == null ? "0" : suggestion.unitCost().toPlainString());
         unitCost.setId("invoice-ocr-unit-cost-" + (editors.size() + 1));
         unitCost.setPromptText("Unit price");
+        TextField discount = new TextField(suggestion == null ? "0" : suggestion.discountAmount().toPlainString());
+        TextField tax = new TextField(suggestion == null ? "0" : suggestion.taxRate().toPlainString());
+        discount.setPromptText("Discount amount"); tax.setPromptText("Tax %");
+        discount.setPrefWidth(95); tax.setPrefWidth(75);
         Label source = new Label(suggestion == null ? "Manual" : "OCR: " + suggestion.productName());
         if (suggestion != null) {
             String wanted = normalize(suggestion.productName());
-            List<ProductInfo> exact = products.stream().filter(ProductInfo::active)
+            List<ProductInfo> exact = catalogue.stream().filter(ProductInfo::active)
                     .filter(candidate -> normalize(candidate.name()).equals(wanted)
                             || (candidate.sku() != null && normalize(candidate.sku()).equals(wanted))).toList();
             if (exact.size() == 1) product.setValue(exact.getFirst());
         }
-        LineEditor editor = new LineEditor(product, quantity, unitCost);
+        TextField batch = new TextField(suggestion == null ? "" : value(suggestion.batchNumber()));
+        batch.setPromptText("Lot");
+        DatePicker expiry = new DatePicker(suggestion == null ? null : suggestion.expiryDate());
+        expiry.setPromptText("Expiry");
+        LineEditor editor = new LineEditor(product, quantity, unitCost, discount, tax, batch, expiry);
         editors.add(editor);
         Button remove = new Button("Remove");
         remove.setOnAction(event -> { editors.remove(editor); lines.getChildren().remove(editor.row()); });
-        HBox row = new HBox(8, source, product, quantity, unitCost, remove);
+        Button create = new Button("Propose new product");
+        create.setOnAction(event -> proposeProduct(product, suggestion, unitCost));
+        HBox row = new HBox(8, source, product, quantity, unitCost, discount, tax, batch, expiry, create, remove);
         row.setId("invoice-ocr-line-" + editors.size());
         editor.setRow(row);
         HBox.setHgrow(product, Priority.ALWAYS);
         lines.getChildren().add(row);
+    }
+
+    private void proposeProduct(ComboBox<ProductInfo> selected, InvoiceOcrExtraction.Line suggestion, TextField cost) {
+        Dialog<com.smartstock.desktop.api.CreateProductRequest> dialog = new Dialog<>();
+        dialog.setTitle("Review new catalogue product");
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        TextField name = new TextField(suggestion == null ? "" : suggestion.productName());
+        TextField unit = new TextField("each");
+        TextField sku = new TextField();
+        TextField category = new TextField();
+        TextField price = new TextField(cost.getText());
+        Label problem = new Label();
+        GridPane fields = new GridPane();
+        fields.setHgap(8); fields.setVgap(8);
+        String[] labels = {"Name", "Unit", "SKU (optional)", "Category (optional)", "Purchase price"};
+        TextField[] inputs = {name, unit, sku, category, price};
+        for (int i = 0; i < labels.length; i++) {
+            fields.add(new Label(labels[i]), 0, i);
+            fields.add(inputs[i], 1, i);
+        }
+        fields.add(new Label("Opening stock is zero. Receive the purchase to add stock."), 0, 5, 2, 1);
+        fields.add(problem, 0, 6, 2, 1);
+        dialog.getDialogPane().setContent(fields);
+        dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            try {
+                if (name.getText().isBlank() || unit.getText().isBlank() || new BigDecimal(price.getText().trim()).signum() < 0)
+                    throw new IllegalArgumentException();
+            } catch (IllegalArgumentException invalid) {
+                problem.setText("Enter a name, unit and nonnegative price.");
+                event.consume();
+            }
+        });
+        dialog.setResultConverter(button -> button == ButtonType.OK
+                ? new com.smartstock.desktop.api.CreateProductRequest(name.getText().trim(),
+                    sku.getText().isBlank() ? null : sku.getText().trim(),
+                    category.getText().isBlank() ? null : category.getText().trim(), unit.getText().trim(),
+                    new BigDecimal(price.getText().trim()), null, BigDecimal.ZERO, BigDecimal.ZERO)
+                : null);
+        dialog.showAndWait().ifPresent(request -> {
+            setDisable(true);
+            api.createProduct(request).whenComplete((created, error) -> Platform.runLater(() -> {
+                setDisable(false);
+                if (error != null) {
+                    status.setText("Could not create product: " + error.getMessage());
+                    return;
+                }
+                catalogue.add(created);
+                for (LineEditor editor : editors) editor.product().getItems().add(created);
+                selected.setValue(created);
+                status.setText("Product created with zero opening stock.");
+            }));
+        });
     }
 
     private void submit() {
@@ -121,9 +185,15 @@ final class InvoiceOcrReviewView extends VBox {
                 if (editor.product().getValue() == null) throw new IllegalArgumentException("Match every OCR line to a product.");
                 BigDecimal quantity = new BigDecimal(editor.quantity().getText().trim());
                 BigDecimal cost = new BigDecimal(editor.unitCost().getText().trim());
-                if (quantity.signum() <= 0 || cost.signum() < 0) throw new IllegalArgumentException("Quantities must be positive; prices cannot be negative.");
-                requestItems.add(Map.of("productId", editor.product().getValue().id(), "quantity", quantity,
-                        "unitCost", cost, "discountAmount", BigDecimal.ZERO, "taxRate", BigDecimal.ZERO));
+                BigDecimal discount = new BigDecimal(editor.discount.getText().trim());
+                BigDecimal tax = new BigDecimal(editor.tax.getText().trim());
+                if (quantity.signum() <= 0 || cost.signum() < 0 || discount.signum() < 0 || tax.signum() < 0)
+                    throw new IllegalArgumentException("Enter positive quantities and nonnegative prices, discounts and tax.");
+                Map<String, Object> line = new LinkedHashMap<>(Map.of("productId", editor.product().getValue().id(), "quantity", quantity,
+                        "unitCost", cost, "discountAmount", discount, "taxRate", tax));
+                if (!editor.batch.getText().isBlank()) line.put("suggestedBatchNumber", editor.batch.getText().trim());
+                if (editor.expiry.getValue() != null) line.put("suggestedExpiryDate", editor.expiry.getValue().toString());
+                requestItems.add(line);
             }
         } catch (NumberFormatException invalidNumber) {
             status.setText("Enter valid numeric quantities and unit prices.");
@@ -182,7 +252,8 @@ final class InvoiceOcrReviewView extends VBox {
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return value == null ? "" : java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}\\p{M}]", "");
     }
     private static String value(String value) { return value == null ? "" : value; }
 
@@ -197,9 +268,15 @@ final class InvoiceOcrReviewView extends VBox {
         private final ComboBox<ProductInfo> product;
         private final TextField quantity;
         private final TextField unitCost;
+        private final TextField discount;
+        private final TextField tax;
+        private final TextField batch;
+        private final DatePicker expiry;
         private HBox row;
-        private LineEditor(ComboBox<ProductInfo> product, TextField quantity, TextField unitCost) {
+        private LineEditor(ComboBox<ProductInfo> product, TextField quantity, TextField unitCost, TextField discount, TextField tax, TextField batch, DatePicker expiry) {
             this.product = product; this.quantity = quantity; this.unitCost = unitCost;
+            this.discount = discount; this.tax = tax;
+            this.batch = batch; this.expiry = expiry;
         }
         private ComboBox<ProductInfo> product() { return product; }
         private TextField quantity() { return quantity; }

@@ -266,6 +266,8 @@ export interface PurchaseSummary {
 }
 
 export interface PurchaseItem {
+  suggestedBatchNumber?: string | null;
+  suggestedExpiryDate?: string | null;
   id: number;
   productId: number;
   productName: string;
@@ -407,7 +409,7 @@ export interface PurchaseRequest {
   paymentMethod: string | null;
   notes: string | null;
   additionalCharges: number;
-  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number }[];
+  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number; suggestedBatchNumber?: string; suggestedExpiryDate?: string }[];
 }
 
 function authHeaders(): HeadersInit {

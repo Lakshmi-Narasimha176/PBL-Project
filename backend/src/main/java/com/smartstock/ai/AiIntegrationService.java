@@ -133,6 +133,7 @@ public class AiIntegrationService {
         Map<String, Object> batches = new LinkedHashMap<>();
         for (InventoryBatch batch : inventoryBatchRepository == null ? List.<InventoryBatch>of()
                 : inventoryBatchRepository.findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO)) {
+            if (batch.getExpiryDate() == null) continue;
             String key = batch.getProduct().getId().toString();
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> productBatches = (List<Map<String, Object>>) batches.computeIfAbsent(key, ignored -> new ArrayList<Map<String, Object>>());
@@ -292,7 +293,7 @@ public class AiIntegrationService {
                 map.put("expiry_risk_quantity", decimalText(inventoryBatchRepository
                         .findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO).stream()
                         .filter(batch -> batch.getProduct().getId().equals(product.id()))
-                        .filter(batch -> !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
+                        .filter(batch -> batch.getExpiryDate() != null && !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
                         .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add)));
             }
             contexts.add(map);

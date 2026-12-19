@@ -71,7 +71,7 @@ public class SalesService {
             LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
             BigDecimal unbatchedQuantity = ledgerStock.subtract(trackedBatchQuantity).max(BigDecimal.ZERO);
             BigDecimal nonExpiredBatchQuantity = productBatches.stream()
-                    .filter(batch -> !batch.getExpiryDate().isBefore(today))
+                    .filter(batch -> batch.getExpiryDate() == null || !batch.getExpiryDate().isBefore(today))
                     .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal sellableQuantity = unbatchedQuantity.add(nonExpiredBatchQuantity).min(ledgerStock);
             if (sellableQuantity.compareTo(quantities.get(productId)) < 0) throw new InsufficientStockException();
@@ -119,7 +119,7 @@ public class SalesService {
         boolean completeCost = true;
         List<CostPart> parts = new ArrayList<>();
         for (InventoryBatch batch : productBatches) {
-            if (batch.getExpiryDate().isBefore(today) || batch.getQuantity().signum() <= 0) continue;
+            if ((batch.getExpiryDate() != null && batch.getExpiryDate().isBefore(today)) || batch.getQuantity().signum() <= 0) continue;
             BigDecimal allocated = batch.getQuantity().min(remaining);
             if (allocated.signum() > 0) {
                 batch.removeQuantity(allocated);

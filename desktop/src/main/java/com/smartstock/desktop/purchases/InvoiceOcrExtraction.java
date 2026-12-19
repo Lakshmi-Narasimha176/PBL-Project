@@ -10,5 +10,14 @@ public record InvoiceOcrExtraction(String supplierName, String invoiceNumber, Lo
         lines = List.copyOf(lines);
     }
 
-    public record Line(String productName, BigDecimal quantity, BigDecimal unitCost) { }
+    public record Line(String productName, BigDecimal quantity, BigDecimal unitCost,
+            BigDecimal discountAmount, BigDecimal taxRate, String unit, String batchNumber, LocalDate expiryDate) {
+        public Line(String productName, BigDecimal quantity, BigDecimal unitCost,
+                BigDecimal discountAmount, BigDecimal taxRate, String unit) {
+            this(productName, quantity, unitCost, discountAmount, taxRate, unit, null, null);
+        }
+        public Line(String productName, BigDecimal quantity, BigDecimal unitCost) {
+            this(productName, quantity, unitCost, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null);
+        }
+    }
 }
