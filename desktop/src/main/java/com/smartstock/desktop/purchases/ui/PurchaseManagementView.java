@@ -1082,12 +1082,14 @@ public final class PurchaseManagementView extends BorderPane {
     private static final class ReceiveItemRow {
         private final PurchaseInfo.Item item;
         private final Spinner<Double> spinner;
-        private final TextField batchField = new TextField();
-        private final DatePicker expiryPicker = new DatePicker();
+        private final TextField batchField;
+        private final DatePicker expiryPicker;
         private final HBox node;
 
         ReceiveItemRow(PurchaseInfo.Item item) {
             this.item = item;
+            batchField = new TextField(nvl(item.suggestedBatchNumber()));
+            expiryPicker = new DatePicker(item.suggestedExpiryDate());
             double remaining = item.remainingQuantity().doubleValue();
             spinner = new Spinner<>(new SpinnerValueFactory.DoubleSpinnerValueFactory(0.0, remaining, remaining, 0.1));
             spinner.setEditable(true);

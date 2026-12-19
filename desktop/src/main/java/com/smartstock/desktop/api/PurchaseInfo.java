@@ -39,6 +39,16 @@ public record PurchaseInfo(
             BigDecimal discountAmount,
             BigDecimal taxRate,
             BigDecimal taxAmount,
-            BigDecimal lineTotal) {
+            BigDecimal lineTotal,
+            String suggestedBatchNumber,
+            LocalDate suggestedExpiryDate) {
+        public Item(Long id, Long productId, String productName, String sku, int lineNumber,
+                BigDecimal quantity, BigDecimal receivedQuantity, BigDecimal remainingQuantity,
+                String unit, BigDecimal unitCost, BigDecimal discountAmount, BigDecimal taxRate,
+                BigDecimal taxAmount, BigDecimal lineTotal) {
+            this(id, productId, productName, sku, lineNumber, quantity, receivedQuantity,
+                    remainingQuantity, unit, unitCost, discountAmount, taxRate, taxAmount, lineTotal,
+                    null, null);
+        }
     }
 }

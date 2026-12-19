@@ -273,6 +273,8 @@ export interface PurchaseItem {
   taxRate: number;
   taxAmount: number;
   lineTotal: number;
+  suggestedBatchNumber?: string | null;
+  suggestedExpiryDate?: string | null;
   stockMovements: { movementId: number; quantityAdded: number; recordedAt: string }[];
 }
 
@@ -400,7 +402,8 @@ export interface PurchaseRequest {
   paymentMethod: string | null;
   notes: string | null;
   additionalCharges: number;
-  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number }[];
+  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number;
+    suggestedBatchNumber?: string; suggestedExpiryDate?: string }[];
 }
 
 function authHeaders(): HeadersInit {

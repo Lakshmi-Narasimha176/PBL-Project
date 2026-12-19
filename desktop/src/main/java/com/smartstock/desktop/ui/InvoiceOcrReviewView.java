@@ -93,12 +93,18 @@ final class InvoiceOcrReviewView extends VBox {
         TextField unitCost = new TextField(suggestion == null ? "0" : suggestion.unitCost().toPlainString());
         unitCost.setId("invoice-ocr-unit-cost-" + (editors.size() + 1));
         unitCost.setPromptText("Unit price");
-        TextField discount = new TextField("0");
+        TextField discount = new TextField(suggestion == null ? "0" : suggestion.discountAmount().toPlainString());
         discount.setId("invoice-ocr-discount-" + (editors.size() + 1));
         discount.setPromptText("Line discount");
-        TextField taxRate = new TextField("0");
+        TextField taxRate = new TextField(suggestion == null ? "0" : suggestion.taxRate().toPlainString());
         taxRate.setId("invoice-ocr-tax-rate-" + (editors.size() + 1));
         taxRate.setPromptText("Tax %");
+        TextField batchNumber = new TextField(suggestion == null ? "" : value(suggestion.batchNumber()));
+        batchNumber.setId("invoice-ocr-batch-" + (editors.size() + 1));
+        batchNumber.setPromptText("Suggested lot number");
+        DatePicker expiryDate = new DatePicker(suggestion == null ? null : suggestion.expiryDate());
+        expiryDate.setId("invoice-ocr-expiry-" + (editors.size() + 1));
+        expiryDate.setPromptText("Suggested expiry date");
         Label source = new Label(suggestion == null ? "Manual" : "OCR: " + suggestion.productName());
         if (suggestion != null) {
             String wanted = normalize(suggestion.productName());
@@ -107,7 +113,7 @@ final class InvoiceOcrReviewView extends VBox {
                             || (candidate.sku() != null && normalize(candidate.sku()).equals(wanted))).toList();
             if (exact.size() == 1) product.setValue(exact.getFirst());
         }
-        LineEditor editor = new LineEditor(product, quantity, unitCost, discount, taxRate);
+        LineEditor editor = new LineEditor(product, quantity, unitCost, discount, taxRate, batchNumber, expiryDate);
         editors.add(editor);
         Button remove = new Button("Remove");
         remove.setOnAction(event -> { editors.remove(editor); lines.getChildren().remove(editor.row()); });
@@ -119,9 +125,9 @@ final class InvoiceOcrReviewView extends VBox {
             unit.setPromptText("Unit for new product");
             Button create = new Button("Create catalog product (zero stock)");
             create.setOnAction(event -> createCatalogProduct(editor, suggestion, unit, create));
-            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, unit, create, remove);
+            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, batchNumber, expiryDate, unit, create, remove);
         } else {
-            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, remove);
+            row = new HBox(8, source, product, quantity, unitCost, discount, taxRate, batchNumber, expiryDate, remove);
         }
         row.setId("invoice-ocr-line-" + editors.size());
         editor.setRow(row);
@@ -186,8 +192,15 @@ final class InvoiceOcrReviewView extends VBox {
                 if (discount.compareTo(quantity.multiply(cost)) > 0) {
                     throw new IllegalArgumentException("A line discount cannot exceed its pre-tax amount.");
                 }
-                requestItems.add(Map.of("productId", editor.product().getValue().id(), "quantity", quantity,
+                Map<String, Object> line = new LinkedHashMap<>(Map.of("productId", editor.product().getValue().id(), "quantity", quantity,
                         "unitCost", cost, "discountAmount", discount, "taxRate", taxRate));
+                if (!editor.batchNumber().getText().isBlank()) {
+                    line.put("suggestedBatchNumber", editor.batchNumber().getText().trim());
+                }
+                if (editor.expiryDate().getValue() != null) {
+                    line.put("suggestedExpiryDate", editor.expiryDate().getValue().toString());
+                }
+                requestItems.add(line);
             }
         } catch (NumberFormatException invalidNumber) {
             status.setText("Enter valid numeric quantities and unit prices.");
@@ -246,7 +259,8 @@ final class InvoiceOcrReviewView extends VBox {
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return value == null ? "" : java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}\\p{M}]", "");
     }
     private static String value(String value) { return value == null ? "" : value; }
 
@@ -263,17 +277,22 @@ final class InvoiceOcrReviewView extends VBox {
         private final TextField unitCost;
         private final TextField discount;
         private final TextField taxRate;
+        private final TextField batchNumber;
+        private final DatePicker expiryDate;
         private HBox row;
         private LineEditor(ComboBox<ProductInfo> product, TextField quantity, TextField unitCost,
-                TextField discount, TextField taxRate) {
+                TextField discount, TextField taxRate, TextField batchNumber, DatePicker expiryDate) {
             this.product = product; this.quantity = quantity; this.unitCost = unitCost;
             this.discount = discount; this.taxRate = taxRate;
+            this.batchNumber = batchNumber; this.expiryDate = expiryDate;
         }
         private ComboBox<ProductInfo> product() { return product; }
         private TextField quantity() { return quantity; }
         private TextField unitCost() { return unitCost; }
         private TextField discount() { return discount; }
         private TextField taxRate() { return taxRate; }
+        private TextField batchNumber() { return batchNumber; }
+        private DatePicker expiryDate() { return expiryDate; }
         private HBox row() { return row; }
         private void setRow(HBox row) { this.row = row; }
     }

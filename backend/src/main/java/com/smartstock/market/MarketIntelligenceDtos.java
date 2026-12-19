@@ -169,6 +169,7 @@ public final class MarketIntelligenceDtos {
 
     public record MarketSyncSummaryResponse(
             int agmarknetImported,
+            int cedaImported,
             int secondaryImported,
             int packagedImported,
             int packagedEnriched,

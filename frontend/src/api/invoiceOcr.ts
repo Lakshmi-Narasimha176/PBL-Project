@@ -8,6 +8,9 @@ export interface ExtractedInvoiceLine {
   productName: string;
   quantity: number;
   unitCost: number;
+  unit?: string;
+  batchNumber?: string;
+  expiryDate?: string;
   taxRate?: number;
   discountAmount?: number;
 }
@@ -23,7 +26,7 @@ export interface InvoiceOcrExtraction {
 }
 
 export interface InvoiceOcrProvider {
-  extract(file: File, signal: AbortSignal): Promise<InvoiceOcrExtraction>;
+  extract(file: File, signal: AbortSignal, languages?: string): Promise<InvoiceOcrExtraction>;
 }
 
 async function readPdf(file: File, signal: AbortSignal): Promise<HTMLCanvasElement[]> {
@@ -82,22 +85,35 @@ async function enhanceForOcr(source: File | HTMLCanvasElement): Promise<HTMLCanv
   return canvas;
 }
 
-function parseInvoice(text: string): InvoiceOcrExtraction {
+export function parseInvoiceText(rawText: string): InvoiceOcrExtraction {
+  const normalizeDigits = (value: string) => value.replace(/[\u0966-\u096f]/g,
+    digit => String(digit.charCodeAt(0) - 0x0966));
+  const text = normalizeDigits(rawText);
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const sourceLines = rawText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invoiceNumber = text.match(/(?:invoice|bill)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9/-]{3,})/i)?.[1];
   const rawDate = text.match(/(?:invoice\s*)?date\s*[:#-]?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})/i)?.[1];
   const invoiceDate = rawDate ? normalizeDate(rawDate) : undefined;
   const supplierName = lines.find((line) => line.length >= 3 && line.length <= 80
     && !/^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\.)/i.test(line));
   const items: ExtractedInvoiceLine[] = [];
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const sourceLine = sourceLines[index] ?? line;
+    const batchNumber = sourceLine.match(/\b(?:batch|lot)(?:\s*(?:no\.?|number|#))?\s*[:#=-]\s*([^\s]+)/iu)?.[1];
+    const rawExpiry = sourceLine.match(/\b(?:expiry|exp|expires)(?:\s*date)?\s*[:#=-]\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})/i)?.[1];
+    const expiryDate = rawExpiry ? normalizeDate(normalizeDigits(rawExpiry)) : undefined;
+    const cleanLine = line
+      .replace(/\b(?:batch|lot)(?:\s*(?:no\.?|number|#))?\s*[:#=-]\s*[^\s]+/iu, ' ')
+      .replace(/\b(?:expiry|exp|expires)(?:\s*date)?\s*[:#=-]\s*\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/i, ' ')
+      .trim();
     // Accept a conservative table-like shape: description, quantity, unit price, line total.
-    const match = line.match(/^(.{2,}?)\s+(\d+(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s*$/i);
+    const match = cleanLine.match(/^(.{2,}?)\s+(\d+(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s*$/i);
     if (!match || /^(subtotal|total|tax|discount|grand total)/i.test(match[1].trim())) continue;
     const quantity = Number(match[2]);
     const unitCost = Number(match[3].replaceAll(',', ''));
     if (quantity > 0 && Number.isFinite(unitCost)) {
-      items.push({ productName: match[1].trim(), quantity, unitCost });
+      items.push({ productName: match[1].trim(), quantity, unitCost, batchNumber, expiryDate });
     }
   }
   return { supplierName, invoiceNumber, invoiceDate, items };
@@ -118,11 +134,13 @@ function normalizeDate(value: string): string | undefined {
 }
 
 export const invoiceOcrProvider: InvoiceOcrProvider = {
-  async extract(file, signal) {
+  async extract(file, signal, languages = 'eng') {
+    const supportedLanguages = new Set(['eng', 'eng+hin', 'eng+tam', 'eng+tel', 'eng+kan', 'eng+mar']);
+    if (!supportedLanguages.has(languages)) throw new Error('Choose a supported OCR language combination.');
     const sources: (File | HTMLCanvasElement)[] = file.type === 'application/pdf'
       ? await readPdf(file, signal)
       : [file];
-    const worker = await createWorker('eng');
+    const worker = await createWorker(languages);
     try {
       let text = '';
       let confidenceSum = 0;
@@ -145,7 +163,7 @@ export const invoiceOcrProvider: InvoiceOcrProvider = {
         confidencePages += 1;
         text += `\n${pageText}`;
       }
-      const parsed = parseInvoice(text);
+      const parsed = parseInvoiceText(text);
       const confidencePercent = confidencePages ? Math.round(confidenceSum / confidencePages) : 0;
       const warnings = [...(parsed.items.length ? [] : ['No table-like item lines were recognized.']),
         ...(confidencePercent < 60 ? ['OCR confidence is low; verify every field against the original.'] : [])];

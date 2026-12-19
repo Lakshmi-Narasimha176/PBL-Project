@@ -41,7 +41,8 @@ class InvoiceOcrReviewViewTest {
                 BigDecimal.valueOf(12), BigDecimal.ONE, true, BigDecimal.ZERO, false);
         InvoiceOcrExtraction extraction = new InvoiceOcrExtraction("ABC Foods", "INV-7",
                 LocalDate.of(2026, 12, 10), List.of(new InvoiceOcrExtraction.Line("Rice", BigDecimal.valueOf(2),
-                        new BigDecimal("10.50"))));
+                        new BigDecimal("10.50"), BigDecimal.ONE, new BigDecimal("5"), "kg", "LOT-A1",
+                        LocalDate.of(2027, 12, 31))));
         FutureTask<Void> check = new FutureTask<>(() -> {
             InvoiceOcrReviewView view = new InvoiceOcrReviewView((BackendApi) java.lang.reflect.Proxy.newProxyInstance(
                     BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> null),
@@ -55,6 +56,9 @@ class InvoiceOcrReviewViewTest {
             assertEquals("INV-7", ((TextField) find(view, "invoice-ocr-number")).getText());
             assertEquals("2", ((TextField) find(view, "invoice-ocr-quantity-1")).getText());
             assertEquals("10.50", ((TextField) find(view, "invoice-ocr-unit-cost-1")).getText());
+            assertEquals("LOT-A1", ((TextField) find(view, "invoice-ocr-batch-1")).getText());
+            assertEquals(LocalDate.of(2027, 12, 31), ((javafx.scene.control.DatePicker) find(view, "invoice-ocr-expiry-1")).getValue());
+            assertEquals("1", ((TextField) find(view, "invoice-ocr-discount-1")).getText());
             return null;
         });
         Platform.runLater(check);

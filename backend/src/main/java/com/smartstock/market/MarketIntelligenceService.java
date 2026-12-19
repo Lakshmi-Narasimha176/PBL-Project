@@ -85,6 +85,7 @@ public class MarketIntelligenceService {
     private final FestivalEventRepository festivals;
     private final NotificationRepository notifications;
     private final MarketPriceService marketPriceService;
+    private final CedaMarketPriceService cedaMarketPriceService;
     private final AiClient aiClient;
     private final String secondaryFeedUrl;
     private final String packagedFeedUrl;
@@ -103,7 +104,7 @@ public class MarketIntelligenceService {
             String geocodingUrl, String geocodingAgent) {
         this(prices, bulletins, predictions, syncLogs, products, owners, festivals, notifications,
                 marketPriceService, aiClient, secondaryFeedUrl, packagedFeedUrl, openFoodFactsUrl,
-                geocodingUrl, geocodingAgent, 21_600_000L);
+                geocodingUrl, geocodingAgent, 21_600_000L, null);
     }
 
     @Autowired
@@ -123,7 +124,8 @@ public class MarketIntelligenceService {
             @Value("${smartstock.market.open-food-facts-url:https://world.openfoodfacts.org}") String openFoodFactsUrl,
             @Value("${smartstock.geocoding.base-url:https://nominatim.openstreetmap.org}") String geocodingUrl,
             @Value("${smartstock.geocoding.user-agent:SmartStock/1.0 locality lookup}") String geocodingAgent,
-            @Value("${smartstock.market.sync-interval-ms:21600000}") long marketSyncIntervalMs) {
+            @Value("${smartstock.market.sync-interval-ms:21600000}") long marketSyncIntervalMs,
+            @Autowired(required = false) CedaMarketPriceService cedaMarketPriceService) {
         this.prices = prices;
         this.bulletins = bulletins;
         this.predictions = predictions;
@@ -133,6 +135,7 @@ public class MarketIntelligenceService {
         this.festivals = festivals;
         this.notifications = notifications;
         this.marketPriceService = marketPriceService;
+        this.cedaMarketPriceService = cedaMarketPriceService;
         this.aiClient = aiClient;
         this.secondaryFeedUrl = secondaryFeedUrl == null ? "" : secondaryFeedUrl.trim();
         this.packagedFeedUrl = packagedFeedUrl == null ? "" : packagedFeedUrl.trim();
@@ -156,6 +159,8 @@ public class MarketIntelligenceService {
         List<MarketPrice> observations = prices.findAllByShop_IdOrderByPriceDateDesc(owner.shopId());
         return List.of(
                 providerStatus("data.gov.in AGMARKNET", marketPriceService.isDataGovConfigured(), logs, observations),
+                providerStatus(CedaMarketPriceService.SOURCE_NAME,
+                        cedaMarketPriceService != null && cedaMarketPriceService.configured(), logs, observations),
                 providerStatus("Secondary Wholesale Feed", !secondaryFeedUrl.isBlank(), logs, observations),
                 providerStatus("Packaged Grocery Feed", !packagedFeedUrl.isBlank(), logs, observations),
                 new MarketIntelligenceDtos.MarketProviderStatusResponse("Open Food Facts Metadata",
@@ -301,7 +306,7 @@ public class MarketIntelligenceService {
                 .toList();
     }
 
-    /** Synchronizes AGMARKNET, secondary wholesale feeds, and packaged grocery sources for a shop. */
+    /** Synchronizes configured AGMARKNET providers, secondary wholesale feeds, and packaged grocery sources. */
     @Transactional
     public MarketIntelligenceDtos.MarketSyncSummaryResponse syncAllSources(
             ShopOwnerPrincipal owner, String syncMode) {
@@ -322,6 +327,21 @@ public class MarketIntelligenceService {
                 .toList();
 
         int agmarknetImported = 0;
+        int cedaImported = 0;
+        if (cedaMarketPriceService != null) {
+            try {
+                CedaMarketPriceService.SyncResult result = cedaMarketPriceService.sync(shop, targetCommodities);
+                cedaImported = result.imported();
+                String status = !result.configured() ? "SKIPPED" : result.complete() ? "SUCCESS" : "FAILED";
+                recordSyncLog(shop, CedaMarketPriceService.SOURCE_NAME, mode, status,
+                        result.imported(), 0, matchedCount, result.detail());
+                if (!result.complete()) notes.add("CEDA AGMARKNET: " + result.detail());
+            } catch (RuntimeException ex) {
+                String detail = ex.getMessage() == null ? "Provider request failed." : ex.getMessage();
+                recordSyncLog(shop, CedaMarketPriceService.SOURCE_NAME, mode, "FAILED", 0, 0, matchedCount, detail);
+                notes.add("CEDA AGMARKNET: " + detail);
+            }
+        }
         if (shop.getState() != null && !shop.getState().isBlank()
                 && (shop.getCity() != null && !shop.getCity().isBlank())) {
             for (String commodity : targetCommodities) {
@@ -358,7 +378,7 @@ public class MarketIntelligenceService {
         }
 
         return new MarketIntelligenceDtos.MarketSyncSummaryResponse(
-                agmarknetImported, secondaryImported, packagedImported, packagedEnriched,
+                agmarknetImported, cedaImported, secondaryImported, packagedImported, packagedEnriched,
                 discovered, matchedCount, validated, notes);
     }
 

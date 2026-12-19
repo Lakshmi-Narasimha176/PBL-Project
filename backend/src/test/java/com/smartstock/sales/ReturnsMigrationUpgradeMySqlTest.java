@@ -59,7 +59,7 @@ class ReturnsMigrationUpgradeMySqlTest {
             Flyway.configure().dataSource(schemaUrl, username, password)
                     .locations("classpath:db/migration").load().migrate();
 
-            assertEquals("28", Flyway.configure().dataSource(schemaUrl, username, password)
+            assertEquals("29", Flyway.configure().dataSource(schemaUrl, username, password)
                     .locations("classpath:db/migration").load().info().current().getVersion().getVersion());
             assertEquals(initialAllocationCount, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sale_item_cost_allocations WHERE shop_id = 1 AND sale_item_id = 1", Long.class));

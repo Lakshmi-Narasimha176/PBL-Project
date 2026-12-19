@@ -58,8 +58,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("28", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 28).mapToObj(String::valueOf).toList(),
+        assertEquals("29", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 29).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -78,6 +78,15 @@ class FlywayMySqlIntegrationTest {
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
         missingTables.removeAll(tableNames);
         assertTrue(missingTables.isEmpty(), () -> "Missing migrated tables: " + missingTables);
+
+        assertEquals("suggested_batch_number", jdbcTemplate.queryForObject(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'purchase_items' AND column_name = 'suggested_batch_number'",
+                String.class));
+        assertEquals("suggested_expiry_date", jdbcTemplate.queryForObject(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'purchase_items' AND column_name = 'suggested_expiry_date'",
+                String.class));
 
         List<String> inventoryColumns = jdbcTemplate.queryForList(
                 "SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns "

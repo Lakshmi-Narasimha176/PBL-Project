@@ -29,6 +29,12 @@ public record PurchaseRequest(
             @NotNull @DecimalMin(value = "0.0001") @Digits(integer = 15, fraction = 4) BigDecimal quantity,
             @NotNull @DecimalMin("0.0000") @Digits(integer = 15, fraction = 4) BigDecimal unitCost,
             @NotNull @DecimalMin("0.0000") @Digits(integer = 15, fraction = 4) BigDecimal discountAmount,
-            @NotNull @DecimalMin("0.0000") @Digits(integer = 5, fraction = 4) BigDecimal taxRate) {
+            @NotNull @DecimalMin("0.0000") @Digits(integer = 5, fraction = 4) BigDecimal taxRate,
+            @Size(max = 100) String suggestedBatchNumber,
+            LocalDate suggestedExpiryDate) {
+        public Item(Long productId, BigDecimal quantity, BigDecimal unitCost,
+                BigDecimal discountAmount, BigDecimal taxRate) {
+            this(productId, quantity, unitCost, discountAmount, taxRate, null, null);
+        }
     }
 }

@@ -43,7 +43,17 @@ public record PurchaseResponse(
             BigDecimal taxRate,
             BigDecimal taxAmount,
             BigDecimal lineTotal,
-            List<StockReference> stockMovements) {
+            List<StockReference> stockMovements,
+            String suggestedBatchNumber,
+            LocalDate suggestedExpiryDate) {
+        public Item(Long id, Long productId, String productName, String sku, int lineNumber,
+                BigDecimal quantity, BigDecimal receivedQuantity, BigDecimal remainingQuantity,
+                String unit, BigDecimal unitCost, BigDecimal discountAmount, BigDecimal taxRate,
+                BigDecimal taxAmount, BigDecimal lineTotal, List<StockReference> stockMovements) {
+            this(id, productId, productName, sku, lineNumber, quantity, receivedQuantity,
+                    remainingQuantity, unit, unitCost, discountAmount, taxRate, taxAmount,
+                    lineTotal, stockMovements, null, null);
+        }
     }
 
     public record StockReference(Long movementId, BigDecimal quantityAdded, Instant recordedAt) {

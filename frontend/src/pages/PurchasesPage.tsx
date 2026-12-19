@@ -312,11 +312,12 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
   const [supplierId, setSupplierId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
-  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number;ocrName?:string;newProductUnit?:string}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
+  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number;ocrName?:string;sourceUnit?:string;batchNumber?:string;expiryDate?:string;newProductUnit?:string}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
   const [ocrSupplierName, setOcrSupplierName] = useState('');
+  const [ocrLanguages, setOcrLanguages] = useState('eng');
   const ocrController = useRef<AbortController | null>(null);
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file]);
 
@@ -347,7 +348,9 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         paymentMethod: null,
         notes: `Created from manually reviewed invoice file: ${file.name}`,
         additionalCharges: 0,
-        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost, discountAmount:line.discountAmount, taxRate:line.taxRate })),
+        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost,
+          discountAmount:line.discountAmount, taxRate:line.taxRate,
+          suggestedBatchNumber:line.batchNumber?.trim() || undefined, suggestedExpiryDate:line.expiryDate || undefined })),
       },file);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the purchase draft.');
@@ -378,7 +381,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     setOcrStatus('Reading invoice locally…');
     try {
       const { invoiceOcrProvider } = await import('../api/invoiceOcr');
-      const extraction = await invoiceOcrProvider.extract(selected, controller.signal);
+      const extraction = await invoiceOcrProvider.extract(selected, controller.signal, ocrLanguages);
       if (controller.signal.aborted) return;
       if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);
       if (extraction.invoiceDate) setInvoiceDate(extraction.invoiceDate);
@@ -394,7 +397,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         ) })).sort((left, right) => right.score - left.score)[0];
         return {productId:match && match.score >= 0.92 ? String(match.product.id) : '',
           quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,
-          taxRate:item.taxRate??0,ocrName:item.productName};
+          taxRate:item.taxRate??0,ocrName:item.productName,sourceUnit:item.unit,
+          batchNumber:item.batchNumber,expiryDate:item.expiryDate};
       });
       if(extractedLines.length) setLines(extractedLines);
       const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
@@ -444,6 +448,12 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       <div className="ocr-grid">
         <section className="panel">
           <h2>Invoice document</h2>
+          <label>OCR language<select value={ocrLanguages} onChange={(event) => setOcrLanguages(event.target.value)}>
+            <option value="eng">English</option><option value="eng+hin">English and Hindi</option>
+            <option value="eng+tam">English and Tamil</option><option value="eng+tel">English and Telugu</option>
+            <option value="eng+kan">English and Kannada</option><option value="eng+mar">English and Marathi</option>
+          </select></label>
+          <p className="field-hint">Additional language models may need to download the first time you use them.</p>
           <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
           {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
@@ -462,6 +472,12 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           <h3>Invoice lines</h3>
           {lines.map((line,index)=><div className="panel stack-form" key={index}><div className="section-heading"><h4>Line {index+1}</h4>{lines.length>1&&<button type="button" className="text-button" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
             {line.ocrName && <p className="field-hint">OCR description: {line.ocrName}{!line.productId && ' — no strong catalog match. Check spelling and unit, then add a catalog product before confirming this draft.'}</p>}
+            <div className="form-grid">
+              <label>Suggested lot number<input maxLength={100} value={line.batchNumber ?? ''}
+                onChange={event => setLines(current => current.map((item,i)=>i===index?{...item,batchNumber:event.target.value}:item))} /></label>
+              <label>Suggested expiry date<input type="date" value={line.expiryDate ?? ''}
+                onChange={event => setLines(current => current.map((item,i)=>i===index?{...item,expiryDate:event.target.value}:item))} /></label>
+            </div>
             <label>Match product<select required value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Choose existing product</option>{catalog.map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
             {line.ocrName && !line.productId && <div className="notice notice-info">
               <p>OCR description: {line.ocrName}. No strong catalog match was found.</p>
@@ -636,8 +652,8 @@ export function PurchasesPage() {
       () => receivePurchase(purchase.id, purchase.items.map((item) => ({
         purchaseItemId: item.id,
         receivedQuantity: Number(receiveTargets[item.id] ?? item.receivedQuantity),
-        batchNumber: receiveBatchNumbers[item.id] || undefined,
-        expiryDate: receiveExpiryDates[item.id] || undefined,
+        batchNumber: receiveBatchNumbers[item.id] || item.suggestedBatchNumber || undefined,
+        expiryDate: receiveExpiryDates[item.id] || item.suggestedExpiryDate || undefined,
       }))),
       (result) => `Receipt saved. Purchase status: ${result.status.toLowerCase().replaceAll('_', ' ')}.`,
     );
@@ -720,10 +736,10 @@ export function PurchasesPage() {
                     value={receiveTargets[item.id] ?? item.receivedQuantity}
                     onChange={(event) => setReceiveTargets({ ...receiveTargets, [item.id]: Number(event.target.value) })} />
                   <input type="text" maxLength={100} placeholder="Batch number (optional)"
-                    value={receiveBatchNumbers[item.id] ?? ''}
+                    value={receiveBatchNumbers[item.id] ?? item.suggestedBatchNumber ?? ''}
                     onChange={(event) => setReceiveBatchNumbers({ ...receiveBatchNumbers, [item.id]: event.target.value })} />
                   <input type="date" aria-label={`Expiry date for ${item.productName}`}
-                    value={receiveExpiryDates[item.id] ?? ''}
+                    value={receiveExpiryDates[item.id] ?? item.suggestedExpiryDate ?? ''}
                     onChange={(event) => setReceiveExpiryDates({ ...receiveExpiryDates, [item.id]: event.target.value })} />
                 </label>)}
                 <button className="button button-primary" type="submit" disabled={actionBusy}>Confirm received quantities</button>

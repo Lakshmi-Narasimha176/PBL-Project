@@ -195,6 +195,8 @@ class MarketIntelligenceServiceTest {
         var statuses = intelligenceService.providerStatuses(PRINCIPAL);
 
         assertEquals("CONFIGURED_NOT_TESTED", statuses.getFirst().status());
+        assertTrue(statuses.stream().anyMatch(status -> status.provider().equals(CedaMarketPriceService.SOURCE_NAME)
+                && status.status().equals("MISSING_CREDENTIALS")));
         assertEquals("METADATA_ONLY_NOT_A_PRICE_FEED", statuses.getLast().status());
         assertTrue(statuses.getLast().lastDiagnostic().contains("no price observations"));
     }

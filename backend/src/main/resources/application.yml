@@ -55,6 +55,9 @@ smartstock:
   market:
     data-gov-api-key: ${DATA_GOV_IN_API_KEY:}
     data-gov-base-url: ${DATA_GOV_IN_BASE_URL:https://api.data.gov.in}
+    ceda-api-token: ${CEDA_API_TOKEN:}
+    ceda-base-url: ${CEDA_API_BASE_URL:https://api.ceda.ashoka.edu.in/v1}
+    ceda-lookback-days: ${CEDA_LOOKBACK_DAYS:30}
     secondary-feed-url: ${MARKET_SECONDARY_FEED_URL:}
     packaged-feed-url: ${PACKAGED_GROCERY_FEED_URL:}
     open-food-facts-url: ${OPEN_FOOD_FACTS_BASE_URL:https://world.openfoodfacts.org}

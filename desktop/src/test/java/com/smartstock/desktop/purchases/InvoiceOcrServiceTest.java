@@ -67,6 +67,32 @@ class InvoiceOcrServiceTest {
     }
 
     @Test
+    void extractsReviewedLotAndExpirySuggestionsIncludingDevanagariDigits() {
+        InvoiceOcrExtraction extraction = InvoiceOcrService.parse("""
+                Vendor Foods
+                Rice २ 10.50 21.00 Batch No: LOT-A1 Expiry Date: 31/12/2027
+                """);
+
+        assertEquals(1, extraction.lines().size());
+        assertEquals(new BigDecimal("2"), extraction.lines().getFirst().quantity());
+        assertEquals("LOT-A1", extraction.lines().getFirst().batchNumber());
+        assertEquals(java.time.LocalDate.of(2027, 12, 31), extraction.lines().getFirst().expiryDate());
+    }
+
+    @Test
+    void recognizesExplicitDiscountAndTaxAsSuggestionsForOwnerReview() {
+        InvoiceOcrExtraction extraction = InvoiceOcrService.parse("""
+                Vendor Foods
+                Toor dal 3 kg Rs 80 Discount 5 GST 5%
+                """);
+
+        assertEquals(1, extraction.lines().size());
+        assertEquals("kg", extraction.lines().getFirst().unit());
+        assertEquals(new BigDecimal("5"), extraction.lines().getFirst().discountAmount());
+        assertEquals(new BigDecimal("5"), extraction.lines().getFirst().taxRate());
+    }
+
+    @Test
     void rejectsPdfBeyondSupportedPageLimitWithoutSilentlyDroppingPages() throws Exception {
         Path pdfPath = temporaryDirectory.resolve("too-many-pages.pdf");
         try (var document = new org.apache.pdfbox.pdmodel.PDDocument()) {

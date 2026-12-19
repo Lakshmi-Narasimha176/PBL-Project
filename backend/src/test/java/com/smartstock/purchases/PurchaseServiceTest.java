@@ -157,7 +157,8 @@ class PurchaseServiceTest {
                                 new BigDecimal("3.0000"),
                                 new BigDecimal("2.0000"),
                                 new BigDecimal("1.0000"),
-                                new BigDecimal("5.0000")))));
+                                new BigDecimal("5.0000"),
+                                " LOT-27 ", LocalDate.of(2027, 6, 30)))));
 
         assertEquals(PurchaseStatus.DRAFT, result.status());
         assertEquals(new BigDecimal("6.0000"), result.subtotal());
@@ -166,6 +167,10 @@ class PurchaseServiceTest {
         assertEquals(new BigDecimal("2.0000"), result.additionalCharges());
         assertEquals(new BigDecimal("7.2500"), result.totalAmount());
         assertEquals(0, result.items().getFirst().receivedQuantity().compareTo(BigDecimal.ZERO));
+        assertEquals("LOT-27", savedItem.get().getSuggestedBatchNumber());
+        assertEquals(LocalDate.of(2027, 6, 30), savedItem.get().getSuggestedExpiryDate());
+        assertEquals("LOT-27", result.items().getFirst().suggestedBatchNumber());
+        assertEquals(LocalDate.of(2027, 6, 30), result.items().getFirst().suggestedExpiryDate());
         verify(movements, never()).save(any());
     }
 

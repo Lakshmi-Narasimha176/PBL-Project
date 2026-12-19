@@ -40,6 +40,13 @@ public final class InvoiceOcrService {
     private static final Pattern ITEM = Pattern.compile(
             "^(.{2,}?)\\s+(\\d+(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s*$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern LABELED_ITEM = Pattern.compile(
+            "^(.+?)\\s+([\\d.]+)\\s*(kg|g|litres?|liters?|l|pcs?|packs?|quintals?)\\s+(?:₹|rs\\.?\\s*)?([\\d,]+(?:\\.\\d+)?)\\s*(?:discount|disc\\.?)\\s*[:=-]?\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:gst|tax)\\s*[:=-]?\\s*([\\d.]+)\\s*%?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BATCH = Pattern.compile(
+            "\\b(?:batch|lot)(?:\\s*(?:no\\.?|number|#))?\\s*[:#=-]\\s*([\\p{L}\\p{N}/_-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPIRY = Pattern.compile(
+            "\\b(?:expiry|exp|expires)(?:\\s*date)?\\s*[:#=-]\\s*(\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4})", Pattern.CASE_INSENSITIVE);
 
     public InvoiceOcrExtraction extract(Path file) throws IOException {
         long size = Files.size(file);
@@ -71,9 +78,10 @@ public final class InvoiceOcrService {
         }
 
         Tesseract engine = new Tesseract();
-        engine.setLanguage("eng");
+        engine.setLanguage(System.getProperty("smartstock.ocr.languages", "eng"));
         try {
-            engine.setDatapath(LoadLibs.extractTessResources("tessdata").getAbsolutePath());
+            engine.setDatapath(System.getProperty("smartstock.ocr.tessdata",
+                    LoadLibs.extractTessResources("tessdata").getAbsolutePath()));
             StringBuilder text = new StringBuilder();
             for (BufferedImage page : pages) {
                 String recognized = engine.doOCR(page);
@@ -187,6 +195,11 @@ public final class InvoiceOcrService {
     }
 
     public static InvoiceOcrExtraction parse(String text) {
+        List<String> sourceLines = text.lines().map(String::trim).filter(line -> !line.isBlank()).toList();
+        StringBuilder normalized = new StringBuilder();
+        text.codePoints().forEach(codePoint -> normalized.appendCodePoint(
+                codePoint >= 0x966 && codePoint <= 0x96f ? '0' + codePoint - 0x966 : codePoint));
+        text = normalized.toString();
         List<String> lines = text.lines().map(String::trim).filter(line -> !line.isBlank()).toList();
         String invoice = firstMatch(INVOICE, text);
         String dateText = firstMatch(DATE, text);
@@ -195,14 +208,36 @@ public final class InvoiceOcrService {
                 .filter(line -> !line.matches("(?i)^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\\.).*"))
                 .findFirst().orElse(null);
         List<InvoiceOcrExtraction.Line> items = new ArrayList<>();
-        for (String line : lines) {
+        for (int index = 0; index < lines.size(); index++) {
+            String sourceLine = sourceLines.get(index);
+            String rawLine = lines.get(index);
+            String batch = firstMatch(BATCH, sourceLine);
+            String expiryText = firstMatch(EXPIRY, sourceLine);
+            LocalDate expiry = expiryText == null ? null : parseDate(normalizeDigits(expiryText));
+            String line = BATCH.matcher(rawLine).replaceAll(" ");
+            line = EXPIRY.matcher(line).replaceAll(" ").trim();
+            Matcher labeled = LABELED_ITEM.matcher(line);
+            if (labeled.find()) {
+                try {
+                    var quantity = new java.math.BigDecimal(labeled.group(2));
+                    var unitCost = new java.math.BigDecimal(labeled.group(4).replace(",", ""));
+                    var discount = new java.math.BigDecimal(labeled.group(5).replace(",", ""));
+                    var taxRate = new java.math.BigDecimal(labeled.group(6));
+                    if (quantity.signum() > 0 && unitCost.signum() >= 0 && discount.signum() >= 0 && taxRate.signum() >= 0) {
+                        items.add(new InvoiceOcrExtraction.Line(labeled.group(1).trim(), quantity, unitCost,
+                                discount, taxRate, labeled.group(3), batch, expiry));
+                    }
+                } catch (NumberFormatException ignored) { }
+                continue;
+            }
             Matcher match = ITEM.matcher(line);
             if (!match.matches() || match.group(1).trim().matches("(?i)^(subtotal|total|tax|discount|grand total).*")) continue;
             try {
                 var quantity = new java.math.BigDecimal(match.group(2));
                 var unitCost = new java.math.BigDecimal(match.group(3).replace(",", ""));
                 if (quantity.signum() > 0 && unitCost.signum() >= 0) {
-                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost));
+                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost,
+                            java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, null, batch, expiry));
                 }
             } catch (NumberFormatException ignored) {
                 // OCR can produce malformed numeric text; omit it and require manual entry.
@@ -222,6 +257,13 @@ public final class InvoiceOcrService {
     private static String firstMatch(Pattern pattern, String text) {
         Matcher matcher = pattern.matcher(text);
         return matcher.find() ? matcher.group(1) : null;
+    }
+
+    private static String normalizeDigits(String value) {
+        StringBuilder normalized = new StringBuilder();
+        value.codePoints().forEach(codePoint -> normalized.appendCodePoint(
+                codePoint >= 0x966 && codePoint <= 0x96f ? '0' + codePoint - 0x966 : codePoint));
+        return normalized.toString();
     }
 
     private static LocalDate parseDate(String raw) {

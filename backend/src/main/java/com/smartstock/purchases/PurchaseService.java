@@ -381,7 +381,9 @@ public class PurchaseService {
                         item.getTaxRate(),
                         item.getTaxAmount(),
                         item.getLineTotal(),
-                        refs.getOrDefault(item.getId(), List.of())))
+                        refs.getOrDefault(item.getId(), List.of()),
+                        item.getSuggestedBatchNumber(),
+                        item.getSuggestedExpiryDate()))
                 .toList();
         return new PurchaseResponse(
                 purchase.getId(),
@@ -417,7 +419,7 @@ public class PurchaseService {
             BigDecimal tax = round(base.subtract(input.discountAmount())
                     .multiply(input.taxRate()).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
             BigDecimal lineTotal = round(base.subtract(input.discountAmount()).add(tax));
-            items.save(new PurchaseItem(
+            PurchaseItem saved = new PurchaseItem(
                     shop,
                     purchase,
                     product,
@@ -428,7 +430,9 @@ public class PurchaseService {
                     input.discountAmount(),
                     input.taxRate(),
                     tax,
-                    lineTotal));
+                    lineTotal);
+            saved.setLotSuggestion(input.suggestedBatchNumber(), input.suggestedExpiryDate());
+            items.save(saved);
         }
     }
 
