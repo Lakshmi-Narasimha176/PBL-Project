@@ -29,14 +29,14 @@ class CedaMarketPriceServiceTest {
     private final AtomicReference<String> bearer = new AtomicReference<>();
     private final AtomicReference<String> queryBody = new AtomicReference<>();
     private final AtomicReference<String> priceRows = new AtomicReference<>();
+    private final AtomicReference<String> commodityRows = new AtomicReference<>("{\"commodities\":[{\"id\":4,\"name\":\"Onion\"}]}");
+    private final AtomicReference<String> geographyRows = new AtomicReference<>("{\"geographies\":[{\"state_id\":29,\"state_name\":\"Karnataka\",\"districts\":[{\"district_id\":104,\"district_name\":\"Bengaluru Urban\"}]}]}");
 
     @BeforeEach
     void startProvider() throws Exception {
         provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        provider.createContext("/v1/agmarknet/commodities", exchange -> respond(exchange,
-                "{\"commodities\":[{\"id\":4,\"name\":\"Onion\"}]}", false));
-        provider.createContext("/v1/agmarknet/geographies", exchange -> respond(exchange,
-                "{\"geographies\":[{\"state_id\":29,\"state_name\":\"Karnataka\",\"districts\":[{\"district_id\":104,\"district_name\":\"Bengaluru Urban\"}]}]}", false));
+        provider.createContext("/v1/agmarknet/commodities", exchange -> respond(exchange, commodityRows.get(), false));
+        provider.createContext("/v1/agmarknet/geographies", exchange -> respond(exchange, geographyRows.get(), false));
         provider.createContext("/v1/agmarknet/prices", exchange -> {
             bearer.set(exchange.getRequestHeaders().getFirst("Authorization"));
             queryBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -82,6 +82,26 @@ class CedaMarketPriceServiceTest {
         assertEquals("kg", saved.getValue().getNormalizedUnit());
         assertTrue(saved.getValue().getSourceRecordId().startsWith("ceda:77:"));
         assertEquals("CEDA market 77", saved.getValue().getMarketName());
+    }
+
+    @Test
+    void importsCurrentCedaOutputEnvelopeAndFlatCensusGeography() {
+        commodityRows.set("{\"output\":{\"type\":\"success\",\"data\":[{\"commodity_id\":4,\"commodity_name\":\"Onion\"}]}}");
+        geographyRows.set("{\"output\":{\"type\":\"success\",\"data\":[{\"census_state_id\":29,\"census_state_name\":\"Karnataka\",\"census_district_id\":104,\"census_district_name\":\"Bengaluru Urban\"}]}}");
+        String providerDate = LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("M/d/uuuu"));
+        priceRows.set("{\"output\":{\"type\":\"success\",\"data\":[{\"date\":\"" + providerDate
+                + "\",\"commodity_id\":4,\"census_state_id\":29,\"census_district_id\":104,\"market_id\":77,\"modal_price\":2500}]}}");
+        Shop shop = new Shop("Fixture shop", "address");
+        shop.setState("Karnataka");
+        shop.setCity("Bengaluru");
+        CedaMarketPriceService service = new CedaMarketPriceService(prices, "fixture-token",
+                "http://127.0.0.1:" + provider.getAddress().getPort() + "/v1", 30);
+
+        CedaMarketPriceService.SyncResult result = service.sync(shop, List.of("Onion"));
+
+        assertTrue(result.complete());
+        assertEquals(1, result.imported());
+        assertEquals(LocalDate.now().minusDays(1), result.latestSourceDate());
     }
 
     @Test

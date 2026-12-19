@@ -95,7 +95,16 @@ export function App() {
           </Routes>
         ) : <AuthPage onAuthenticated={onAuthenticated} />}
       </main>
-      <footer>Shop operations stay private and shop-scoped.</footer>
+      <footer className="app-footer">
+        <span>Shop operations stay private and shop-scoped.</span>
+        <div className="ceda-credit">
+          <span>CEDA Agri Market Data (CEDA-AMD), 2000–2023. Centre for Economic Data &amp; Analysis, Ashoka University.
+            {' '}Non-commercial API terms apply. Commercial use needs written permission. CEDA does not endorse SmartStock.</span>
+          <a href="https://ceda.ashoka.edu.in/api-terms-conditions/" target="_blank" rel="noreferrer" aria-label="CEDA API terms">
+            <img src="/ceda-logo.png" alt="CEDA logo" />
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }

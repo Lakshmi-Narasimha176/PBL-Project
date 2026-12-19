@@ -13,12 +13,21 @@ import com.smartstock.auth.JwtTokenService;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.entities.Product;
+import com.smartstock.entities.FestivalEvent;
+import com.smartstock.entities.Sale;
+import com.smartstock.entities.SaleItem;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.ProductRepository;
+import com.smartstock.repositories.FestivalEventRepository;
+import com.smartstock.repositories.SaleRepository;
+import com.smartstock.repositories.SaleItemRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import com.smartstock.repositories.ShopRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.math.BigDecimal;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +64,9 @@ class MarketFestivalMySqlIntegrationTest {
     @Autowired ShopOwnerRepository owners;
     @Autowired MarketPriceRepository marketPrices;
     @Autowired ProductRepository products;
+    @Autowired FestivalEventRepository festivalEvents;
+    @Autowired SaleRepository sales;
+    @Autowired SaleItemRepository saleItems;
 
     private Shop shop;
     private Shop otherShop;
@@ -186,6 +198,61 @@ class MarketFestivalMySqlIntegrationTest {
                         .content(eventBody.replace("[%d]".formatted(product.getId()),
                                 "[%d]".formatted(foreignProduct.getId()))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void festivalRecommendationUsesObservedMultiDaySalesAndRequiresTwoPriorOccurrences() throws Exception {
+        Product product = products.save(new Product(shop, "Festival history rice " + UUID.randomUUID(),
+                "FEST-HISTORY-" + UUID.randomUUID(), "Food", "kg", new BigDecimal("10.0000"),
+                new BigDecimal("15.0000"), new BigDecimal("2.0000")));
+        LocalDate targetStart = LocalDate.of(2027, 5, 1);
+        long targetId = objectMapper.readTree(mockMvc.perform(post("/api/v1/festival-events")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                                "eventName", "Vesak market period", "state", "Karnataka", "city", "Bengaluru",
+                                "startDate", targetStart.toString(), "endDate", targetStart.plusDays(2).toString(),
+                                "productIds", java.util.List.of(product.getId())))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+
+        addObservedOccurrence(product, 2026);
+        mockMvc.perform(get("/api/v1/festival-events/{id}/analysis", targetId)
+                        .header("Authorization", "Bearer " + token(owner, shop)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataSufficiency").value("INSUFFICIENT_HISTORY"))
+                .andExpect(jsonPath("$.products[0].direction").value("INSUFFICIENT_HISTORY"))
+                .andExpect(jsonPath("$.products[0].historicalOccurrencesUsed").value(1));
+
+        addObservedOccurrence(product, 2025);
+        addObservedOccurrence(product, 2024);
+        mockMvc.perform(get("/api/v1/festival-events/{id}/analysis", targetId)
+                        .header("Authorization", "Bearer " + token(owner, shop)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataSufficiency").value("SUFFICIENT"))
+                .andExpect(jsonPath("$.historicalOccurrencesUsed").value(3))
+                .andExpect(jsonPath("$.products[0].normalDailyQuantity").value(1.0))
+                .andExpect(jsonPath("$.products[0].eventDailyQuantity").value(3.0))
+                .andExpect(jsonPath("$.products[0].demandChangePercent").value(200.0))
+                .andExpect(jsonPath("$.products[0].direction").value("INCREASE"))
+                .andExpect(jsonPath("$.products[0].suggestedAdditionalQuantity").value(6.0))
+                .andExpect(jsonPath("$.products[0].confidence").value("medium"));
+    }
+
+    private void addObservedOccurrence(Product product, int year) {
+        LocalDate start = LocalDate.of(year, 5, 1);
+        FestivalEvent event = festivalEvents.save(new FestivalEvent(shop, "Vesak market period", "Karnataka", "Bengaluru",
+                start, start.plusDays(1), Set.of(product.getId())));
+        assertEquals("Vesak market period", event.getName());
+        saveObservedSale(product, start.minusDays(28), new BigDecimal("28.0000"));
+        saveObservedSale(product, start, new BigDecimal("3.0000"));
+        saveObservedSale(product, start.plusDays(1), new BigDecimal("3.0000"));
+    }
+
+    private void saveObservedSale(Product product, LocalDate date, BigDecimal quantity) {
+        Instant soldAt = date.atTime(12, 0).atZone(ZoneId.of("Asia/Kolkata")).toInstant();
+        BigDecimal lineTotal = quantity.multiply(new BigDecimal("15.0000")).setScale(4);
+        Sale sale = sales.save(new Sale(shop, soldAt, lineTotal));
+        saleItems.save(new SaleItem(shop, sale, product, 1, quantity, "kg", new BigDecimal("15.0000"), lineTotal));
     }
 
     private String token(ShopOwner account, Shop scope) {

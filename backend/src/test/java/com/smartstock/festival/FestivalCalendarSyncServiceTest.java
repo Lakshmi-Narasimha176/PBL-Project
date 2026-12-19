@@ -23,10 +23,101 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class FestivalCalendarSyncServiceTest {
+    @Test
+    void importsIndianRegionalCandidatesWithExplicitConfidenceAndMultiDayRanges() throws Exception {
+        HttpServer nager = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        nager.createContext("/api/v4/Holidays/IN", exchange -> {
+            byte[] bytes = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        });
+        HttpServer india = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> requestedState = new AtomicReference<>();
+        india.createContext("/v1/festivals/", exchange -> {
+            requestedState.set(exchange.getRequestURI().getRawQuery());
+            int year = Integer.parseInt(exchange.getRequestURI().getPath().substring(
+                    exchange.getRequestURI().getPath().lastIndexOf('/') + 1));
+            String body = "{\"data\":["
+                    + "{\"date\":\"" + year + "-01-26\",\"name\":\"Republic Day\","
+                    + "\"kind\":\"national\",\"rule\":\"Fixed date\"},"
+                    + "{\"date\":\"" + year + "-01-14\",\"endDate\":\"" + year + "-01-16\","
+                    + "\"name\":\"Pongal\",\"tamil\":\"பொங்கல்\",\"kind\":\"tamil\","
+                    + "\"regions\":[\"TN\"],\"rule\":\"Thai 1 to Thai 3\"},"
+                    + "{\"date\":\"" + year + "-11-04\",\"name\":\"Chhath Puja\","
+                    + "\"kind\":\"hindu\",\"regions\":[\"north\"]},"
+                    + "{\"date\":\"" + year + "-03-10\",\"name\":\"Eid al-Fitr\","
+                    + "\"kind\":\"islamic\",\"expected\":true,\"rule\":\"Moon sighting may move this date\"}],"
+                    + "\"meta\":{\"note\":\"Computed dates can differ by local almanac.\"}}";
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var output = exchange.getResponseBody()) { output.write(bytes); }
+        });
+        nager.start();
+        india.start();
+        try {
+            Shop shop = new Shop("Shop", "Address");
+            ReflectionTestUtils.setField(shop, "id", 12L);
+            shop.setState("Tamil Nadu");
+            shop.updateMarketProfile(null, "Asia/Kolkata");
+            FestivalEventRepository events = mock(FestivalEventRepository.class);
+            ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+            ProductRepository products = mock(ProductRepository.class);
+            NotificationService notifications = mock(NotificationService.class);
+            Map<String, FestivalEvent> stored = new LinkedHashMap<>();
+            when(events.findByShop_IdAndSourceKey(eq(12L), anyString()))
+                    .thenAnswer(call -> Optional.ofNullable(stored.get(call.getArgument(1))));
+            when(events.save(any(FestivalEvent.class))).thenAnswer(call -> {
+                FestivalEvent event = call.getArgument(0);
+                if (event.getId() == null) ReflectionTestUtils.setField(event, "id", (long) stored.size() + 1);
+                stored.put(event.getSourceKey(), event);
+                return event;
+            });
+
+            FestivalCalendarSyncService service = new FestivalCalendarSyncService(events, owners, products, notifications,
+                    "http://127.0.0.1:" + nager.getAddress().getPort(), true,
+                    "http://127.0.0.1:" + india.getAddress().getPort(), true);
+            ShopOwnerPrincipal principal = new ShopOwnerPrincipal(3L, 12L);
+
+            assertEquals(12, service.syncShop(principal, shop));
+            assertEquals(12, service.syncShop(principal, shop));
+            assertEquals(12, stored.size());
+            assertEquals("state=TN", requestedState.get());
+
+            FestivalEvent pongal = stored.values().stream().filter(event -> event.getName().equals("Pongal")
+                    && event.getStartDate().getYear() == LocalDate.now().getYear() + 1).findFirst().orElseThrow();
+            assertEquals(LocalDate.of(LocalDate.now().getYear() + 1, 1, 14), pongal.getStartDate());
+            assertEquals(LocalDate.of(LocalDate.now().getYear() + 1, 1, 16), pongal.getEndDate());
+            assertEquals(pongal.getStartDate(), pongal.getSourceStartDate());
+            assertEquals(pongal.getEndDate(), pongal.getSourceEndDate());
+            assertEquals("LOW", pongal.getDateConfidence());
+            assertTrue(pongal.isDateTentative());
+            assertEquals("STATE_UT", pongal.getDateScope());
+
+            FestivalEvent republicDay = stored.values().stream().filter(event -> event.getName().equals("Republic Day")
+                    && event.getStartDate().getYear() == LocalDate.now().getYear() + 1).findFirst().orElseThrow();
+            assertEquals("HIGH", republicDay.getDateConfidence());
+            assertEquals("NATIONAL", republicDay.getDateScope());
+
+            FestivalEvent eid = stored.values().stream().filter(event -> event.getName().equals("Eid al-Fitr")
+                    && event.getStartDate().getYear() == LocalDate.now().getYear() + 1).findFirst().orElseThrow();
+            assertTrue(eid.isDateTentative());
+            assertEquals("LOW", eid.getDateConfidence());
+            assertTrue(eid.getCalendarDateNotes().contains("local almanac"));
+            assertTrue(stored.values().stream().noneMatch(event -> event.getName().equals("Chhath Puja")));
+            verify(events, times(24)).save(any(FestivalEvent.class));
+        } finally {
+            nager.stop(0);
+            india.stop(0);
+        }
+    }
+
     @Test
     void importsOnlyNationalAndMatchingStatePublicHolidaysAndUpsertsThem() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

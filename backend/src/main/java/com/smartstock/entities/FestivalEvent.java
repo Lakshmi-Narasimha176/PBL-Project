@@ -51,6 +51,7 @@ public class FestivalEvent {
     @Column(name = "source_start_date") private LocalDate sourceStartDate;
     @Column(name = "source_end_date") private LocalDate sourceEndDate;
     @Column(name = "date_status", nullable = false, length = 32) private String dateStatus = "OWNER_ENTERED";
+    @Column(name = "date_confidence", nullable = false, length = 12) private String dateConfidence = "UNRATED";
     @Column(name = "date_tentative", nullable = false) private boolean dateTentative;
     @Column(name = "date_scope", nullable = false, length = 24) private String dateScope = "SHOP_LOCAL";
     @Column(name = "calendar_date_notes", length = 1000) private String calendarDateNotes;
@@ -87,7 +88,10 @@ public class FestivalEvent {
         this.city = city;
         this.productIds.clear();
         this.productIds.addAll(productIds);
-        if (sourceName != null) dateStatus = "OWNER_OVERRIDE";
+        if (sourceName != null) {
+            dateStatus = "OWNER_OVERRIDE";
+            dateConfidence = "HIGH";
+        }
     }
     public void updateImported(String eventName, String state, LocalDate startDate, LocalDate endDate,
             String sourceName, String sourceKey) {
@@ -96,6 +100,13 @@ public class FestivalEvent {
     }
     public void applyImported(String eventName, String regionalName, String state, LocalDate startDate, LocalDate endDate,
             String sourceName, String sourceKey, String sourceRevision, boolean tentative, String scope, String notes) {
+        applyImported(eventName, regionalName, state, startDate, endDate, sourceName, sourceKey,
+                sourceRevision, tentative, scope, notes, tentative ? "LOW" : "MEDIUM");
+    }
+
+    public void applyImported(String eventName, String regionalName, String state, LocalDate startDate, LocalDate endDate,
+            String sourceName, String sourceKey, String sourceRevision, boolean tentative, String scope, String notes,
+            String confidence) {
         this.sourceStartDate = startDate;
         this.sourceEndDate = endDate;
         boolean ownerResolved = "OWNER_OVERRIDE".equals(dateStatus) || "CONFLICTING_SOURCE".equals(dateStatus);
@@ -110,6 +121,9 @@ public class FestivalEvent {
         this.sourceRevision = sourceRevision;
         this.dateTentative = tentative;
         this.dateScope = scope;
+        this.dateConfidence = Set.of("HIGH", "MEDIUM", "LOW").contains(confidence) ? confidence : "MEDIUM";
+        if (conflict) this.dateConfidence = "LOW";
+        else if (ownerResolved) this.dateConfidence = "HIGH";
         this.calendarDateNotes = conflict
                 ? "Provider date differs from the owner-resolved date; original provider dates are retained. " + safeNote(notes)
                 : notes;
@@ -120,7 +134,10 @@ public class FestivalEvent {
         this.sourceKey = sourceKey;
     }
     public void markOwnerDateOverride() {
-        if (sourceName != null) dateStatus = "OWNER_OVERRIDE";
+        if (sourceName != null) {
+            dateStatus = "OWNER_OVERRIDE";
+            dateConfidence = "HIGH";
+        }
     }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
@@ -139,6 +156,7 @@ public class FestivalEvent {
     public LocalDate getSourceStartDate() { return sourceStartDate; }
     public LocalDate getSourceEndDate() { return sourceEndDate; }
     public String getDateStatus() { return dateStatus; }
+    public String getDateConfidence() { return dateConfidence; }
     public boolean isDateTentative() { return dateTentative; }
     public String getDateScope() { return dateScope; }
     public String getCalendarDateNotes() { return calendarDateNotes; }

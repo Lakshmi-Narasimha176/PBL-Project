@@ -35,6 +35,8 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -89,7 +91,9 @@ public final class FestivalMarketIntelligenceView extends VBox {
                 @Override protected void updateItem(JsonNode event, boolean empty) {
                     super.updateItem(event, empty);
                     setText(empty || event == null ? null : text(event, "eventName") + " · "
-                            + text(event, "startDate") + " to " + text(event, "endDate"));
+                            + text(event, "startDate") + " to " + text(event, "endDate")
+                            + (event.hasNonNull("sourceName") ? " · " + text(event, "dateConfidence")
+                                    + (event.path("dateTentative").asBoolean() ? " tentative" : "") : ""));
                 }
             });
             eventList.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
@@ -142,6 +146,11 @@ public final class FestivalMarketIntelligenceView extends VBox {
             editingId = event.path("id").asLong();
             name.setText(text(event, "eventName")); state.setText(text(event, "state")); city.setText(text(event, "city"));
             startDate.setValue(parseDate(text(event, "startDate"))); endDate.setValue(parseDate(text(event, "endDate")));
+            if (event.hasNonNull("sourceName")) {
+                status.setText("Imported calendar candidate · confidence " + text(event, "dateConfidence")
+                        + (event.path("dateTentative").asBoolean() ? " · tentative" : "")
+                        + (event.hasNonNull("calendarDateNotes") ? " · " + text(event, "calendarDateNotes") : ""));
+            }
             List<Long> productIds = new ArrayList<>(); event.path("productIds").forEach(id -> productIds.add(id.asLong()));
             productList.getSelectionModel().clearSelection();
             for (int i = 0; i < productList.getItems().size(); i++)
@@ -258,6 +267,12 @@ public final class FestivalMarketIntelligenceView extends VBox {
             GridPane search = new GridPane(); search.setHgap(9); search.setVgap(8);
             add(search, 0, "Commodity", commodity); add(search, 1, "Market area", area);
             HBox mapRow = new HBox(8, mappingProduct, mappingValue, saveMapping); HBox.setHgrow(mappingProduct, Priority.ALWAYS); HBox.setHgrow(mappingValue, Priority.ALWAYS);
+            Label creditText = new Label("CEDA Agri Market Data (CEDA-AMD), 2000–2023. Centre for Economic Data & Analysis, Ashoka University. Non-commercial API terms apply. Commercial use needs written permission. CEDA does not endorse SmartStock.");
+            creditText.setWrapText(true);
+            ImageView cedaLogo = new ImageView(new Image(getClass().getResourceAsStream("/ceda-logo.png")));
+            cedaLogo.setFitWidth(112); cedaLogo.setPreserveRatio(true); cedaLogo.setSmooth(true);
+            HBox cedaCredit = new HBox(12, creditText, cedaLogo); cedaCredit.setAlignment(Pos.CENTER_RIGHT);
+            HBox.setHgrow(creditText, Priority.ALWAYS);
             GridPane entry = new GridPane(); entry.setHgap(9); entry.setVgap(8);
             add(entry, 0, "Market name", market); add(entry, 1, "Price", price); add(entry, 2, "Unit", unit); add(entry, 3, "Observation date", priceDate);
             VBox.setVgrow(history, Priority.ALWAYS);
@@ -265,6 +280,7 @@ public final class FestivalMarketIntelligenceView extends VBox {
                     new Label("Available recorded market locations"), locations,
                     new Label("Map an inventory product to its source commodity"), mapRow,
                     new Label("Enter a sourced observation"), entry, savePrice, new Label("Dated market price history"), history);
+            getChildren().add(cedaCredit);
             loadProfile();
         }
 

@@ -28,6 +28,9 @@ h1 { max-width: 480px; margin: 14px 0; font-size: clamp(2.2rem, 7vw, 3.5rem); li
 .status-dot.is-online { background: #278454; }
 .note { margin: 26px 0 0; font-size: 0.85rem; }
 footer { padding: 20px; color: #7a867e; text-align: center; font-size: 0.82rem; }
+.app-footer { display: grid; gap: 14px; }
+.ceda-credit { display: flex; align-items: center; justify-content: flex-end; gap: 12px; text-align: right; font-size: .72rem; line-height: 1.45; }
+.ceda-credit img { display: block; width: 112px; height: auto; }
 @media (max-width: 480px) { .topbar { height: 62px; } .foundation-label { font-size: 0.76rem; } }
 
 main.main-content, main.auth-content { display: block; width: 100%; padding: 28px clamp(16px, 5vw, 72px) 48px; }

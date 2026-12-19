@@ -94,6 +94,12 @@ export interface ProductFestivalEvent {
   endDate: string;
   productIds: number[];
   sourceName?: string | null;
+  regionalName?: string | null;
+  dateStatus?: string;
+  dateConfidence?: 'HIGH' | 'MEDIUM' | 'LOW' | 'UNRATED';
+  dateTentative?: boolean;
+  dateScope?: string;
+  calendarDateNotes?: string | null;
   requiresProductReview?: boolean;
   suggestedProductIds?: number[];
 }

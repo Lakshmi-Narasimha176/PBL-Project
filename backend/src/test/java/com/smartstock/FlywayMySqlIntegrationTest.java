@@ -58,8 +58,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("29", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 29).mapToObj(String::valueOf).toList(),
+        assertEquals("30", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 30).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -203,6 +203,9 @@ class FlywayMySqlIntegrationTest {
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
                         + "AND table_name = 'festival_events' AND column_name IN ('source_name', 'source_key')",
                 String.class)));
+        assertEquals(Set.of("date_confidence"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'festival_events' AND column_name = 'date_confidence'", String.class)));
 
         assertEquals(Set.of("returned_quantity"), Set.copyOf(jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "

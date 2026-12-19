@@ -42,7 +42,7 @@ class InvoiceLotSuggestionMigrationMySqlTest {
                     .locations("classpath:db/migration").load();
             upgraded.migrate();
 
-            assertEquals("29", upgraded.info().current().getVersion().getVersion());
+            assertEquals("30", upgraded.info().current().getVersion().getVersion());
             assertEquals(1, columnCount(jdbc, "suggested_batch_number"));
             assertEquals(1, columnCount(jdbc, "suggested_expiry_date"));
             assertEquals(28, jdbc.queryForObject(

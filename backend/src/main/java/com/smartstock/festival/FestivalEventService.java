@@ -254,7 +254,8 @@ public class FestivalEventService {
                 event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
                 event.getSourceName(), event.getSourceName() != null && event.getProductIds().isEmpty(), suggestions,
                 event.getRegionalName(), event.getSourceRevision(), event.getSourceStartDate(), event.getSourceEndDate(),
-                event.getDateStatus(), event.isDateTentative(), event.getDateScope(), event.getCalendarDateNotes());
+                event.getDateStatus(), event.getDateConfidence(), event.isDateTentative(), event.getDateScope(),
+                event.getCalendarDateNotes());
     }
 
     private static void requireOwner(ShopOwnerPrincipal owner) {
@@ -280,13 +281,13 @@ public class FestivalEventService {
             LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
             boolean requiresProductReview, List<Long> suggestedProductIds, String regionalName,
             String sourceRevision, LocalDate sourceStartDate, LocalDate sourceEndDate,
-            String dateStatus, boolean dateTentative, String dateScope, String calendarDateNotes) {
+            String dateStatus, String dateConfidence, boolean dateTentative, String dateScope, String calendarDateNotes) {
         public FestivalEventResponse(Long id, String eventName, String state, String city,
                 LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
                 boolean requiresProductReview, List<Long> suggestedProductIds) {
             this(id, eventName, state, city, startDate, endDate, productIds, sourceName,
                     requiresProductReview, suggestedProductIds, null, null, null, null,
-                    "OWNER_ENTERED", false, "SHOP_LOCAL", null);
+                    "OWNER_ENTERED", "UNRATED", false, "SHOP_LOCAL", null);
         }
     }
     public record ProductDemandSignal(Long productId, String productName, BigDecimal normalDailyQuantity,

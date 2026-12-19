@@ -185,7 +185,9 @@ export function FestivalsPage() {
             {item.sourceName && <p className="notice" role="status">Imported from {item.sourceName}. {item.requiresProductReview
               ? `Review and link affected products before this event can influence procurement.${item.suggestedProductIds?.length
                 ? ` Suggested matches: ${item.suggestedProductIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}.` : ''}`
-              : 'Owner-linked products are included in historical analysis.'}</p>}
+              : 'Owner-linked products are included in historical analysis.'}
+              {' '}Date confidence is {item.dateConfidence ?? 'UNRATED'}{item.dateTentative ? ' and tentative' : ''}.
+              {item.calendarDateNotes ? ` ${item.calendarDateNotes}` : ''}</p>}
             {!analysis ? <p role="status">Loading historical comparison…</p>
               : analysis.dataSufficiency === 'INSUFFICIENT_HISTORY'
                 ? <p className="notice" role="status">Insufficient matching history. At least two prior periods with baseline sales are required before a product uplift is used.</p>

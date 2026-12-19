@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,13 @@ import org.springframework.web.client.RestClientException;
 @Service
 public class FestivalCalendarSyncService {
     private static final String SOURCE = "Nager.Date";
+    private static final String INDIA_SOURCE = "India Festival Calendar API (Dharun)";
+    private static final long CACHE_MILLIS = java.time.Duration.ofHours(6).toMillis();
+    private static final Set<String> SOUTHERN_STATES = Set.of("AP", "TG", "KA", "KL", "TN", "PY", "GA", "AN", "LD");
+    private static final Set<String> NORTHERN_STATES = Set.of("JK", "LA", "HP", "PB", "HR", "CH", "DL", "UK", "UP", "RJ");
+    private static final Set<String> EASTERN_STATES = Set.of("AS", "BR", "JH", "MN", "ML", "MZ", "NL", "OD", "SK", "TR", "WB");
+    private static final Set<String> WESTERN_STATES = Set.of("GA", "GJ", "MH", "RJ", "DN", "DD");
+    private static final Set<String> CENTRAL_STATES = Set.of("CG", "MP", "UP");
     private static final Map<String, String> STATE_CODES = Map.ofEntries(
             Map.entry("andhra pradesh", "IN-AP"), Map.entry("arunachal pradesh", "IN-AR"),
             Map.entry("assam", "IN-AS"), Map.entry("bihar", "IN-BR"),
@@ -54,19 +62,37 @@ public class FestivalCalendarSyncService {
     private final NotificationService notifications;
     private final ProductRepository products;
     private final RestClient provider;
+    private final RestClient indiaProvider;
     private final boolean enabled;
+    private final boolean indiaProviderEnabled;
+    private final Map<IndianFestivalCacheKey, CachedFestivalYear> indiaYearCache = new ConcurrentHashMap<>();
 
+    /** Compatibility constructor used by focused tests for the Nager adapter. */
     public FestivalCalendarSyncService(FestivalEventRepository events, ShopOwnerRepository owners,
             ProductRepository products, NotificationService notifications,
             @Value("${smartstock.festivals.provider-base-url:https://nagerholidays.com}") String providerBaseUrl,
             @Value("${smartstock.festivals.auto-sync.enabled:true}") boolean enabled) {
+        this(events, owners, products, notifications, providerBaseUrl, enabled,
+                "https://api.dharun.dev", false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public FestivalCalendarSyncService(FestivalEventRepository events, ShopOwnerRepository owners,
+            ProductRepository products, NotificationService notifications,
+            @Value("${smartstock.festivals.provider-base-url:https://nagerholidays.com}") String providerBaseUrl,
+            @Value("${smartstock.festivals.auto-sync.enabled:true}") boolean enabled,
+            @Value("${smartstock.festivals.indian-provider-base-url:https://api.dharun.dev}") String indianProviderBaseUrl,
+            @Value("${smartstock.festivals.indian-provider.enabled:true}") boolean indianProviderEnabled) {
         this.events = events;
         this.owners = owners;
         this.products = products;
         this.notifications = notifications;
         this.provider = RestClient.builder().baseUrl(providerBaseUrl)
                 .requestFactory(ExternalServiceHttp.boundedRequestFactory()).build();
+        this.indiaProvider = RestClient.builder().baseUrl(indianProviderBaseUrl)
+                .requestFactory(ExternalServiceHttp.boundedRequestFactory()).build();
         this.enabled = enabled;
+        this.indiaProviderEnabled = indianProviderEnabled;
     }
 
     @Transactional(readOnly = true)
@@ -120,8 +146,139 @@ public class FestivalCalendarSyncService {
                 imported++;
             }
         }
+        if (indiaProviderEnabled) {
+            try {
+                imported += importIndianFestivalCandidates(shop, today);
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                        "Indian festival calendar refresh skipped for shop {}: {}", shop.getId(), failure.getMessage());
+            }
+        }
         return imported;
     }
+
+    private int importIndianFestivalCandidates(Shop shop, LocalDate today) {
+        int imported = 0;
+        String stateCode = apiStateCode(shop.getState());
+        for (int year = today.getYear() - 2; year <= today.getYear() + 1; year++) {
+            Map<String, Object> response = indianFestivalYear(year, stateCode);
+            List<?> rows = response.get("data") instanceof List<?> values ? values : null;
+            if (rows == null) throw new IllegalStateException("Indian festival calendar returned no data array.");
+            Map<?, ?> metadata = response.get("meta") instanceof Map<?, ?> map ? map : Map.of();
+            String providerNote = text(metadata.get("note"));
+            for (Object candidate : rows) {
+                if (!(candidate instanceof Map<?, ?> row) || !matchesShopRegion(row, stateCode)) continue;
+                FestivalCandidate item = parseIndianFestival(row, providerNote, year);
+                if (item == null) continue;
+                boolean national = item.regions().isEmpty() || item.regions().contains("ALL")
+                        || item.regions().contains("INDIA");
+                String eventState = national ? null : shop.getState().trim();
+                String key = indiaSourceKey(year, item, eventState);
+                FestivalEvent existing = events.findByShop_IdAndSourceKey(shop.getId(), key).orElse(null);
+                FestivalEvent event = existing;
+                if (event == null) {
+                    event = new FestivalEvent(shop, item.name(), eventState, null, item.startDate(), item.endDate(), Set.of());
+                }
+                event.applyImported(item.name(), item.regionalName(), eventState, item.startDate(), item.endDate(),
+                        INDIA_SOURCE, key, "dharun-india-festivals-v1:" + year, item.tentative(),
+                        national ? "NATIONAL" : "STATE_UT", item.notes(), item.confidence());
+                FestivalEvent saved = events.save(event);
+                if (existing == null && saved.getId() != null && !saved.getStartDate().isBefore(today)) {
+                    notifications.festivalCalendarReview(shop, saved.getId(), saved.getName(), saved.getStartDate());
+                }
+                imported++;
+            }
+        }
+        return imported;
+    }
+
+    private Map<String, Object> indianFestivalYear(int year, String stateCode) {
+        long now = System.currentTimeMillis();
+        IndianFestivalCacheKey key = new IndianFestivalCacheKey(year, stateCode);
+        CachedFestivalYear cached = indiaYearCache.get(key);
+        if (cached != null && cached.expiresAt() > now) return cached.body();
+        Map<String, Object> body;
+        try {
+            String path = stateCode == null ? "/v1/festivals/{year}" : "/v1/festivals/{year}?state={state}";
+            body = stateCode == null
+                    ? indiaProvider.get().uri(path, year).retrieve().body(new ParameterizedTypeReference<>() { })
+                    : indiaProvider.get().uri(path, year, stateCode).retrieve().body(new ParameterizedTypeReference<>() { });
+        } catch (RestClientException failure) {
+            throw new IllegalStateException("Indian festival calendar provider is temporarily unavailable.", failure);
+        }
+        if (body == null) throw new IllegalStateException("Indian festival calendar returned an empty response.");
+        indiaYearCache.put(key, new CachedFestivalYear(body, now + CACHE_MILLIS));
+        return body;
+    }
+
+    private static FestivalCandidate parseIndianFestival(Map<?, ?> row, String providerNote, int requestedYear) {
+        try {
+            Object rawStart = row.get("date");
+            if (rawStart == null) rawStart = row.get("startDate");
+            if (rawStart == null) rawStart = row.get("start_date");
+            LocalDate date = LocalDate.parse(text(rawStart));
+            Object rawEnd = row.get("endDate");
+            if (rawEnd == null) rawEnd = row.get("end_date");
+            LocalDate end = rawEnd == null ? date : LocalDate.parse(text(rawEnd));
+            String name = text(row.get("name"));
+            if (name == null || name.isBlank() || name.length() > 120 || date.getYear() != requestedYear
+                    || end.isBefore(date) || java.time.temporal.ChronoUnit.DAYS.between(date, end) > 90) return null;
+            Set<String> regions = row.get("regions") instanceof List<?> list
+                    ? list.stream().filter(value -> value != null).map(value -> value.toString().trim().toUpperCase(Locale.ROOT))
+                            .collect(java.util.stream.Collectors.toSet()) : Set.of();
+            boolean expected = Boolean.TRUE.equals(row.get("expected"));
+            String kind = text(row.get("kind"));
+            boolean islamic = kind != null && kind.equalsIgnoreCase("islamic");
+            String rule = text(row.get("rule"));
+            boolean fixedNational = "national".equalsIgnoreCase(kind) && "Fixed date".equalsIgnoreCase(rule);
+            boolean tentative = expected || islamic || !fixedNational;
+            String note = "Computed festival date from the India Festival Calendar API. Owner review is required."
+                    + (rule == null || rule.isBlank() ? "" : " Calendar rule: " + rule + ".")
+                    + (providerNote == null || providerNote.isBlank() ? "" : " Provider limitation: " + providerNote);
+            if (note.length() > 990) note = note.substring(0, 990);
+            String confidence = fixedNational && !expected ? "HIGH" : "LOW";
+            String regionalName = text(row.get("tamil"));
+            return new FestivalCandidate(date, end, name.trim(), regionalName, regions, tentative, confidence, note);
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private static boolean matchesShopRegion(Map<?, ?> row, String stateCode) {
+        if (!(row.get("regions") instanceof List<?> values) || values.isEmpty()) return true;
+        Set<String> regions = values.stream().filter(value -> value != null)
+                .map(value -> value.toString().trim().toUpperCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+        if (regions.contains("ALL") || regions.contains("INDIA")) return true;
+        if (stateCode == null) return false;
+        if (regions.contains(stateCode)) return true;
+        return regions.contains("SOUTH") && SOUTHERN_STATES.contains(stateCode)
+                || regions.contains("NORTH") && NORTHERN_STATES.contains(stateCode)
+                || regions.contains("EAST") && EASTERN_STATES.contains(stateCode)
+                || regions.contains("WEST") && WESTERN_STATES.contains(stateCode)
+                || regions.contains("CENTRAL") && CENTRAL_STATES.contains(stateCode);
+    }
+
+    private static String apiStateCode(String state) {
+        String code = subdivisionCode(state);
+        if (code == null) return null;
+        String shortCode = code.substring(code.indexOf('-') + 1);
+        return "OR".equals(shortCode) ? "OD" : shortCode;
+    }
+
+    private static String indiaSourceKey(int year, FestivalCandidate item, String state) {
+        String identity = year + "|" + item.name().toLowerCase(Locale.ROOT) + "|" + item.startDate()
+                + "|" + (state == null ? "india" : state.toLowerCase(Locale.ROOT));
+        try {
+            String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(identity.getBytes(StandardCharsets.UTF_8)));
+            return "india-festivals-v1:" + digest;
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable.", impossible);
+        }
+    }
+
+    private static String text(Object value) { return value == null ? null : value.toString(); }
 
     @Transactional
     public void syncAllShops() {
@@ -185,6 +342,10 @@ public class FestivalCalendarSyncService {
         }
     }
 
+    private record FestivalCandidate(LocalDate startDate, LocalDate endDate, String name, String regionalName,
+            Set<String> regions, boolean tentative, String confidence, String notes) { }
+    private record CachedFestivalYear(Map<String, Object> body, long expiresAt) { }
+    private record IndianFestivalCacheKey(int year, String stateCode) { }
     private record FestivalDate(LocalDate startDate, LocalDate endDate, String name, String regionalName,
             boolean tentative, boolean national, Set<String> subdivisions) { }
 }
