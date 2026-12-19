@@ -452,7 +452,7 @@ export function registerOwner(input: {
   return request('/auth/register', { method: 'POST', body: JSON.stringify(input) });
 }
 
-export function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
+undefinedexport function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
   return request('/shop-profile', { signal });
 }
 
