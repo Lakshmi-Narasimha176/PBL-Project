@@ -61,7 +61,13 @@ def _metrics(pairs: list[tuple[float, float, float]], threshold: float) -> dict[
     fp = sum((not a) and p for a, p in zip(actual_increase, predicted_increase))
     fn = sum(a and (not p) for a, p in zip(actual_increase, predicted_increase))
     tn = sum((not a) and (not p) for a, p in zip(actual_increase, predicted_increase))
-    directional = sum((pred > base) == (actual > base) for pred, actual, base in pairs)
+    def direction(price: float, base: float) -> int:
+        if base <= 0:
+            return 0
+        change_percent = ((price - base) / base) * 100
+        return 1 if change_percent >= threshold else -1 if change_percent <= -threshold else 0
+
+    directional = sum(direction(pred, base) == direction(actual, base) for pred, actual, base in pairs)
     return {
         "sample_count": len(pairs), "mae": sum(abs_errors) / len(pairs),
         "median_absolute_error": median(abs_errors), "wape": sum(abs_errors) / actual_total if actual_total else None,
@@ -94,6 +100,7 @@ def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: fl
                                 for left, right in zip(series, series[1:]))
         for horizon in horizons:
             model_pairs: dict[str, list[tuple[float, float, float]]] = {"current_trend": [], "last_observation": [], "trailing_7_observation_median": []}
+            rolling_origins: list[dict[str, Any]] = []
             missing = stale = 0
             for origin_idx in range(4, len(series) - 1):
                 origin = series[origin_idx]
@@ -109,8 +116,23 @@ def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: fl
                 base = float(origin["price"])
                 actual = float(target["price"])
                 model_pairs["current_trend"].append((float(forecast["predicted_price"]), actual, base))
-                model_pairs["last_observation"].append((base, actual, base))
-                model_pairs["trailing_7_observation_median"].append((median(float(row["price"]) for row in series[max(0, origin_idx - 6):origin_idx + 1]), actual, base))
+                last_observation = base
+                trailing_median = median(float(row["price"]) for row in series[max(0, origin_idx - 6):origin_idx + 1])
+                model_pairs["last_observation"].append((last_observation, actual, base))
+                model_pairs["trailing_7_observation_median"].append((trailing_median, actual, base))
+                rolling_origins.append({
+                    "training_through_date": origin["date"].isoformat(),
+                    "target_observation_date": target["date"].isoformat(),
+                    "target_horizon_days": (target["date"] - origin["date"]).days,
+                    "observed_price": actual,
+                    "observed_source": target["source"],
+                    "observed_source_record_id": target.get("source_record_id") or None,
+                    "predicted_prices": {
+                        "current_trend": float(forecast["predicted_price"]),
+                        "last_observation": last_observation,
+                        "trailing_7_observation_median": trailing_median,
+                    },
+                })
                 if (target["date"] - origin["date"]).days > horizon + 1:
                     stale += 1
             missing_targets += missing
@@ -119,6 +141,7 @@ def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: fl
                 "observation_count": len(series), "calendar_gap_days": calendar_gap_days,
                 "missing_target_origins": missing, "tolerance_matched_targets": stale,
                 "models": {name: _metrics(pairs, threshold) for name, pairs in model_pairs.items()},
+                "rolling_origins": rolling_origins,
             })
     return {"evaluation_version": SCRIPT_VERSION, "generated_at": datetime.now(timezone.utc).isoformat(),
             "horizons_days": horizons, "increase_threshold_percent": threshold,

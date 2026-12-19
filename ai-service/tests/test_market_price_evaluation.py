@@ -25,6 +25,11 @@ def test_evaluator_reports_horizon_metrics_and_baselines_without_leakage() -> No
         assert row["models"]["current_trend"]["sample_count"] > 0
         assert row["models"]["current_trend"]["mae"] is not None
         assert "increase_false_positive_rate" in row["models"]["current_trend"]
+        scored = row["rolling_origins"][0]
+        assert scored["training_through_date"] < scored["target_observation_date"]
+        assert scored["observed_price"] is not None
+        assert scored["observed_source"] == "SYNTHETIC_TEST_FIXTURE"
+        assert set(scored["predicted_prices"]) == set(row["models"])
 
 
 def test_evaluator_counts_unmatched_targets_and_zero_wape_denominator() -> None:
