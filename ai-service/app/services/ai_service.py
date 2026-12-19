@@ -17,6 +17,8 @@ from app.schemas.ai import (
 )
 from app.services.capi import evaluate_capi_objective
 from app.services.market_price import forecast_market_price
+from app.services.news import relevant_news
+from app.services.opportunity import assess_opportunity
 
 
 def inventory_insights(request: InventoryInsightsRequest) -> dict:
@@ -609,7 +611,28 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
                 chosen_supplier.unit_price if chosen_supplier is not None else procurement_price),
             expiry_risk_quantity=product.expiry_risk_quantity,
         ) if procurement_price is not None else None
+        news = relevant_news(product.product_name, request.news_locality)
+        opportunity = assess_opportunity(product, news, suggested, budget, chosen_supplier, daily_demand)
+        if opportunity["status"] == "consider_early_purchase":
+            reason += (" Consider reviewing an earlier purchase of the existing suggested quantity. "
+                       "A possible supply pressure headline, observed prices or an exploratory regional lead, "
+                       "stock coverage, a current quote and the remaining budget support this review. "
+                       "The link between the headline and local prices is unverified.")
+        elif opportunity["status"] == "review":
+            reason += (" A seasonal or supply signal warrants review. Evidence is insufficient "
+                       "to recommend purchasing earlier.")
+        if opportunity["status"] != "no_signal":
+            reason += (f" Opportunity confidence: {opportunity['confidence']}. "
+                       + " ".join(opportunity["evidence"]) + " "
+                       + " ".join(opportunity["limitations"]))
+        if news:
+            reason += (" News context: " + "; ".join(
+                f"{n['headline']} ({n['source']}, {n['published_at'][:10]}, {n['url']})" for n in news)
+                + ". Headlines are contextual leads only; confirm local conditions with suppliers and price observations. "
+                  "They do not change the calculated quantity or establish a local price change.")
         recommendations.append(ProcurementRecommendation(
+            opportunity=opportunity,
+            news_signals=news,
             product_id=product.product_id,
             recommendation_type=recommendation_type,
             current_stock=product.current_stock,

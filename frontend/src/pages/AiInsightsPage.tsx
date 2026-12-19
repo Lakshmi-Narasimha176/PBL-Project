@@ -115,6 +115,19 @@ export function AiInsightsPage() {
             <div className="section-heading"><div><p className="eyebrow">{item.recommendation_type.replaceAll('_', ' ')}</p>
               <h3>{product?.name ?? `Product #${item.product_id}`}</h3></div><span className={`confidence confidence-${item.confidence.toLowerCase()}`}>{item.confidence} confidence</span></div>
             <p>{item.reason}</p>
+            {item.opportunity && <details className="ai-context">
+              <summary>Purchasing opportunity · {item.opportunity.status.replaceAll('_', ' ')} · {item.opportunity.confidence} confidence</summary>
+              <p>Review only. The suggested quantity remains based on the existing purchasing calculation.</p>
+              <strong>Evidence</strong><ul>{item.opportunity.evidence.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+              <strong>Limitations</strong><ul>{item.opportunity.limitations.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+            </details>}
+            {!!item.news_signals?.length && <div className="ai-context"><strong>News context</strong>
+              <p>Headlines are leads for review, not verified local price observations.</p>
+              <ul>{item.news_signals.map(signal => <li key={signal.url}>
+                <a href={signal.url} target="_blank" rel="noreferrer">{signal.headline}</a>
+                {' · '}{signal.source} · {signal.published_at.slice(0, 10)} · {signal.category.replaceAll('_', ' ')}
+                {' · '}{signal.local_match ? 'Karnataka match' : 'Local impact unconfirmed'}
+              </li>)}</ul></div>}
             <p className="ai-context"><strong>If purchase is delayed:</strong> {delayConsequence}</p>
             <dl className="detail-list">
               <div><dt>Suggested quantity</dt><dd>{quantity(item.suggested_quantity, product?.unit ?? '')}</dd></div>

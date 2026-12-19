@@ -272,6 +272,7 @@ public class AiIntegrationService {
                     java.util.Map<LocalDate, BigDecimal> dailyMarketPrices = new java.util.TreeMap<>();
                     for (var observation : localPrices) {
                         if (!observation.getMarketName().equalsIgnoreCase(latest.getMarketName())
+                                || !observation.getSource().equalsIgnoreCase(latest.getSource())
                                 || observation.getPriceDate().isBefore(historyCutoff)
                                 || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))) continue;
                         BigDecimal converted = MarketPriceUnitConverter.convert(
@@ -280,6 +281,31 @@ public class AiIntegrationService {
                     }
                     map.put("market_price_history", dailyMarketPrices.entrySet().stream().map(entry -> Map.of(
                             "date", entry.getKey().toString(), "price", entry.getValue())).toList());
+                    if (!localityFallback) {
+                        List<Map<String, Object>> regionalHistory = new ArrayList<>();
+                        java.util.Set<String> areas = new java.util.LinkedHashSet<>();
+                        java.util.Set<String> datesByArea = new java.util.HashSet<>();
+                        for (var observation : marketPriceRepository
+                                .findTop1000ByShop_IdAndCommodityIgnoreCaseAndPriceDateGreaterThanEqualOrderByPriceDateDesc(
+                                        principal.shopId(), commodity, historyCutoff)) {
+                            String area = observation.getMarketArea().trim();
+                            String key = area.toLowerCase(Locale.ROOT) + "|" + observation.getMarketName().toLowerCase(Locale.ROOT);
+                            if (area.equalsIgnoreCase(latest.getMarketArea())
+                                    || !observation.getSource().equalsIgnoreCase(latest.getSource())
+                                    || observation.getPriceDate().isBefore(historyCutoff)
+                                    || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))
+                                    || (!areas.contains(key) && areas.size() >= 5)
+                                    || !datesByArea.add(key + ":" + observation.getPriceDate())) continue;
+                            BigDecimal price = MarketPriceUnitConverter.convert(observation.getPrice(),
+                                    observation.getUnit(), observation.getPackSize(), product.unit(), product.name());
+                            if (price == null || price.signum() <= 0) continue;
+                            areas.add(key);
+                            regionalHistory.add(Map.of("area", area, "source", observation.getSource(),
+                                    "market_name", observation.getMarketName(),
+                                    "date", observation.getPriceDate().toString(), "price", price));
+                        }
+                        map.put("regional_market_history", regionalHistory);
+                    }
                     if (localityFallback) map.put("market_area_fallback_reason", "No observation was available for "
                             + (marketArea == null || marketArea.isBlank() ? "a configured shop locality" : marketArea)
                             + "; using the best available shop-recorded locality match (" + localityLabel(
@@ -314,6 +340,10 @@ public class AiIntegrationService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
+        String newsLocality = ownerAccount == null ? marketArea : java.util.stream.Stream.of(
+                ownerAccount.getShop().getCity(), ownerAccount.getShop().getState())
+                .filter(value -> value != null && !value.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+        payload.put("news_locality", newsLocality == null || newsLocality.isBlank() ? null : newsLocality);
         if (request != null && request.availableBudget() != null) {
             payload.put("available_budget", request.availableBudget().toPlainString());
         }

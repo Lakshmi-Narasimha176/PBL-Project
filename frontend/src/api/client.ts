@@ -80,6 +80,11 @@ export interface AiInventoryInsights {
   analyzed_at: string; product_count: number; low_stock_count: number; out_of_stock_count: number; risks: AiInventoryRisk[];
 }
 export interface AiProcurementRecommendation {
+  opportunity?: { status: 'consider_early_purchase' | 'review' | 'no_signal'; confidence: 'low' | 'medium';
+    reported_regions: string[]; producing_regions: string[]; local_observed_change_percent: number | null; estimated_transmission_days: number | null;
+    stock_coverage_days: number | null; supplier_lead_days: number | null; evidence: string[]; limitations: string[] } | null;
+  news_signals?: { headline: string; url: string; source: string; published_at: string; retrieved_at: string;
+    category: string; region: string; relevance_score: number; local_match: boolean }[];
   product_id: number; recommendation_type: string; current_stock: number; forecast_demand: number | null;
   suggested_quantity: number | null; reason: string; confidence: string; data_sufficiency: string;
   model_or_rule: string; expected_cost: number | null; stock_coverage_days: number | null;
