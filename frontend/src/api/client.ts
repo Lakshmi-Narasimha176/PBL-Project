@@ -14,6 +14,10 @@ export interface AuthResponse {
   shopName: string;
 }
 
+export function loginWithGoogle(idToken: string): Promise<AuthResponse> {
+  return request('/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) });
+}
+
 export interface Product {
   id: number;
   name: string;
