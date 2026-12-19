@@ -79,7 +79,9 @@ def _metrics(pairs: list[tuple[float, float, float]], threshold: float) -> dict[
 
 
 def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: float = 3.0,
-                  tolerance_days: int = 3) -> dict[str, Any]:
+                  tolerance_days: int = 3, origin_step_observations: int = 7) -> dict[str, Any]:
+    if origin_step_observations < 1:
+        raise ValueError("origin_step_observations must be positive")
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
     group_fields = ("commodity", "market_id", "market_name", "state", "unit", "price_definition", "currency", "source")
     for row in rows:
@@ -102,7 +104,7 @@ def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: fl
             model_pairs: dict[str, list[tuple[float, float, float]]] = {"current_trend": [], "last_observation": [], "trailing_7_observation_median": []}
             rolling_origins: list[dict[str, Any]] = []
             missing = stale = 0
-            for origin_idx in range(4, len(series) - 1):
+            for origin_idx in range(4, len(series) - 1, origin_step_observations):
                 origin = series[origin_idx]
                 target_min = origin["date"] + timedelta(days=horizon)
                 target_max = target_min + timedelta(days=tolerance_days)
@@ -139,6 +141,7 @@ def evaluate_rows(rows: list[dict[str, Any]], horizons: list[int], threshold: fl
             evaluations.append({
                 "series": dict(zip(group_fields, identity)), "horizon_days": horizon,
                 "observation_count": len(series), "calendar_gap_days": calendar_gap_days,
+                "origin_step_observations": origin_step_observations,
                 "missing_target_origins": missing, "tolerance_matched_targets": stale,
                 "models": {name: _metrics(pairs, threshold) for name, pairs in model_pairs.items()},
                 "rolling_origins": rolling_origins,
@@ -157,10 +160,13 @@ def main() -> None:
     parser.add_argument("--horizons", type=int, nargs="+", default=[7, 14, 30])
     parser.add_argument("--threshold-percent", type=float, default=3.0)
     parser.add_argument("--target-tolerance-days", type=int, default=3)
+    parser.add_argument("--origin-step-observations", type=int, default=7)
     args = parser.parse_args()
-    if any(h <= 0 for h in args.horizons) or args.threshold_percent < 0 or args.target_tolerance_days < 0:
-        parser.error("horizons and threshold must be nonnegative; horizons must be positive")
-    result = evaluate_rows(load_observations(args.csv), args.horizons, args.threshold_percent, args.target_tolerance_days)
+    if (any(h <= 0 for h in args.horizons) or args.threshold_percent < 0
+            or args.target_tolerance_days < 0 or args.origin_step_observations < 1):
+        parser.error("horizons and threshold must be nonnegative, horizons and origin step must be positive")
+    result = evaluate_rows(load_observations(args.csv), args.horizons, args.threshold_percent,
+                          args.target_tolerance_days, args.origin_step_observations)
     result["input_file"] = args.csv.name
     result["input_sha256"] = hashlib.sha256(args.csv.read_bytes()).hexdigest()
     payload = json.dumps(result, indent=2, sort_keys=True)
