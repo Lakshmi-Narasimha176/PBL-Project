@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -65,8 +68,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("26", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26"),
+        assertEquals("27", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 27).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -221,9 +224,15 @@ class FlywayMySqlIntegrationTest {
     }
 
     @Test
-    void aV23DatabaseUpgradesToV24() {
+    void aV23DatabaseUpgradesThroughV27() throws SQLException {
         String v23Url = datasourceUrl.replace("/smartstock_test?", "/smartstock_v23?");
         assertNotEquals(datasourceUrl, v23Url, "test profile must point at the isolated smartstock_test schema");
+
+        String adminUrl = v23Url.substring(0, v23Url.indexOf("/smartstock_v23?")) + "/?";
+        try (var connection = DriverManager.getConnection(adminUrl, datasourceUsername, datasourcePassword);
+                Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE IF NOT EXISTS smartstock_v23 CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
 
         // This is a dedicated, separately provisioned integration schema. Reset only this test schema
         // so the V23 -> V24 path remains repeatable when the same MySQL container is reused.
@@ -245,10 +254,10 @@ class FlywayMySqlIntegrationTest {
         Flyway upgrade = Flyway.configure()
                 .dataSource(v23Url, datasourceUsername, datasourcePassword)
                 .locations("classpath:db/migration")
-                .target(MigrationVersion.fromVersion("24"))
+                .target(MigrationVersion.fromVersion("27"))
                 .load();
         upgrade.migrate();
-        assertEquals("24", upgrade.info().current().getVersion().getVersion());
+        assertEquals("27", upgrade.info().current().getVersion().getVersion());
 
         JdbcTemplate v23Jdbc = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
                 v23Url, datasourceUsername, datasourcePassword));

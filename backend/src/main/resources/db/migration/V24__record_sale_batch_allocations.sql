@@ -1,9 +1,33 @@
--- MySQL requires a referenced composite key to have a matching index. The
--- existing batch indexes cover shop/product and shop/expiry, but not shop/id.
-ALTER TABLE inventory_batches
-    ADD KEY ix_inventory_batches_shop_id (shop_id, id);
+-- Add standard composite parent keys only when an exact unique key is absent.
+SET @smartstock_v24_sale_item_key_exists = (
+    SELECT COUNT(*) FROM (
+        SELECT index_name FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'sale_items' AND non_unique = 0
+        GROUP BY index_name
+        HAVING COUNT(*) = 2 AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'shop_id,id'
+    ) AS matching_keys
+);
+SET @smartstock_v24_sale_item_key_sql = IF(@smartstock_v24_sale_item_key_exists > 0, 'SELECT 1',
+    'ALTER TABLE sale_items ADD UNIQUE KEY uq_sale_items_shop_id (shop_id,id)');
+PREPARE smartstock_v24_sale_item_key_stmt FROM @smartstock_v24_sale_item_key_sql;
+EXECUTE smartstock_v24_sale_item_key_stmt;
+DEALLOCATE PREPARE smartstock_v24_sale_item_key_stmt;
 
-CREATE TABLE sale_batch_allocations (
+SET @smartstock_v24_batch_key_exists = (
+    SELECT COUNT(*) FROM (
+        SELECT index_name FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'inventory_batches' AND non_unique = 0
+        GROUP BY index_name
+        HAVING COUNT(*) = 2 AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'shop_id,id'
+    ) AS matching_keys
+);
+SET @smartstock_v24_batch_key_sql = IF(@smartstock_v24_batch_key_exists > 0, 'SELECT 1',
+    'ALTER TABLE inventory_batches ADD UNIQUE KEY uq_inventory_batches_shop_id (shop_id,id)');
+PREPARE smartstock_v24_batch_key_stmt FROM @smartstock_v24_batch_key_sql;
+EXECUTE smartstock_v24_batch_key_stmt;
+DEALLOCATE PREPARE smartstock_v24_batch_key_stmt;
+
+CREATE TABLE IF NOT EXISTS sale_batch_allocations (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
     sale_item_id BIGINT NOT NULL,

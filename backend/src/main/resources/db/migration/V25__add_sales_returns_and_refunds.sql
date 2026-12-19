@@ -1,4 +1,32 @@
-CREATE TABLE sale_returns (
+-- Ensure standard composite parent keys before any new tenant-scoped references.
+SET @smartstock_v25_sale_item_key_exists = (
+    SELECT COUNT(*) FROM (
+        SELECT index_name FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'sale_items' AND non_unique = 0
+        GROUP BY index_name
+        HAVING COUNT(*) = 2 AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'shop_id,id'
+    ) AS matching_keys
+);
+SET @smartstock_v25_sale_item_key_sql = IF(@smartstock_v25_sale_item_key_exists > 0, 'SELECT 1',
+    'ALTER TABLE sale_items ADD UNIQUE KEY uq_sale_items_shop_id (shop_id,id)');
+PREPARE smartstock_v25_sale_item_key_stmt FROM @smartstock_v25_sale_item_key_sql;
+EXECUTE smartstock_v25_sale_item_key_stmt;
+DEALLOCATE PREPARE smartstock_v25_sale_item_key_stmt;
+
+SET @smartstock_v25_batch_key_exists = (
+    SELECT COUNT(*) FROM (
+        SELECT index_name FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'inventory_batches' AND non_unique = 0
+        GROUP BY index_name
+        HAVING COUNT(*) = 2 AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'shop_id,id'
+    ) AS matching_keys
+);
+SET @smartstock_v25_batch_key_sql = IF(@smartstock_v25_batch_key_exists > 0, 'SELECT 1',
+    'ALTER TABLE inventory_batches ADD UNIQUE KEY uq_inventory_batches_shop_id (shop_id,id)');
+PREPARE smartstock_v25_batch_key_stmt FROM @smartstock_v25_batch_key_sql;
+EXECUTE smartstock_v25_batch_key_stmt;
+DEALLOCATE PREPARE smartstock_v25_batch_key_stmt;
+CREATE TABLE IF NOT EXISTS sale_returns (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
     sale_id BIGINT NOT NULL,
@@ -20,7 +48,7 @@ CREATE TABLE sale_returns (
         ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE sale_return_items (
+CREATE TABLE IF NOT EXISTS sale_return_items (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
     sale_return_id BIGINT NOT NULL,
@@ -43,10 +71,21 @@ CREATE TABLE sale_return_items (
         REFERENCES sale_items (shop_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-ALTER TABLE sale_batch_allocations
-    ADD UNIQUE KEY uq_sale_batch_allocations_shop_id (shop_id, id);
+SET @smartstock_v25_allocation_key_exists = (
+    SELECT COUNT(*) FROM (
+        SELECT index_name FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'sale_batch_allocations' AND non_unique = 0
+        GROUP BY index_name
+        HAVING COUNT(*) = 2 AND GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') = 'shop_id,id'
+    ) AS matching_keys
+);
+SET @smartstock_v25_allocation_key_sql = IF(@smartstock_v25_allocation_key_exists > 0, 'SELECT 1',
+    'ALTER TABLE sale_batch_allocations ADD UNIQUE KEY uq_sale_batch_allocations_shop_id (shop_id,id)');
+PREPARE smartstock_v25_allocation_key_stmt FROM @smartstock_v25_allocation_key_sql;
+EXECUTE smartstock_v25_allocation_key_stmt;
+DEALLOCATE PREPARE smartstock_v25_allocation_key_stmt;
 
-CREATE TABLE sale_return_allocations (
+CREATE TABLE IF NOT EXISTS sale_return_allocations (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
     sale_return_item_id BIGINT NOT NULL,
@@ -73,7 +112,7 @@ CREATE TABLE sale_return_allocations (
         REFERENCES inventory_batches (shop_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE refund_transactions (
+CREATE TABLE IF NOT EXISTS refund_transactions (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
     sale_return_id BIGINT NOT NULL,
