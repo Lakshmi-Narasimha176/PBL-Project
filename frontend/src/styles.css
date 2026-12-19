@@ -232,3 +232,9 @@ td small { margin-top: 4px; color: #78847b; font-size: .75rem; }
   .topbar { flex-wrap: wrap; height: auto; }
   .topnav { flex-wrap: wrap; min-width: 0; }
 }
+
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: #89948b; font-size: .78rem; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: #e4eae3; }
+.google-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border: 1px solid #dfe5de; color: #29382e; background: #fff; }
+.google-button:hover { background: #f8faf7; }
+.google-mark { display: inline-grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: #4285f4; font-size: 1.1rem; font-weight: 800; }
