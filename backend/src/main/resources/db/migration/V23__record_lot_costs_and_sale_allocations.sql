@@ -3,6 +3,9 @@ ALTER TABLE inventory_batches
     ADD COLUMN unit_cost DECIMAL(19, 4) NULL,
     ADD UNIQUE KEY uq_inventory_batches_shop_id (shop_id, id);
 
+ALTER TABLE sale_items
+    ADD UNIQUE KEY uq_sale_items_shop_id (shop_id, id);
+
 CREATE TABLE sale_item_cost_allocations (
     id BIGINT NOT NULL AUTO_INCREMENT,
     shop_id BIGINT NOT NULL,
