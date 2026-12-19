@@ -50,4 +50,35 @@ class InvoiceDocumentServiceTest {
         assertThrows(IllegalStateException.class,()->service.store(OWNER,5L,
                 new MockMultipartFile("file","invoice.pdf","application/pdf","%PDF-1.7 data".getBytes())));
     }
+
+    @Test void rejectsOversizedAndUnsupportedUploadsBeforeLookingUpPurchase() {
+        PurchaseRepository purchases=mock(PurchaseRepository.class);
+        InvoiceDocumentRepository docs=mock(InvoiceDocumentRepository.class);
+        String key=Base64.getEncoder().encodeToString(new byte[32]);
+        InvoiceDocumentService service=new InvoiceDocumentService(purchases,docs,storage.toString(),key);
+        assertThrows(IllegalArgumentException.class, () -> service.store(OWNER,5L,
+                new MockMultipartFile("file","large.pdf","application/pdf",new byte[20*1024*1024+1])));
+        Purchase purchase=mock(Purchase.class);
+        when(purchases.findByShop_IdAndId(8L,5L)).thenReturn(Optional.of(purchase));
+        when(docs.findByShop_IdAndPurchase_Id(8L,5L)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> service.store(OWNER,5L,
+                new MockMultipartFile("file","fake.pdf","application/pdf","plain text".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        verify(purchases).findByShop_IdAndId(8L,5L);
+        verify(docs).findByShop_IdAndPurchase_Id(8L,5L);
+        verifyNoMoreInteractions(docs);
+    }
+
+    @Test void rejectsCrossShopUploadAndDownloadLookups() {
+        PurchaseRepository purchases=mock(PurchaseRepository.class);
+        InvoiceDocumentRepository docs=mock(InvoiceDocumentRepository.class);
+        when(purchases.findByShop_IdAndId(8L,5L)).thenReturn(Optional.empty());
+        when(docs.findByShop_IdAndPurchase_Id(8L,5L)).thenReturn(Optional.empty());
+        String key=Base64.getEncoder().encodeToString(new byte[32]);
+        InvoiceDocumentService service=new InvoiceDocumentService(purchases,docs,storage.toString(),key);
+        assertThrows(PurchaseNotFoundException.class, () -> service.store(OWNER,5L,
+                new MockMultipartFile("file","invoice.pdf","application/pdf","%PDF-1.7".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        assertThrows(PurchaseNotFoundException.class, () -> service.download(OWNER,5L));
+        verify(purchases).findByShop_IdAndId(8L,5L);
+        verify(docs).findByShop_IdAndPurchase_Id(8L,5L);
+    }
 }
