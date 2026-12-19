@@ -3,6 +3,7 @@ package com.smartstock.common;
 import com.smartstock.auth.DuplicateOwnerEmailException;
 import com.smartstock.ai.AiIntegrationException;
 import com.smartstock.auth.InvalidCredentialsException;
+import com.smartstock.auth.GoogleAccountSetupRequiredException;
 import com.smartstock.auth.RegistrationException;
 import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.inventory.InvalidStockAdjustmentException;
@@ -28,6 +29,7 @@ import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -198,7 +200,16 @@ public class ApiExceptionHandler {
                 HttpStatus.BAD_REQUEST, "Invalid stock adjustment", exception.getMessage(), "INVALID_STOCK_ADJUSTMENT"));
     }
 
-    @ExceptionHandler(InvalidCredentialsException.class)
+    @ExceptionHandler(GoogleAccountSetupRequiredException.class)
+    ResponseEntity<ProblemDetail> handleGoogleAccountSetupRequired() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(
+                HttpStatus.CONFLICT,
+                "Complete your shop profile",
+                "Enter your shop name and location to create your SmartStock owner account.",
+                "GOOGLE_ACCOUNT_SETUP_REQUIRED"));
+    }
+
+    @ExceptionHandler({InvalidCredentialsException.class, JwtException.class})
     ResponseEntity<ProblemDetail> handleInvalidCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem(
                 HttpStatus.UNAUTHORIZED,
