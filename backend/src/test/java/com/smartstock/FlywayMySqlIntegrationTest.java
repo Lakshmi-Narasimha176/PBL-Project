@@ -65,8 +65,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("24", currentMigration.getVersion().getVersion());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"),
+        assertEquals("25", currentMigration.getVersion().getVersion());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25"),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -84,6 +84,11 @@ class FlywayMySqlIntegrationTest {
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
         missingTables.removeAll(tableNames);
         assertTrue(missingTables.isEmpty(), () -> "Missing migrated tables: " + missingTables);
+
+        assertEquals(Set.of("sale_returns", "sale_return_items", "sale_return_allocations", "refund_transactions"),
+                Set.copyOf(jdbcTemplate.queryForList("SELECT table_name FROM information_schema.tables "
+                        + "WHERE table_schema = DATABASE() AND table_name IN "
+                        + "('sale_returns', 'sale_return_items', 'sale_return_allocations', 'refund_transactions')", String.class)));
 
         Set<String> marketIntelligenceColumns = Set.copyOf(jdbcTemplate.queryForList(
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "

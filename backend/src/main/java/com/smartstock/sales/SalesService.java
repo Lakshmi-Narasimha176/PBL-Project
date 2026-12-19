@@ -102,7 +102,7 @@ public class SalesService {
                 }
             }
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
-            responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
+            responseItems.add(new SaleResponse.Item(item.getId(),product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
         if (notifications != null) locked.values().forEach(product ->
                 notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
@@ -144,13 +144,13 @@ public class SalesService {
         Page<Sale> page=(from==null || to==null)?sales.findAllByShop_IdOrderBySoldAtDesc(owner.shopId(),pageable):
                 sales.findAllByShop_IdAndSoldAtGreaterThanEqualAndSoldAtLessThanOrderBySoldAtDesc(owner.shopId(),from,to,pageable);
         return page.map(s -> response(s, items.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(owner.shopId(),s.getId()).stream().map(i ->
-                new SaleResponse.Item(i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList()));
+                new SaleResponse.Item(i.getId(),i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList()));
     }
     @Transactional(readOnly=true)
     public SaleResponse get(ShopOwnerPrincipal owner, Long id) {
         Sale s=sales.findByShop_IdAndId(owner.shopId(),id).orElseThrow(SaleNotFoundException::new);
         return response(s,items.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(owner.shopId(),id).stream().map(i ->
-                new SaleResponse.Item(i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList());
+                new SaleResponse.Item(i.getId(),i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList());
     }
     @Transactional(readOnly=true)
     public SalesSummary summary(ShopOwnerPrincipal owner, Instant from, Instant to) {

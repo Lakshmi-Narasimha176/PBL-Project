@@ -48,7 +48,7 @@ export interface Sale {
   taxAmount: number;
   totalAmount: number;
   paymentMethod: string | null;
-  items: { productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
+  items: { saleItemId?: number; productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
 }
 
 export interface SaleRequest {
@@ -56,6 +56,16 @@ export interface SaleRequest {
   discountAmount: number;
   taxRate: number;
   paymentMethod: string;
+}
+
+export interface SaleReturn {
+  id: number; saleId: number; status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string; createdAt: string;
+  items: { saleItemId: number; productName: string; requestedQuantity: number; approvedQuantity: number | null;
+    subtotalRefunded: number | null; discountReversed: number | null; taxReversed: number | null; refundAmount: number | null;
+    allocations: { sourceAllocationId: number; inventoryBatchId: number | null; quantity: number; unitCost: number | null;
+      disposition: 'RESTOCKED' | 'QUARANTINED'; quarantineReason: string | null }[] }[];
+  refund: { id: number; amount: number; paymentMethod: string; status: 'PENDING' | 'SETTLED' | 'FAILED'; reason: string; failureReason: string | null;
+    externalReference: string | null; createdAt: string; settledAt: string | null } | null;
 }
 
 export interface AiInventoryRisk {
@@ -526,6 +536,25 @@ export function createSale(input: SaleRequest): Promise<Sale> {
 
 export function getSales(page = 0, size = 20, signal?: AbortSignal): Promise<Page<Sale>> {
   return request(`/sales?page=${page}&size=${size}`, { signal });
+}
+
+export function getSaleReturns(saleId: number, signal?: AbortSignal): Promise<SaleReturn[]> {
+  return request(`/sales/${saleId}/returns`, { signal });
+}
+export function requestSaleReturn(saleId: number, input: { reason: string; items: { saleItemId: number; quantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/${saleId}/returns`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function approveSaleReturn(returnId: number, input: { paymentMethod: string; items: { saleItemId: number; approvedQuantity: number; restockQuantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/approve`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function rejectSaleReturn(returnId: number, reason: string): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function settleSaleRefund(refundId: number, externalReference: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/settle`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ externalReference: externalReference || null }) });
+}
+export function failSaleRefund(refundId: number, reason: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/fail`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
 
 export function getAiInventoryInsights(signal?: AbortSignal): Promise<AiInventoryInsights> {

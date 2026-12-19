@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { createSale, getProducts, getSales } from '../api/client';
-import type { Product, Sale } from '../api/client';
+import { approveSaleReturn, createSale, failSaleRefund, getProducts, getSaleReturns, getSales, rejectSaleReturn, requestSaleReturn, settleSaleRefund } from '../api/client';
+import type { Product, Sale, SaleReturn } from '../api/client';
 
 type CartLine = { productId: number; quantity: number; unitPrice: number };
 const money = (amount: number) => `₹${amount.toFixed(2)}`;
@@ -20,6 +20,15 @@ export function SalesPage() {
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [lastSale, setLastSale] = useState<Sale | null>(null);
+  const [returnSale, setReturnSale] = useState<Sale | null>(null);
+  const [returns, setReturns] = useState<SaleReturn[]>([]);
+  const [returnLineId, setReturnLineId] = useState('');
+  const [returnQuantity, setReturnQuantity] = useState('1');
+  const [returnReason, setReturnReason] = useState('');
+  const [restockQuantities, setRestockQuantities] = useState<Record<number, string>>({});
+  const [quarantineReasons, setQuarantineReasons] = useState<Record<number, string>>({});
+  const [refundPayment, setRefundPayment] = useState('CASH');
+  const [returnBusy, setReturnBusy] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -59,6 +68,63 @@ export function SalesPage() {
       setCart([]); setDiscountPercent('0'); setTaxRate('0'); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Sale could not be completed. Check stock and try again.'); }
     finally { setSaving(false); }
+  }
+
+  async function showReturns(sale: Sale) {
+    setReturnSale(sale); setError(''); setFeedback('');
+    try { setReturns(await getSaleReturns(sale.id)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Return history could not be loaded.'); }
+  }
+
+  async function submitReturn(event: FormEvent) {
+    event.preventDefault(); if (!returnSale || !returnLineId) return;
+    setReturnBusy(true); setError('');
+    try {
+      await requestSaleReturn(returnSale.id, { reason: returnReason, items: [{ saleItemId: Number(returnLineId), quantity: Number(returnQuantity) }] });
+      setFeedback('Return request recorded. An owner must review it before stock or refund changes are posted.');
+      setReturnReason(''); setReturns(await getSaleReturns(returnSale.id));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Return request could not be recorded.'); }
+    finally { setReturnBusy(false); }
+  }
+
+  async function approveReturn(item: SaleReturn) {
+    setReturnBusy(true); setError('');
+    try {
+      const approved = await approveSaleReturn(item.id, { paymentMethod: refundPayment, items: item.items.map(line => ({
+        saleItemId: line.saleItemId, approvedQuantity: line.requestedQuantity,
+        restockQuantity: Math.min(line.requestedQuantity, Math.max(0, Number(restockQuantities[line.saleItemId] ?? line.requestedQuantity))),
+        quarantineReason: quarantineReasons[line.saleItemId] ?? 'DAMAGED',
+      })) });
+      setFeedback(`Return #${item.id} approved. Refund of ${money(approved.refund?.amount ?? 0)} is pending settlement.`);
+      setReturns(await getSaleReturns(item.saleId));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Return could not be approved.'); }
+    finally { setReturnBusy(false); }
+  }
+
+  async function rejectReturn(item: SaleReturn) {
+    setReturnBusy(true); setError('');
+    try { await rejectSaleReturn(item.id, 'Owner rejected after review'); setReturns(await getSaleReturns(item.saleId)); setFeedback(`Return #${item.id} rejected; no stock or refund was posted.`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Return could not be rejected.'); }
+    finally { setReturnBusy(false); }
+  }
+
+  async function settleRefund(item: SaleReturn) {
+    if (!item.refund) return;
+    const externalReference = window.prompt('Enter the payment provider reference (optional):') ?? '';
+    setReturnBusy(true); setError('');
+    try { await settleSaleRefund(item.refund.id, externalReference); setReturns(await getSaleReturns(item.saleId)); setFeedback(`Refund #${item.refund.id} marked settled.`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Refund settlement could not be recorded.'); }
+    finally { setReturnBusy(false); }
+  }
+
+  async function failRefund(item: SaleReturn) {
+    if (!item.refund) return;
+    const reason = window.prompt('Why did refund settlement fail?') ?? '';
+    if (!reason.trim()) return;
+    setReturnBusy(true); setError('');
+    try { await failSaleRefund(item.refund.id, reason.trim()); setReturns(await getSaleReturns(item.saleId)); setFeedback(`Refund #${item.refund.id} marked failed.`); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Refund status could not be updated.'); }
+    finally { setReturnBusy(false); }
   }
 
   return <div className="workspace">
@@ -105,9 +171,23 @@ export function SalesPage() {
 
     <section className="panel"><div className="section-heading"><div><h2>Recent sales</h2><p>Most recent 20 sales for this shop.</p></div></div>
       {loading ? <div className="loading-panel">Loading sales…</div> : sales.length === 0 ? <div className="empty-state"><strong>No sales yet</strong></div> :
-        <div className="table-scroll"><table><thead><tr><th>Sale</th><th>Date</th><th>Items</th><th>Payment</th><th>Total</th></tr></thead><tbody>
-          {sales.map(sale => <tr key={sale.id}><td>#{sale.id}</td><td>{new Date(sale.soldAt).toLocaleString()}</td><td>{sale.items.length}</td><td>{sale.paymentMethod ?? '—'}</td><td>{money(sale.totalAmount)}</td></tr>)}
+        <div className="table-scroll"><table><thead><tr><th>Sale</th><th>Date</th><th>Items</th><th>Payment</th><th>Total</th><th>Returns</th></tr></thead><tbody>
+        {sales.map(sale => <tr key={sale.id}><td>#{sale.id}</td><td>{new Date(sale.soldAt).toLocaleString()}</td><td>{sale.items.length}</td><td>{sale.paymentMethod ?? '—'}</td><td>{money(sale.totalAmount)}</td><td><button className="text-button" type="button" onClick={() => void showReturns(sale)}>Returns &amp; refunds</button></td></tr>)}
         </tbody></table></div>}
+      {returnSale && <section className="panel" aria-label="Returns and refunds"><div className="section-heading"><div><h2>Returns for sale #{returnSale.id}</h2><p>Requests reserve sold quantities. Approval records allocation and stock disposition; refunds remain pending until settlement.</p></div><button className="text-button" type="button" onClick={() => setReturnSale(null)}>Close</button></div>
+        <form className="form-grid" onSubmit={event => void submitReturn(event)}>
+          <label>Sale line<select required value={returnLineId} onChange={event => { setReturnLineId(event.target.value); setReturnQuantity('1'); }}><option value="">Choose an item</option>{returnSale.items.filter(line => line.saleItemId !== undefined).map(line => <option key={line.saleItemId} value={line.saleItemId}>{line.productName} · sold {line.quantity} {line.unit} · {money(line.lineTotal)}</option>)}</select></label>
+          <label>Return quantity<input required type="number" min="0.0001" step="0.0001" value={returnQuantity} onChange={event => setReturnQuantity(event.target.value)} /></label>
+          <label>Reason<input required maxLength={255} value={returnReason} onChange={event => setReturnReason(event.target.value)} /></label>
+          <button className="button button-secondary" disabled={returnBusy || !returnLineId}>Request return</button>
+        </form>
+        {returns.length === 0 ? <div className="empty-state">No returns for this sale.</div> : returns.map(item => <article className="notice" key={item.id}><strong>Return #{item.id} · {item.status}</strong><p>{item.reason}</p>{item.items.map(line => <div key={line.saleItemId}>{line.productName}: requested {line.requestedQuantity}; approved {line.approvedQuantity ?? 'pending'}{line.refundAmount === null ? '' : `; refund ${money(line.refundAmount)}`}
+          {line.allocations.map((allocation, index) => <small key={`${allocation.sourceAllocationId}-${index}`}>Allocation #{allocation.sourceAllocationId} · {allocation.quantity} · {allocation.inventoryBatchId ? `batch ${allocation.inventoryBatchId}` : 'legacy lot'} · unit cost {allocation.unitCost === null ? 'unknown' : money(allocation.unitCost)} · {allocation.disposition}{allocation.quarantineReason ? ` (${allocation.quarantineReason})` : ''}</small>)}
+          {item.status === 'PENDING' && <><label className="inline-field">Restock quantity (eligible original batches only)<input aria-label={`Restock quantity for ${line.productName}`} type="number" min="0" max={line.requestedQuantity} step="0.0001" value={restockQuantities[line.saleItemId] ?? String(line.requestedQuantity)} onChange={event => setRestockQuantities(current => ({ ...current, [line.saleItemId]: event.target.value }))} /></label><label className="inline-field">Quarantine reason<select aria-label={`Quarantine reason for ${line.productName}`} value={quarantineReasons[line.saleItemId] ?? 'DAMAGED'} onChange={event => setQuarantineReasons(current => ({ ...current, [line.saleItemId]: event.target.value }))}><option value="DAMAGED">Damaged</option><option value="EXPIRED">Expired</option><option value="NON_SALEABLE">Non-saleable</option></select></label></>}</div>)}
+          {item.status === 'PENDING' && <div className="action-buttons"><label>Refund method<select value={refundPayment} onChange={event => setRefundPayment(event.target.value)}><option>CASH</option><option>UPI</option><option>CARD</option><option>OTHER</option></select></label><button className="button button-primary" disabled={returnBusy} onClick={() => void approveReturn(item)}>Approve return</button><button className="button button-secondary" disabled={returnBusy} onClick={() => void rejectReturn(item)}>Reject</button></div>}
+          {item.refund && <p>Refund {money(item.refund.amount)} · {item.refund.status} · {item.refund.paymentMethod}{item.refund.externalReference ? ` · reference ${item.refund.externalReference}` : ''}{item.refund.failureReason ? ` · failure: ${item.refund.failureReason}` : ''}{item.refund.status === 'PENDING' && <><button className="text-button" disabled={returnBusy} onClick={() => void settleRefund(item)}>Record settlement</button><button className="text-button" disabled={returnBusy} onClick={() => void failRefund(item)}>Record failure</button></>}</p>}
+        </article>)}
+      </section>}
     </section>
   </div>;
 }

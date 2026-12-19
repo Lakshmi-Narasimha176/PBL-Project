@@ -39,10 +39,12 @@ public class ReportsService {
         }
         Object[] summary = sales.summary(owner.shopId(), from, to).get(0);
         Object[] costSummary = saleItems.costSummary(owner.shopId(), from, to).get(0);
+        Object[] returnCostSummary=saleItems.restockedReturnCostSummary(owner.shopId(),from,to).get(0);
         long saleLineCount = number(costSummary[1]);
-        boolean costsComplete = saleLineCount == number(costSummary[2]);
+        boolean costsComplete = saleLineCount == number(costSummary[2])
+                && number(returnCostSummary[1]) == number(returnCostSummary[2]);
         BigDecimal revenueExcludingTaxAndDiscount = decimal(summary[0]).subtract(decimal(summary[1]));
-        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]) : null;
+        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]).subtract(decimal(returnCostSummary[0])) : null;
         BigDecimal grossProfit = costsComplete ? revenueExcludingTaxAndDiscount.subtract(costOfGoodsSold) : null;
         BigDecimal margin = costsComplete && revenueExcludingTaxAndDiscount.signum() != 0
                 ? grossProfit.multiply(new BigDecimal("100")).divide(revenueExcludingTaxAndDiscount, 2,
@@ -62,14 +64,20 @@ public class ReportsService {
                         PageRequest.of(0, 20)).stream()
                 .map(row -> new ReportsResponse.ProductSales(((Number) row[0]).longValue(), row[1].toString(),
                         row[2] == null ? "" : row[2].toString(), decimal(row[3]), decimal(row[4]))).toList();
+        var returnsByProduct=saleItems.returnsByProduct(owner.shopId(),from,to).stream()
+                .collect(java.util.stream.Collectors.toMap(row->((Number)row[0]).longValue(),row->row));
         List<ReportsResponse.ProductProfitability> productProfitability = saleItems.profitabilityByProduct(
                         owner.shopId(), from, to, PageRequest.of(0, 20)).stream()
                 .map(row -> {
-                    boolean productCostsComplete = number(row[6]) == number(row[7]);
-                    BigDecimal productCost = productCostsComplete ? decimal(row[5]) : null;
-                    BigDecimal lineRevenue = decimal(row[4]);
+                    Object[] returned=returnsByProduct.get(((Number)row[0]).longValue());
+                    long returnedAllocations=returned==null?0:number(returned[4]);
+                    long knownReturnAllocations=returned==null?0:number(returned[5]);
+                    boolean productCostsComplete = number(row[6]) == number(row[7])
+                            && returnedAllocations==knownReturnAllocations;
+                    BigDecimal productCost = productCostsComplete ? decimal(row[5]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[3])) : null;
+                    BigDecimal lineRevenue = decimal(row[4]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[2]));
                     return new ReportsResponse.ProductProfitability(((Number) row[0]).longValue(),
-                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]),
+                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[1])),
                             lineRevenue, productCost,
                             productCostsComplete ? lineRevenue.subtract(productCost) : null);
                 }).toList();

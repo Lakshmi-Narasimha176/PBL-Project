@@ -400,3 +400,33 @@ The final suite verified persisted batch IDs, quantities and unit costs. Selling
 After verification, the temporary MySQL container and local FastAPI process were stopped and removed. The only schemas were the isolated test schemas created inside that container; the normal development database and production data were not touched.
 
 **Accounting milestone status: incomplete.** The database migration and sale-allocation checks passed, but the repository still has no sale returns/refunds workflow to define restocking eligibility, preserve/reverse original allocation COGS, and account for damaged or expired returns. Cross-client React/JavaFX purchase-to-stock and sale-to-stock verification was not part of this run. These gaps are not represented as verified.
+
+## Market intelligence provider readiness — 2026-12-19
+
+The Data.gov.in adapter now takes `DATA_GOV_IN_RESOURCE_ID` (defaulting to the existing AGMARKNET UUID) and distinguishes provider HTTP errors from transport outages. HTTP 401/403 guidance points operators to the API key/resource activation without logging the key or response body. A CEDA adapter uses the documented bearer authenticated commodity, geography and price endpoints, matches the shop state/district and commodity, and preserves source dates and market IDs. Configure `CEDA_API_TOKEN` from [CEDA API registration](https://api.ceda.ashoka.edu.in/). CEDA uses AGMARKNET data, so it provides another access path to the same underlying source. The optional JSON feed rejects undated and future-dated observations and records status, rejected rows and latest source date. Provider transactions are isolated so a failed provider can be logged and retried on the next scheduled run.
+
+CAPI market-price normalization now handles kg, grams, quintals, litres, millilitres and explicitly sized packs. Unknown pack sizes and cross-dimension comparisons produce no comparable price instead of an assumed conversion.
+
+| Verification | Result |
+|---|---|
+| Backend | Full Maven suite: **176 passed, 0 failures, 0 errors, 0 skipped** with isolated MySQL and live AI integration enabled. After the final metadata validation change, the focused provider, conversion, market and Flyway suites passed **17 tests**, with no failures or skips. Package build passed. |
+| AI | Full pytest suite: **76 passed, 0 failed, 0 skipped**. One dependency deprecation warning. |
+| AI market and evaluator tests | `pytest tests/test_market_price.py tests/test_market_intelligence.py tests/test_validate_market_prices.py -q`: **8 passed, 0 failed, 0 skipped**. |
+| Data.gov.in response/resource activation | Anonymous request returned HTTP 400; no `DATA_GOV_IN_API_KEY` was configured. The official API page reports that the resource API does not exist and offers an API request action. Authenticated response and activation remain unverified. [API details](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070), [catalog record](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi). |
+| CEDA secondary access | Documented API adapter and local HTTP contract tests implemented. Anonymous request returned HTTP 401. No `CEDA_API_TOKEN` was configured, so authenticated price import and provider freshness remain unverified. [API documentation](https://api.ceda.ashoka.edu.in/documentation/). |
+| Restart/failure recovery and freshness | A packaged backend and isolated MySQL were restarted against a controlled HTTP provider. An HTTP 503 recovered on the scheduled retry, another scheduled import ran after restart, and one observation remained after deduplication. Three fixture requests. Authenticated live-provider freshness remains unverified. |
+| Forecast evaluator | Ran the production projection on five public historical AGMARKNET market series, **589 exact-date holdouts**. See results below and [per-series report](market-forecast-evaluation-2025.json). |
+
+### Historical price evaluation
+
+The sample uses the public 2025 compilation of DMI/AGMARKNET prices under the Government Open Data License India. Source, pinned revision, input hash, unit assumption, selection and reproduction instructions are in [REAL_WORLD_VALIDATION_PLAN.md](REAL_WORLD_VALIDATION_PLAN.md). The script evaluates the production CAPI projection with only observations available at each origin, using the same commodity, market, variety and grade. A forecast is scored only when the exact target date is present. Prices are assumed INR/quintal; the compilation does not contain a unit column. Windows are sampled every seven days and the highest coverage series for each of five commodities is selected using coverage across the input file.
+
+| Horizon | Windows | Projection MAE | Last price MAE | Projection WAPE | Last price WAPE | Projection direction accuracy |
+|---|---:|---:|---:|---:|---:|---:|
+| 7 days | 206 | 100.08 | 86.46 | 4.73% | 4.09% | 65.05% |
+| 14 days | 202 | 155.61 | 131.56 | 7.33% | 6.20% | 64.85% |
+| 30 days | 181 | 256.14 | 214.34 | 12.17% | 10.19% | 60.22% |
+
+The projection had higher MAE and WAPE than the last-price baseline at every horizon. The 30-day weekday baseline achieved 65.75% directional accuracy versus 60.22% for the projection. The 3% increase threshold scores a target-day change; it does not establish a sustained increase. These selected public markets do not establish current feed availability, nationwide accuracy, or retailer purchasing outcomes.
+
+**Remaining market blockers:** configure an activated Data.gov.in resource/key and/or a CEDA token, then verify authenticated imports, actual restart recovery and source freshness. Validate forecasts against current local observations and shop outcomes before relying on them for purchasing decisions.

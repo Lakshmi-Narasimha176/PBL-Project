@@ -6,6 +6,9 @@ import com.smartstock.entities.*;
 import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.products.ProductNotFoundException;
 import com.smartstock.repositories.*;
+import com.smartstock.sales.returns.ReturnDtos;
+import com.smartstock.sales.returns.ReturnRuleException;
+import com.smartstock.sales.returns.ReturnService;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
@@ -45,6 +48,7 @@ class SalesMySqlIntegrationTest {
     @Autowired SaleRepository sales;
     @Autowired SaleItemRepository items;
     @Autowired SalesService salesService;
+    @Autowired ReturnService returnService;
     @Autowired InventoryBatchRepository batches;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
@@ -245,6 +249,52 @@ class SalesMySqlIntegrationTest {
         assertBatchQuantity(later.getId(), "2.0000");
         assertDecimalEquals("10.0000", movements.sumQuantityByShopAndProduct(shop.getId(), rice.getId()),
                 "ledger quantity after allocation rollback");
+    }
+
+    @Test
+    void partialThenFullReturnReconcilesDiscountTaxRestocksOriginalBatchAndSettlesIdempotently() {
+        LocalDate today=LocalDate.now(java.time.ZoneId.of(shop.getTimezone()));
+        InventoryBatch batch=batches.save(new InventoryBatch(shop,rice,null,"RETURN-LOT",today.plusDays(30),new BigDecimal("4.0000"),new BigDecimal("3.0000")));
+        SaleResponse sale=salesService.create(owner,new SaleRequest(List.of(line(rice,"2","10")),new BigDecimal("2"),new BigDecimal("5"),"CASH"));
+        long saleItemId=sale.items().getFirst().saleItemId();
+        ReturnDtos.Request firstRequest=new ReturnDtos.Request("Customer returned sealed item",List.of(new ReturnDtos.RequestedLine(saleItemId,new BigDecimal("1"))));
+        ReturnDtos.Response first=returnService.request(owner,sale.id(),"return-part-1",firstRequest);
+        assertEquals(first.id(),returnService.request(owner,sale.id(),"return-part-1",firstRequest).id(),"same idempotency key and payload replays the original request");
+        ReturnDtos.Response approved=returnService.approve(owner,first.id(),new ReturnDtos.Approval("CASH",List.of(new ReturnDtos.ApprovedLine(saleItemId,new BigDecimal("1"),new BigDecimal("1")))),"refund-part-1");
+        assertDecimalEquals("9.4500",approved.refund().amount(),"partial refund after proportional discount and tax");
+        assertEquals("PENDING",approved.refund().status());
+        assertDecimalEquals("9.0000",movements.sumQuantityByShopAndProduct(shop.getId(),rice.getId()),"sellable stock after first return");
+        assertBatchQuantity(batch.getId(),"3.0000");
+
+        ReturnDtos.Request secondRequest=new ReturnDtos.Request("Remaining quantity",List.of(new ReturnDtos.RequestedLine(saleItemId,new BigDecimal("1"))));
+        ReturnDtos.Response second=returnService.request(owner,sale.id(),"return-part-2",secondRequest);
+        ReturnDtos.Response finalReturn=returnService.approve(owner,second.id(),new ReturnDtos.Approval("CASH",List.of(new ReturnDtos.ApprovedLine(saleItemId,new BigDecimal("1"),new BigDecimal("1")))),"refund-part-2");
+        assertDecimalEquals("9.4500",finalReturn.refund().amount(),"final partial refund");
+        assertEquals(0,new BigDecimal("18.9000").compareTo(approved.refund().amount().add(finalReturn.refund().amount())),"all refund components reconcile to the original total");
+        assertDecimalEquals("10.0000",movements.sumQuantityByShopAndProduct(shop.getId(),rice.getId()),"full return restores original stock");
+        assertBatchQuantity(batch.getId(),"4.0000");
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM sale_return_allocations WHERE shop_id=? AND disposition='RESTOCKED'",Integer.class,shop.getId()));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM sale_return_allocations WHERE shop_id=? AND unit_cost<>3.0000",Integer.class,shop.getId()));
+        ReturnDtos.Refund settled=returnService.settle(owner,finalReturn.refund().id(),new ReturnDtos.Settlement("PAY-REFERENCE"),"settle-part-2");
+        assertEquals("SETTLED",settled.status());
+        assertEquals("SETTLED",returnService.settle(owner,settled.id(),new ReturnDtos.Settlement("PAY-REFERENCE"),"settle-part-2").status());
+        assertThrows(ReturnRuleException.class,()->returnService.request(owner,sale.id(),"return-too-many",
+                new ReturnDtos.Request("Over return",List.of(new ReturnDtos.RequestedLine(saleItemId,new BigDecimal("0.1"))))));
+    }
+
+    @Test
+    void legacyUnknownCostReturnIsQuarantinedAndCostRemainsUnknown() {
+        SaleResponse sale=salesService.create(owner,request(line(rice,"1","10")));
+        long saleItemId=sale.items().getFirst().saleItemId();
+        ReturnDtos.Response requested=returnService.request(owner,sale.id(),"legacy-return",
+                new ReturnDtos.Request("Legacy return",List.of(new ReturnDtos.RequestedLine(saleItemId,BigDecimal.ONE))));
+        ReturnDtos.Response approved=returnService.approve(owner,requested.id(),new ReturnDtos.Approval("CASH",
+                List.of(new ReturnDtos.ApprovedLine(saleItemId,BigDecimal.ONE,BigDecimal.ONE))),"legacy-refund");
+        assertNull(jdbc.queryForObject("SELECT unit_cost FROM sale_return_allocations WHERE shop_id=?",BigDecimal.class,shop.getId()));
+        assertEquals("QUARANTINED",jdbc.queryForObject("SELECT disposition FROM sale_return_allocations WHERE shop_id=?",String.class,shop.getId()));
+        assertDecimalEquals("9.0000",movements.sumQuantityByShopAndProduct(shop.getId(),rice.getId()),"untraceable legacy goods do not return to sellable stock");
+        assertNull(jdbc.queryForObject("SELECT unit_cost_at_sale FROM sale_items WHERE shop_id=? AND id=?",BigDecimal.class,shop.getId(),saleItemId));
+        assertEquals("PENDING",approved.refund().status());
     }
 
     @Test

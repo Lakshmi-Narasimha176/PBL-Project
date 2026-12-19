@@ -67,12 +67,19 @@ class MarketIntelligenceServiceTest {
     private ShopOwner owner;
     private MarketPriceService marketPriceService;
     private MarketIntelligenceService intelligenceService;
+    private String secondaryFeedJson;
 
     @BeforeEach
     void setUp() throws Exception {
         mockExternalServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int port = mockExternalServer.getAddress().getPort();
         String baseUrl = "http://127.0.0.1:" + port;
+        secondaryFeedJson = """
+                {"records":[
+                  {"commodity":"Onion","market_area":"Bengaluru","market_name":"Yeshwanthpur APMC",
+                   "price":32.5,"unit":"kg","price_date":"2026-12-14","source":"Secondary Wholesale Feed"}
+                ]}
+                """;
 
         // 1. Mock AGMARKNET with dd/MM/yyyy arrival_date, min_price, max_price, arrivals_in_qtl
         mockExternalServer.createContext("/resource/9ef84268-d588-465a-a308-a864a43d0070", exchange -> {
@@ -87,13 +94,7 @@ class MarketIntelligenceServiceTest {
         });
         // 2. Mock secondary wholesale feed
         mockExternalServer.createContext("/secondary", exchange -> {
-            String json = """
-                    {"records":[
-                      {"commodity":"Onion","market_area":"Bengaluru","market_name":"Yeshwanthpur APMC",
-                       "price":32.5,"unit":"kg","price_date":"2026-12-14","source":"Secondary Wholesale Feed"}
-                    ]}
-                    """;
-            respondJson(exchange, 200, json);
+            respondJson(exchange, 200, secondaryFeedJson);
         });
         // 3. Mock packaged grocery feed
         mockExternalServer.createContext("/packaged", exchange -> {
@@ -141,7 +142,7 @@ class MarketIntelligenceServiceTest {
         marketPriceService = new MarketPriceService(prices, owners, "test-gov-key", baseUrl);
         intelligenceService = new MarketIntelligenceService(
                 prices, bulletins, predictions, syncLogs, products, owners, festivals, notifications,
-                marketPriceService, aiClient,
+                marketPriceService, new CedaMarketPriceService(prices, "", baseUrl, 30), aiClient,
                 baseUrl + "/secondary",
                 baseUrl + "/packaged",
                 baseUrl,
@@ -185,6 +186,39 @@ class MarketIntelligenceServiceTest {
         MarketIntelligenceScheduler scheduler = new MarketIntelligenceScheduler(owners, intelligenceService, true);
         scheduler.runScheduledMarketSync();
         verify(syncLogs, atLeastOnce()).save(any());
+    }
+
+    @Test
+    void scheduledMarketSyncRetriesOnTheNextRunAfterFailure() {
+        MarketIntelligenceService failingService = org.mockito.Mockito.mock(MarketIntelligenceService.class);
+        when(failingService.syncAllSources(PRINCIPAL, "SCHEDULED"))
+                .thenThrow(new IllegalStateException("provider unavailable")).thenReturn(null);
+        MarketIntelligenceScheduler scheduler = new MarketIntelligenceScheduler(owners, failingService, true);
+
+        scheduler.runScheduledMarketSync();
+        scheduler.runScheduledMarketSync();
+
+        verify(failingService, org.mockito.Mockito.times(2)).syncAllSources(PRINCIPAL, "SCHEDULED");
+    }
+
+    @Test
+    void rejectsUndatedOrIncompleteSecondaryFeedRowsAndLogsProviderFailure() {
+        secondaryFeedJson = """
+                {"records":[
+                  {"commodity":"Onion","market_area":"Bengaluru","price":32.5,"unit":"kg"},
+                  {"commodity":"Onion","market_area":"Bengaluru","market_name":"Mandi","price":32.5,
+                   "price_date":"%s","source":"Provider"}
+                ]}
+                """.formatted(LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).minusDays(1));
+        when(products.findAllByShop_IdOrderByNameAsc(100L)).thenReturn(List.of());
+
+        MarketIntelligenceDtos.MarketSyncSummaryResponse summary = intelligenceService.syncAllSources(PRINCIPAL, "MANUAL");
+
+        assertTrue(summary.providerNotes().stream().anyMatch(note -> note.contains("rejected 2 malformed or undated rows")));
+        ArgumentCaptor<com.smartstock.entities.MarketSyncLog> logs = ArgumentCaptor.forClass(com.smartstock.entities.MarketSyncLog.class);
+        verify(syncLogs, atLeastOnce()).save(logs.capture());
+        assertTrue(logs.getAllValues().stream().anyMatch(log -> log.getSourceName().equals("Secondary Wholesale Feed")
+                && log.getStatus().equals("FAILED") && log.getDetailMessage().contains("rejected 2 invalid rows")));
     }
 
     @Test

@@ -1,0 +1,155 @@
+package com.smartstock.market;
+
+import com.smartstock.config.ExternalServiceHttp;
+import com.smartstock.entities.MarketPrice;
+import com.smartstock.entities.Shop;
+import com.smartstock.repositories.MarketPriceRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+/** Server-side adapter for the documented CEDA Agri Market Data API. */
+@Service
+public class CedaMarketPriceService {
+    private static final String SOURCE = "CEDA Agri Market Data (AGMARKNET)";
+    private final MarketPriceRepository prices;
+    private final String token;
+    private final int lookbackDays;
+    private final RestClient client;
+
+    public CedaMarketPriceService(MarketPriceRepository prices,
+            @Value("${smartstock.market.ceda-api-token:}") String token,
+            @Value("${smartstock.market.ceda-base-url:https://api.ceda.ashoka.edu.in/v1}") String baseUrl,
+            @Value("${smartstock.market.ceda-lookback-days:30}") int lookbackDays) {
+        this.prices = prices;
+        this.token = token == null ? "" : token.trim();
+        this.lookbackDays = Math.max(1, Math.min(90, lookbackDays));
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl == null || baseUrl.isBlank() ? "https://api.ceda.ashoka.edu.in/v1" : baseUrl.trim())
+                .defaultHeader("Authorization", "Bearer " + this.token)
+                .requestFactory(ExternalServiceHttp.boundedRequestFactory())
+                .build();
+    }
+
+    public boolean configured() { return !token.isBlank(); }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public SyncResult sync(Shop shop, List<String> commodities) {
+        if (!configured()) return new SyncResult(false, false, 0, 0, null, "CEDA_API_TOKEN is not configured.");
+        if (shop.getState() == null || shop.getCity() == null || shop.getState().isBlank() || shop.getCity().isBlank()) {
+            return new SyncResult(true, false, 0, 0, null, "Shop state and city are required for CEDA market lookup.");
+        }
+        try {
+            Map<String, Object> commodityBody = get("/agmarknet/commodities");
+            Map<String, Object> geographyBody = get("/agmarknet/geographies");
+            List<?> providerCommodities = list(commodityBody.get("commodities"));
+            List<?> geographies = list(geographyBody.get("geographies"));
+            if (providerCommodities == null || geographies == null) {
+                throw new IllegalStateException("CEDA returned an invalid commodity or geography response.");
+            }
+            Map<?, ?> state = geographies.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                    .filter(row -> normalized(text(row.get("state_name"))).equals(normalized(shop.getState())))
+                    .findFirst().orElse(null);
+            if (state == null) return new SyncResult(true, false, 0, 0, null, "CEDA has no exact match for the shop state.");
+            List<?> districts = list(state.get("districts"));
+            List<?> districtMatches = districts == null ? List.of() : districts.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                    .filter(row -> sameDistrict(text(row.get("district_name")), shop.getCity()))
+                    .toList();
+            if (districtMatches.size() != 1) return new SyncResult(true, false, 0, 0, null, "CEDA has no unambiguous district match for the shop city.");
+            Map<?, ?> district = (Map<?, ?>) districtMatches.getFirst();
+
+            int imported = 0;
+            int invalid = 0;
+            int matched = 0;
+            LocalDate latestDate = null;
+            for (String name : commodities.stream().filter(value -> value != null && !value.isBlank()).distinct().limit(12).toList()) {
+                Map<?, ?> commodity = providerCommodities.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                        .filter(row -> normalized(text(row.get("name"))).equals(normalized(name)))
+                        .findFirst().orElse(null);
+                if (commodity == null) continue;
+                matched++;
+                Integer commodityId = integer(commodity.get("id"));
+                Integer stateId = integer(state.get("state_id"));
+                Integer districtId = integer(district.get("district_id"));
+                Map<String, Object> request = Map.of(
+                        "commodity_id", commodityId,
+                        "state_id", stateId,
+                        "district_id", List.of(districtId),
+                        "from_date", LocalDate.now().minusDays(lookbackDays).toString(),
+                        "to_date", LocalDate.now().toString());
+                Map<String, Object> response = client.post().uri("/agmarknet/prices").body(request).retrieve()
+                        .body(new ParameterizedTypeReference<>() { });
+                List<?> rows = response == null ? null : list(response.get("data"));
+                if (rows == null) throw new IllegalStateException("CEDA price response did not contain a data array.");
+                for (Object item : rows) {
+                    if (!(item instanceof Map<?, ?> row)) { invalid++; continue; }
+                    try {
+                        LocalDate date = LocalDate.parse(text(row.get("date")));
+                        BigDecimal price = decimal(row.get("modal_price"));
+                        if (price == null || price.signum() <= 0 || date.isAfter(LocalDate.now().plusDays(1))
+                                || date.isBefore(LocalDate.now().minusDays(lookbackDays))
+                                || mismatched(row.get("commodity_id"), commodityId)
+                                || mismatched(row.get("census_state_id"), stateId)
+                                || mismatched(row.get("census_district_id"), districtId)) {
+                            invalid++;
+                            continue;
+                        }
+                        if (latestDate == null || date.isAfter(latestDate)) latestDate = date;
+                        String marketId = text(row.get("market_id"));
+                        String market = marketId == null ? "CEDA district aggregate" : "CEDA market " + marketId;
+                        if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
+                                shop.getId(), name, market, date, SOURCE)) continue;
+                        MarketPrice observation = new MarketPrice(shop, name, text(district.get("district_name")), market,
+                                price, "quintal", date, SOURCE, Instant.now());
+                        observation.enrichDetails(decimal(row.get("min_price")), decimal(row.get("max_price")),
+                                null, null, "COMMODITY", null, null);
+                        prices.save(observation);
+                        imported++;
+                    } catch (RuntimeException malformed) { invalid++; }
+                }
+            }
+            if (matched == 0) return new SyncResult(true, false, 0, 0, null, "CEDA has no exact match for the requested commodities.");
+            return new SyncResult(true, true, imported, invalid, latestDate,
+                    "Imported " + imported + " dated prices; rejected " + invalid + " invalid rows.");
+        } catch (RestClientResponseException failure) {
+            int status = failure.getStatusCode().value();
+            String guidance = status == 401 || status == 403 ? " Check CEDA_API_TOKEN." : " Check the CEDA provider status.";
+            throw new IllegalStateException("CEDA market request failed (HTTP " + status + ")." + guidance);
+        } catch (org.springframework.web.client.RestClientException failure) {
+            throw new IllegalStateException("CEDA market service is temporarily unavailable.");
+        }
+    }
+
+    private Map<String, Object> get(String path) {
+        Map<String, Object> body = client.get().uri(path).retrieve().body(new ParameterizedTypeReference<>() { });
+        return body == null ? Map.of() : body;
+    }
+
+    private static List<?> list(Object value) { return value instanceof List<?> rows ? rows : null; }
+    private static String text(Object value) { return value == null ? null : value.toString(); }
+    private static Integer integer(Object value) { return value instanceof Number n ? n.intValue() : Integer.valueOf(value.toString()); }
+    private static boolean mismatched(Object value, Integer expected) { return value != null && !integer(value).equals(expected); }
+    private static BigDecimal decimal(Object value) {
+        if (value == null || value.toString().isBlank()) return null;
+        try { return new BigDecimal(value.toString()); } catch (NumberFormatException ignored) { return null; }
+    }
+    private static String normalized(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+    private static boolean sameDistrict(String district, String city) {
+        String d = normalized(district).replace("urban", "").replace("rural", "");
+        return d.equals(normalized(city));
+    }
+
+    public record SyncResult(boolean configured, boolean complete, int imported, int rejected, LocalDate latestSourceDate, String detail) { }
+}

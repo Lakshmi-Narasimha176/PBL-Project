@@ -256,7 +256,8 @@ public class AiIntegrationService {
                 }
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
-                    BigDecimal comparablePrice = comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit());
+                    BigDecimal comparablePrice = MarketPriceUnitConverter.convert(
+                            latest.getPrice(), latest.getUnit(), latest.getPackSize(), product.unit(), product.name());
                     boolean stalePrice = latest.getPriceDate().isBefore(java.time.LocalDate.now().minusDays(7));
                     if (comparablePrice != null && !stalePrice) map.put("market_price", decimalText(comparablePrice));
                     map.put("market_price_is_stale", stalePrice || comparablePrice == null);
@@ -272,7 +273,8 @@ public class AiIntegrationService {
                         if (!observation.getMarketName().equalsIgnoreCase(latest.getMarketName())
                                 || observation.getPriceDate().isBefore(historyCutoff)
                                 || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))) continue;
-                        BigDecimal converted = comparableUnitPrice(observation.getPrice(), observation.getUnit(), product.unit());
+                        BigDecimal converted = MarketPriceUnitConverter.convert(
+                                observation.getPrice(), observation.getUnit(), observation.getPackSize(), product.unit(), product.name());
                         if (converted != null) dailyMarketPrices.put(observation.getPriceDate(), converted);
                     }
                     map.put("market_price_history", dailyMarketPrices.entrySet().stream().map(entry -> Map.of(
@@ -490,14 +492,4 @@ public class AiIntegrationService {
         return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
     }
 
-    private static BigDecimal comparableUnitPrice(BigDecimal price,String sourceUnit,String productUnit) {
-        String source=sourceUnit.toLowerCase(Locale.ROOT).replace(" ","");
-        String target=productUnit.toLowerCase(Locale.ROOT).replace(" ","");
-        if(source.equals(target)) return price;
-        if((source.equals("quintal")||source.equals("qtl"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.divide(BigDecimal.valueOf(100),8,RoundingMode.HALF_UP);
-        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("quintal")||target.equals("qtl"))) return price.multiply(BigDecimal.valueOf(100));
-        if((source.equals("g")||source.equals("gram")||source.equals("grams"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.multiply(BigDecimal.valueOf(1000));
-        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("g")||target.equals("gram")||target.equals("grams"))) return price.divide(BigDecimal.valueOf(1000),8,RoundingMode.HALF_UP);
-        return null;
-    }
 }

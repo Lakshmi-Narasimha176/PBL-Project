@@ -15,6 +15,7 @@ import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
 import com.smartstock.purchases.DuplicateInvoiceException;
 import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.returns.ReturnRuleException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
@@ -113,6 +114,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(InvalidSaleException.class)
     ResponseEntity<ProblemDetail> handleInvalidSale(InvalidSaleException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,"Invalid sale",exception.getMessage(),"INVALID_SALE"));
+    }
+    @ExceptionHandler(ReturnRuleException.class)
+    ResponseEntity<ProblemDetail> handleReturnRule(ReturnRuleException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Invalid return operation", exception.getMessage(), "INVALID_RETURN"));
     }
     @ExceptionHandler(SaleNotFoundException.class)
     ResponseEntity<ProblemDetail> handleSaleNotFound() {

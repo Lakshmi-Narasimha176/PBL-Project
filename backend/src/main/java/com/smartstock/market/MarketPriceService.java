@@ -22,26 +22,33 @@ public class MarketPriceService {
     private final MarketPriceRepository prices;
     private final ShopOwnerRepository owners;
     private final String dataGovApiKey;
+    private final String dataGovResourceId;
     private final org.springframework.web.client.RestClient dataGov;
+    @org.springframework.beans.factory.annotation.Autowired
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
-            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
+            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl,
+            @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-resource-id:9ef84268-d588-465a-a308-a864a43d0070}") String dataGovResourceId) {
         this.prices = prices;
         this.owners = owners;
         this.dataGovApiKey = dataGovApiKey;
+        this.dataGovResourceId = dataGovResourceId;
         this.dataGov = org.springframework.web.client.RestClient.builder()
                 .baseUrl(dataGovBaseUrl)
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
+    public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners, String dataGovApiKey, String dataGovBaseUrl) {
+        this(prices, owners, dataGovApiKey, dataGovBaseUrl, "9ef84268-d588-465a-a308-a864a43d0070");
+    }
     public boolean agmarknetConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
         if (state==null||state.isBlank()||district==null||district.isBlank()||commodity==null||commodity.isBlank())
             throw new IllegalArgumentException("State, district, and commodity are required for AGMARKNET synchronization.");
         try {
-            java.util.Map<String,Object> body=dataGov.get().uri(uri -> uri.path("/resource/9ef84268-d588-465a-a308-a864a43d0070")
+            java.util.Map<String,Object> body=dataGov.get().uri(uri -> uri.path("/resource/" + dataGovResourceId)
                     .queryParam("api-key",dataGovApiKey).queryParam("format","json").queryParam("limit","100")
                     .queryParam("filters[state]",state.trim()).queryParam("filters[district]",district.trim())
                     .queryParam("filters[commodity]",commodity.trim()).build()).retrieve().body(new org.springframework.core.ParameterizedTypeReference<>() {});
@@ -74,6 +81,12 @@ public class MarketPriceService {
                 } catch(RuntimeException invalidRecord) { /* Skip malformed provider rows. */ }
             }
             return stored;
+        } catch(org.springframework.web.client.RestClientResponseException error) {
+            int status = error.getStatusCode().value();
+            String reason = status == 401 || status == 403
+                    ? "Check the Data.gov.in API key and whether this resource API has been activated."
+                    : "Check the provider status and configured resource ID.";
+            throw new IllegalStateException("AGMARKNET request failed (HTTP " + status + "). " + reason);
         } catch(org.springframework.web.client.RestClientException error) {
             throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
         }

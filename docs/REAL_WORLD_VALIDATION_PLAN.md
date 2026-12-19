@@ -1,6 +1,6 @@
 # Real-world forecast and festival validation
 
-**Status: blocked on authorized field data.** The repository has no authorized Indian kirana sales history or dated market-price observation dataset. `docs/local-retailer-daily-data-template.csv` contains only its header. FreshRetailNet-50K is proxy grocery evidence, not Indian small-retailer validation. Unit and integration tests verify software behavior; they do not establish commercial accuracy.
+**Status:** Indian kirana sales history remains unavailable. `docs/local-retailer-daily-data-template.csv` contains only its header. FreshRetailNet-50K is proxy grocery evidence. A public historical AGMARKNET sample was evaluated for market prices; see the report and limitations below. Unit and integration tests do not establish commercial accuracy.
 
 ## Market-price forecasts
 
@@ -13,6 +13,18 @@ Keep each source's price definition (for example, AGMARKNET modal mandi price ve
 For each commodity-market series, create rolling-origin holdouts for 7-, 14-, and 30-day horizons. Compare the current method with a last-observation baseline and a seasonal historical baseline. Report per-series and aggregate MAE, median absolute error, WAPE where the denominator is nonzero, signed bias, and directional accuracy. Define the operational price-increase threshold with participating retailers before scoring; then report precision, recall, false-positive rate, and calibration for that threshold. Show sample counts, missing/stale dates, and results by commodity, market, and horizon. Do not label a short-lived jump a genuine increase without a predeclared persistence rule and a later-observation window.
 
 No accuracy result should be published until a held-out future period has elapsed and actual observations exist for the same matched commodity, market, unit, and horizon. Market import credentials and source access are also required for automated collection; neither makes a forecast accurate by itself.
+
+### Historical public sample
+
+`ai-service/scripts/validate_market_prices.py` evaluates the production CAPI projection against exact-date 7/14/30-day holdouts, last observation and weekday baselines. CSV input requires `state,district,market,commodity,date,price,unit,source`; `variety,grade` are optional. For the India Mandi parquet format install the optional `duckdb` package in the evaluation environment and run:
+
+```text
+python scripts/validate_market_prices.py --input mandi_daily_2025.parquet --output evaluation.json
+```
+
+The reproducible sample used the [pinned public compilation](https://huggingface.co/datasets/DHIVAKARNAIDUSUNKARI/mandi-india-daily-prices-2001-2026/tree/62ad5b49bc00c60b6303ddf3d74ea0718addb59b/data/mandi_daily_by_year), `mandi_daily_2025.parquet`, SHA-256 `65a848dfc4be3f84a911e5375abfa5d67481cf547c6a9ae382932d9166bb5e93`. Original provider: Directorate of Marketing and Inspection, Ministry of Agriculture and Farmers Welfare, Government of India, [Variety-wise Daily Market Prices Data of Commodity](https://data.gov.in/resource/variety-wise-daily-market-prices-data-commodity), [Government Open Data License India](https://data.gov.in/Godl). The compilation is transformed by a third party. Its price columns have no explicit unit field; the evaluation assumes INR per quintal for the five selected commodities. Verify units against the original records before using price errors for decisions.
+
+The script selects the most frequently observed market, variety and grade for each of Onion, Tomato, Potato, Wheat and Rice, requiring at least 60 dates. It samples origins every seven calendar days and scores only when an observation exists on the exact target date. Duplicate records within a series and date use their median. Selection uses coverage across the input file, which can introduce selection bias. The selected series run from January 1 to November 5, 2025. The published [2025 evaluation](market-forecast-evaluation-2025.json) contains per-series and aggregate results; it does not validate live provider access or shop procurement outcomes.
 
 ## Demand forecasts and procurement outcomes
 
