@@ -452,7 +452,39 @@ export function registerOwner(input: {
   return request('/auth/register', { method: 'POST', body: JSON.stringify(input) });
 }
 
-undefinedexport function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
+export class GoogleAccountSetupRequiredError extends Error {
+  constructor(readonly idToken: string) {
+    super('Complete your shop details to finish Google sign-in.');
+    this.name = 'GoogleAccountSetupRequiredError';
+  }
+}
+
+export async function loginWithGoogle(
+  idToken: string,
+  shopName?: string,
+  shopLocation?: string,
+): Promise<AuthResponse> {
+  const response = await fetch(`${appConfig.apiBaseUrl}/auth/google`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken, shopName, shopLocation }),
+  });
+  const body = await response.json().catch(() => null) as
+    | (AuthResponse & { detail?: string; code?: string })
+    | null;
+  if (!response.ok) {
+    if (response.status === 409 && body?.code === 'GOOGLE_ACCOUNT_SETUP_REQUIRED') {
+      throw new GoogleAccountSetupRequiredError(idToken);
+    }
+    throw new Error(body?.detail ?? `Google sign-in failed (${response.status}).`);
+  }
+  if (!body?.accessToken || !body.shopName) {
+    throw new Error('The server returned an incomplete SmartStock session.');
+  }
+  return body;
+}
+
+export function getShopProfile(signal?: AbortSignal): Promise<ShopProfile> {
   return request('/shop-profile', { signal });
 }
 
