@@ -52,18 +52,22 @@ public class CedaMarketPriceService {
         try {
             Map<String, Object> commodityBody = get("/agmarknet/commodities");
             Map<String, Object> geographyBody = get("/agmarknet/geographies");
-            List<?> providerCommodities = list(commodityBody.get("commodities"));
-            List<?> geographies = list(geographyBody.get("geographies"));
+            List<?> providerCommodities = list(data(commodityBody, "commodities"));
+            List<?> geographies = list(data(geographyBody, "geographies"));
             if (providerCommodities == null || geographies == null) {
                 throw new IllegalStateException("CEDA returned an invalid commodity or geography response.");
             }
             Map<?, ?> state = geographies.stream().filter(Map.class::isInstance).map(Map.class::cast)
-                    .filter(row -> normalized(text(row.get("state_name"))).equals(normalized(shop.getState())))
+                    .filter(row -> normalized(text(first(row, "state_name", "census_state_name"))).equals(normalized(shop.getState())))
                     .findFirst().orElse(null);
             if (state == null) return new SyncResult(true, false, 0, 0, null, "CEDA has no exact match for the shop state.");
             List<?> districts = list(state.get("districts"));
+            if (districts == null) districts = geographies.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                    .filter(row -> sameValue(first(row, "state_id", "census_state_id"),
+                            first(state, "state_id", "census_state_id")))
+                    .toList();
             List<?> districtMatches = districts == null ? List.of() : districts.stream().filter(Map.class::isInstance).map(Map.class::cast)
-                    .filter(row -> sameDistrict(text(row.get("district_name")), shop.getCity()))
+                    .filter(row -> sameDistrict(text(first(row, "district_name", "census_district_name")), shop.getCity()))
                     .toList();
             if (districtMatches.size() != 1) return new SyncResult(true, false, 0, 0, null, "CEDA has no unambiguous district match for the shop city.");
             Map<?, ?> district = (Map<?, ?>) districtMatches.getFirst();
@@ -74,13 +78,13 @@ public class CedaMarketPriceService {
             LocalDate latestDate = null;
             for (String name : commodities.stream().filter(value -> value != null && !value.isBlank()).distinct().limit(12).toList()) {
                 Map<?, ?> commodity = providerCommodities.stream().filter(Map.class::isInstance).map(Map.class::cast)
-                        .filter(row -> normalized(text(row.get("name"))).equals(normalized(name)))
+                        .filter(row -> normalized(text(first(row, "name", "commodity_name"))).equals(normalized(name)))
                         .findFirst().orElse(null);
                 if (commodity == null) continue;
                 matched++;
-                Integer commodityId = integer(commodity.get("id"));
-                Integer stateId = integer(state.get("state_id"));
-                Integer districtId = integer(district.get("district_id"));
+                Integer commodityId = integer(first(commodity, "id", "commodity_id"));
+                Integer stateId = integer(first(state, "state_id", "census_state_id"));
+                Integer districtId = integer(first(district, "district_id", "census_district_id"));
                 Map<String, Object> request = Map.of(
                         "commodity_id", commodityId,
                         "state_id", stateId,
@@ -89,12 +93,12 @@ public class CedaMarketPriceService {
                         "to_date", LocalDate.now().toString());
                 Map<String, Object> response = client.post().uri("/agmarknet/prices").body(request).retrieve()
                         .body(new ParameterizedTypeReference<>() { });
-                List<?> rows = response == null ? null : list(response.get("data"));
+                List<?> rows = response == null ? null : list(data(response, "data"));
                 if (rows == null) throw new IllegalStateException("CEDA price response did not contain a data array.");
                 for (Object item : rows) {
                     if (!(item instanceof Map<?, ?> row)) { invalid++; continue; }
                     try {
-                        LocalDate date = LocalDate.parse(text(row.get("date")));
+                        LocalDate date = sourceDate(row.get("date"));
                         BigDecimal price = decimal(row.get("modal_price"));
                         if (price == null || price.signum() <= 0 || date.isAfter(LocalDate.now().plusDays(1))
                                 || date.isBefore(LocalDate.now().minusDays(lookbackDays))
@@ -109,7 +113,8 @@ public class CedaMarketPriceService {
                         String market = marketId == null ? "CEDA district aggregate" : "CEDA market " + marketId;
                         if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
                                 shop.getId(), name, market, date, SOURCE)) continue;
-                        MarketPrice observation = new MarketPrice(shop, name, text(district.get("district_name")), market,
+                        MarketPrice observation = new MarketPrice(shop, name,
+                                text(first(district, "district_name", "census_district_name")), market,
                                 price, "quintal", date, SOURCE, Instant.now());
                         observation.enrichDetails(decimal(row.get("min_price")), decimal(row.get("max_price")),
                                 null, null, "COMMODITY", null, null);
@@ -136,6 +141,26 @@ public class CedaMarketPriceService {
     }
 
     private static List<?> list(Object value) { return value instanceof List<?> rows ? rows : null; }
+    private static Object data(Map<String, Object> body, String legacyKey) {
+        Object output = body.get("output");
+        if (output instanceof Map<?, ?> wrapped && wrapped.containsKey("data")) return wrapped.get("data");
+        return body.get(legacyKey);
+    }
+    private static Object first(Map<?, ?> row, String preferred, String fallback) {
+        Object value = row.get(preferred);
+        return value == null ? row.get(fallback) : value;
+    }
+    private static boolean sameValue(Object left, Object right) {
+        return left != null && right != null && left.toString().equals(right.toString());
+    }
+    private static LocalDate sourceDate(Object value) {
+        String raw = text(value);
+        if (raw == null || raw.isBlank()) throw new IllegalArgumentException("Missing source date.");
+        try { return LocalDate.parse(raw); }
+        catch (java.time.format.DateTimeParseException ignored) {
+            return LocalDate.parse(raw, java.time.format.DateTimeFormatter.ofPattern("M/d/uuuu", Locale.US));
+        }
+    }
     private static String text(Object value) { return value == null ? null : value.toString(); }
     private static Integer integer(Object value) { return value instanceof Number n ? n.intValue() : Integer.valueOf(value.toString()); }
     private static boolean mismatched(Object value, Integer expected) { return value != null && !integer(value).equals(expected); }

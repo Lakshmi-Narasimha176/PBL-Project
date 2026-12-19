@@ -33,6 +33,23 @@ The code tests cover quote selection/capacity, lead-time choice, budget limits, 
 
 ## Repeatable festival recommendation check
 
+For a repeatable, offline holdout calculation, prepare an `events.csv` with one row per event occurrence and product, including control products:
+
+```text
+shop_id,event_key,occurrence_id,product_id,start_date,end_date,is_control
+shop-a,deepavali,2024,product-rice,2024-11-01,2024-11-01,false
+shop-a,deepavali,2024,control-water,2024-11-01,2024-11-01,true
+```
+
+Use stable pseudonymous IDs, mark products not linked to the event as controls, and preserve the owner-confirmed event dates and data authorization in the study log. Run the evaluator against the daily-sales CSV above:
+
+```powershell
+cd ai-service
+py -3.12 -m scripts.validate_festival_demand C:\path\to\anonymized-sales.csv C:\path\to\events.csv --output C:\path\to\festival-scores.csv
+```
+
+The script uses available same-weekday sales from the prior four weeks as the baseline, excludes stockout-censored dates, and only scores an occurrence after two earlier usable occurrences. `INSUFFICIENT_HISTORY` means there is no support for a stable relationship. `REVIEW_MISLEADING_CORRELATION` flags a linked product's increase when a control product also rises by the default 20% threshold in the same event window. These are screening signals, not causal estimates; inspect each occurrence, seasonality, stock availability and procurement outcome before changing buying behavior. The automated test data is synthetic and is labelled as such; it must never be reported as shop evidence.
+
 For an authorized participating shop, use the same authenticated shop account that owns the sales history and products. Preserve event identity consistently across at least two completed prior occurrences: event name, state, city, local start/end dates, and product IDs. Use a separate event record for each occurrence and configure the upcoming event with the same identity and affected products. Record the event's source/revision, whether its date is tentative, and the owner's confirmation in the study log; do not convert tentative dates to confirmed dates in the study data.
 
 Read each occurrence from `GET /api/v1/festival-events`, then request `GET /api/v1/festival-events/{eventId}/analysis` for the upcoming event. Save the JSON response with a pseudonymous study ID, extraction timestamp, event source, and the sales coverage period. The endpoint is shop-authenticated and compares each linked product's observed historical event-period quantity with its preceding 28-day daily baseline. It returns per-product direction, percent change, matched occurrence count, confidence, and insufficiency status. A product without two usable prior occurrences and non-zero baseline sales must remain `INSUFFICIENT_HISTORY`; do not impute an uplift.
