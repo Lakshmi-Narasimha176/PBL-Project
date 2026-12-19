@@ -54,6 +54,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -90,6 +91,7 @@ class AiLiveIntegrationTest {
     @Autowired MarketPriceRepository marketPrices;
     @Autowired SaleRepository sales;
     @Autowired SaleItemRepository saleItems;
+    @Autowired JdbcTemplate jdbc;
 
     private Shop shop;
     private ShopOwner owner;
@@ -251,6 +253,90 @@ class AiLiveIntegrationTest {
         assertTrue(fallback.path("reason").asText().contains("best available shop-recorded locality match"));
     }
 
+    @Test
+    void persistedRecommendationReviewIsReadOnlyAndOwnerApprovalReceivesPurchaseIntoStock() throws Exception {
+        Supplier supplier = suppliers.save(new Supplier(shop, "E2E supplier " + product.getSku()));
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        supplierQuotes.save(new SupplierProductQuote(shop, supplier, product,
+                new BigDecimal("2.0000"), new BigDecimal("100.0000"), 1, today, today.plusDays(5)));
+        String ownerToken = token();
+        long initialPurchases = jdbc.queryForObject("SELECT COUNT(*) FROM purchases WHERE shop_id = ?", Long.class, shop.getId());
+        long initialMovements = jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND product_id = ?",
+                Long.class, shop.getId(), product.getId());
+        long initialBatches = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_batches WHERE shop_id = ? AND product_id = ?",
+                Long.class, shop.getId(), product.getId());
+        BigDecimal initialStock = stockQuantity();
+
+        JsonNode recommendation = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(0, initialStock.compareTo(recommendation.path("current_stock").decimalValue()));
+        assertTrue(recommendation.path("suggested_quantity").decimalValue().signum() > 0,
+                "Persisted low stock must result in a positive recommendation.");
+        assertTrue(recommendation.path("suggested_supplier_id").asLong() == supplier.getId(),
+                "The persisted current supplier quote must influence supplier selection.");
+
+        JsonNode reviewedAgain = recommendation(requestLiveProcurement(), product.getId());
+        assertEquals(recommendation.path("suggested_quantity").decimalValue(),
+                reviewedAgain.path("suggested_quantity").decimalValue());
+        assertEquals(initialPurchases, jdbc.queryForObject("SELECT COUNT(*) FROM purchases WHERE shop_id = ?", Long.class, shop.getId()));
+        assertEquals(initialMovements, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND product_id = ?", Long.class, shop.getId(), product.getId()));
+        assertEquals(initialBatches, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inventory_batches WHERE shop_id = ? AND product_id = ?", Long.class, shop.getId(), product.getId()));
+        assertEquals(0, initialStock.compareTo(stockQuantity()));
+
+        BigDecimal approvedQuantity = recommendation.path("suggested_quantity").decimalValue().setScale(4,
+                java.math.RoundingMode.HALF_UP);
+        String purchaseBody = objectMapper.createObjectNode()
+                .put("supplierId", supplier.getId())
+                .put("purchasedAt", Instant.now().toString())
+                .put("paymentStatus", "UNPAID")
+                .put("additionalCharges", 0)
+                .set("items", objectMapper.createArrayNode().add(objectMapper.createObjectNode()
+                        .put("productId", product.getId())
+                        .put("quantity", approvedQuantity.toPlainString())
+                        .put("unitCost", "2.0000")
+                        .put("discountAmount", "0.0000")
+                        .put("taxRate", "0.0000")
+                        .put("suggestedBatchNumber", "E2E-" + product.getSku())
+                        .put("suggestedExpiryDate", today.plusDays(90).toString())))
+                .toString();
+        String createdBody = mockMvc.perform(post("/api/v1/purchases")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(purchaseBody))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.items[0].quantity").value(approvedQuantity.doubleValue()))
+                .andReturn().getResponse().getContentAsString();
+        long purchaseId = objectMapper.readTree(createdBody).path("id").asLong();
+        long purchaseItemId = objectMapper.readTree(createdBody).path("items").get(0).path("id").asLong();
+        assertEquals(initialPurchases + 1, jdbc.queryForObject("SELECT COUNT(*) FROM purchases WHERE shop_id = ?", Long.class, shop.getId()));
+        assertEquals(0, initialStock.compareTo(stockQuantity()));
+
+        mockMvc.perform(post("/api/v1/purchases/{id}/order", purchaseId)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ORDERED"));
+        mockMvc.perform(post("/api/v1/purchases/{id}/receive", purchaseId)
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"items":[{"purchaseItemId":%d,"receivedQuantity":"%s",
+                                  "batchNumber":"E2E-%s","expiryDate":"%s"}]}
+                                """.formatted(purchaseItemId, approvedQuantity.toPlainString(), product.getSku(),
+                                        today.plusDays(90))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RECEIVED"));
+
+        assertEquals(0, approvedQuantity.compareTo(stockQuantity().subtract(initialStock)));
+        assertEquals(0, approvedQuantity.compareTo(jdbc.queryForObject(
+                "SELECT received_quantity FROM purchase_items WHERE id = ? AND shop_id = ?", BigDecimal.class,
+                purchaseItemId, shop.getId())));
+        assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements WHERE shop_id = ? AND purchase_item_id = ? "
+                + "AND movement_type = 'PURCHASE' AND quantity_delta = ?", Long.class, shop.getId(), purchaseItemId, approvedQuantity));
+        assertEquals(0, approvedQuantity.compareTo(jdbc.queryForObject("SELECT quantity FROM inventory_batches "
+                + "WHERE shop_id = ? AND purchase_item_id = ? AND batch_number = ?", BigDecimal.class,
+                shop.getId(), purchaseItemId, "E2E-" + product.getSku())));
+        assertEquals("RECEIVED", jdbc.queryForObject("SELECT status FROM purchases WHERE id = ? AND shop_id = ?",
+                String.class, purchaseId, shop.getId()));
+    }
+
     private JsonNode requestLiveProcurement() throws Exception {
         String body = mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
                         .header("Authorization", "Bearer " + token())
@@ -268,6 +354,11 @@ class AiLiveIntegrationTest {
             if (recommendation.path("product_id").asLong() == productId) return recommendation;
         }
         throw new AssertionError("No procurement recommendation for product " + productId);
+    }
+
+    private BigDecimal stockQuantity() {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements "
+                + "WHERE shop_id = ? AND product_id = ?", BigDecimal.class, shop.getId(), product.getId());
     }
 
     private void recordFestivalHistoryDay(LocalDate day, Product unlinkedProduct,

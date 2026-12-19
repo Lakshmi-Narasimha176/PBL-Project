@@ -32,3 +32,9 @@ Festival product suggestions compare persisted sales in earlier matching event w
 - CEDA actual provider authentication and read-only requests succeeded. The shop's current 30-day window contained no provider rows, so the database import path was verified using the actual response shape in a local HTTP fixture.
 
 Logs are retained locally at `%LOCALAPPDATA%\SmartStockTest\logs\market-festival-mysql-20261219-rerun.log`, `market-festival-final-20261219.log`, `frontend-market-festival-20261219.log`, `frontend-e2e-market-festival-20261219.log`, and `desktop-market-festival-20261219.log`.
+
+## Procurement approval and receipt workflow
+
+The live MySQL integration test `AiLiveIntegrationTest.persistedRecommendationReviewIsReadOnlyAndOwnerApprovalReceivesPurchaseIntoStock` was run against the local FastAPI service and MySQL 8.4.13. It verifies the recommendation's stock and supplier selection against persisted records, repeats recommendation review and checks that purchase counts, stock movements, batches, and available stock stay unchanged, then creates an owner-approved draft from the recommended quantity, orders it, and receives it.
+
+After receipt, MySQL assertions verify the purchase is `RECEIVED`, the purchase item received quantity equals the approved recommendation quantity, one purchase stock movement is recorded, the inventory batch has the same quantity and expected batch number, and product stock increases by that exact quantity. The end-to-end test passed with zero failures and zero skips. The full `AiLiveIntegrationTest` and `PurchaseMySqlIntegrationTest` regression run passed 6 tests with zero failures and zero skips. Logs are at `%LOCALAPPDATA%\SmartStockTest\logs\procurement-receipt-e2e-rerun-20261219.log` and `procurement-receipt-regression-20261219.log`.
