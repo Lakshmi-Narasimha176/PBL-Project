@@ -77,6 +77,26 @@ public class ShopOwnerAuthService {
         return createResponse(owner.orElseThrow());
     }
 
+    @Transactional
+    public AuthResponse loginWithGoogle(String emailAddress, String ownerName, String shopName, String shopLocation) {
+        String email = normalizeEmail(emailAddress);
+        Optional<ShopOwner> existingOwner = shopOwnerRepository.findByEmail(email);
+        if (existingOwner.isPresent()) {
+            return createResponse(existingOwner.orElseThrow());
+        }
+
+        if (shopName == null || shopName.isBlank() || shopLocation == null || shopLocation.isBlank()) {
+            throw new GoogleAccountSetupRequiredException();
+        }
+
+        // Google verifies the user; a random hash prevents password-based login to this account.
+        String unusablePasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
+        Shop shop = shopRepository.save(new Shop(shopName.trim(), shopLocation.trim()));
+        ShopOwner owner = new ShopOwner(shop, ownerName.trim(), email, unusablePasswordHash);
+        owner = shopOwnerRepository.saveAndFlush(owner);
+        return createResponse(owner);
+    }
+
     @Transactional(readOnly = true)
     public CurrentUserResponse currentUser(ShopOwnerPrincipal principal) {
         ShopOwner owner = shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
