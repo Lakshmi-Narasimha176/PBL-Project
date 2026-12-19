@@ -47,6 +47,35 @@ Useful source references for the audit:
 - [IIRS/ISRO holiday calendar](https://www.iirs.gov.in/holidaycalender) — publishes a 2027 calendar and notes moon-dependent dates.
 - [Andhra Pradesh High Court 2027 calendar](https://aphc.gov.in/docs/notification_1795678100_0.pdf) — illustrates state/local variations and multi-day court vacation ranges; it is not a substitute for each state's general government order.
 
+### Karnataka 2027 state reference
+
+The dated Government of Karnataka DPAR Notification-I, No. DPAR 12 HHL 2026, dated 21 November 2026, states that its general holidays apply throughout Karnataka. Its Notification-II separately lists public holidays under the Negotiable Instruments Act. The notification is the state-wide comparison source for 2027, not a festival calendar for every shop. The published copy is available [here (Notification-I and II, PDF)](https://ifxng3igsmvptlcs.public.blob.vercel-storage.com/doc/event/9469e62f-8de5-4ce4-baf6-5708555fa22e-ejsljCw0eXMBVvZxnjOE2upt6z4Z6o.pdf).
+
+| Karnataka 2027 state-wide date | Notified name |
+| --- | --- |
+| 15 Jan | Makara Sankranti / Uttarayana Punya Kala |
+| 26 Jan | Republic Day |
+| 6 Mar | Maha Shivaratri |
+| 10 Mar | Khutub-E-Ramzan* |
+| 26 Mar | Good Friday |
+| 7 Apr | Ugadi |
+| 14 Apr | Dr. B.R. Ambedkar Jayanthi |
+| 1 May | May Day |
+| 17 May | Bakrid* |
+| 16 Jun | Last Day of Moharam* |
+| 4 Sep | Varasiddhi Vinayaka Vrata |
+| 29 Sep | Mahalaya Amavasye |
+| 2 Oct | Gandhi Jayanthi |
+| 15 Oct | Valmiki Jayanthi |
+| 28 Oct | Naraka Chaturdashi |
+| 30 Oct | Deepavali |
+| 1 Nov | Kannada Rajyosthava |
+| 16 Nov | Kanakadasa Jayanthi |
+
+The notification additionally calls out Kail Muhuruth (3 Sep), Tula Sankramana (18 Oct), and Huthri (13 Dec) as **Kodagu District only** local holidays. Do not attach these to a shop in another district. It also lists selected restricted holidays for state employees; those are not statewide public holidays and must not be imported as such. Its note says Muslim-fraternity holidays can be moved to the observed date. Dates marked * therefore remain tentative in SmartStock and require owner confirmation. Other festival observances that are absent from the general-holiday table must not be inferred from the notification.
+
+The importer now rejects mismatched state lists and locality-restricted rows unless the shop's configured city matches the source locality. For Karnataka shops, recognized 2027 notification names use the DPAR date as the statewide reference, and a conflicting provider date is retained in the owner-review note. Moveable Muslim dates remain explicitly tentative even when the notification supplies a scheduled statewide date. A provider record without explicit locality scope is stored without a city label; the owner-review notice asks the owner to verify date and duration. State-filtered candidates remain suggestions, not official local observance confirmations. Automated tests cover date reconciliation, state match/mismatch, missing scope, explicit Kodagu locality match/mismatch, tentative dates, and source attribution. Unmatched names and other years remain provider-sourced and require audit against the applicable government notice.
+
 ## Evidence gate
 
 Do not report “real-world validated” until authorized datasets, provenance, holdout windows, coverage, baselines, metrics, and error analysis are retained with the result. A missing dataset, an unavailable provider, or a successful test suite must be reported as a blocker or software verification only, never as a forecast pass.
