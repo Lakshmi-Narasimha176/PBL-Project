@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static com.smartstock.sales.returns.ReturnDtos.*;
 
-@Service
+@Service("jdbcReturnService")
 public class ReturnService {
     private static final BigDecimal ZERO = new BigDecimal("0.0000");
     private final JdbcTemplate jdbc;

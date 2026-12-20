@@ -570,9 +570,17 @@ public class MarketIntelligenceService {
         return List.of(providerStatus("data.gov.in AGMARKNET", marketPriceService.isDataGovConfigured(), logs, observations),
                 providerStatus("CEDA", cedaMarketPriceService.isConfigured(), logs, observations),
                 providerStatus("Secondary Wholesale Feed", !secondaryFeedUrl.isBlank(), logs, observations),
-                providerStatus("Packaged Grocery Feed", !packagedFeedUrl.isBlank(), logs, observations));
+                providerStatus("Packaged Grocery Feed", !packagedFeedUrl.isBlank(), logs, observations),
+                new MarketIntelligenceDtos.MarketProviderStatusResponse("Open Food Facts",
+                        "METADATA_ONLY_NOT_A_PRICE_FEED", true, null, null, null, null,
+                        "Metadata/catalog source; it does not provide market prices and has no price observations."));
     }
     private MarketIntelligenceDtos.MarketProviderStatusResponse providerStatus(String provider, boolean configured, List<MarketSyncLog> logs, List<MarketPrice> observations) {
+        if ("Open Food Facts".equals(provider)) {
+            return new MarketIntelligenceDtos.MarketProviderStatusResponse(provider,
+                    "METADATA_ONLY_NOT_A_PRICE_FEED", true, null, null, null, null,
+                    "Metadata/catalog source; it does not provide market prices and has no price observations.");
+        }
         MarketSyncLog latest = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider)).findFirst().orElse(null);
         MarketSyncLog success = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider)).filter(log -> "SUCCESS".equalsIgnoreCase(log.getStatus()) || "PARTIAL".equalsIgnoreCase(log.getStatus())).findFirst().orElse(null);
         String status = !configured ? "NOT_CONFIGURED" : latest == null ? "CONFIGURED_NOT_TESTED" : "FAILED".equalsIgnoreCase(latest.getStatus()) ? "TEMPORARILY_UNAVAILABLE" : "SUCCESSFULLY_IMPORTING";

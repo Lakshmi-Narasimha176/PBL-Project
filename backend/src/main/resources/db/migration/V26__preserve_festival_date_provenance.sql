@@ -1,4 +1,8 @@
 ALTER TABLE festival_events
+    ADD COLUMN source_name VARCHAR(80) NULL AFTER notes,
+    ADD COLUMN source_key VARCHAR(200) NULL AFTER source_name;
+
+ALTER TABLE festival_events
     ADD COLUMN regional_name VARCHAR(150) NULL,
     ADD COLUMN source_revision VARCHAR(80) NULL,
     ADD COLUMN source_start_date DATE NULL,

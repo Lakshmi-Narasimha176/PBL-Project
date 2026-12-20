@@ -15,6 +15,8 @@ import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
 import com.smartstock.purchases.DuplicateInvoiceException;
 import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.InvalidReturnException;
+import com.smartstock.sales.IdempotencyConflictException;
 import com.smartstock.sales.returns.ReturnRuleException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
@@ -119,6 +121,16 @@ public class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> handleReturnRule(ReturnRuleException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
                 "Invalid return operation", exception.getMessage(), "INVALID_RETURN"));
+    }
+    @ExceptionHandler(InvalidReturnException.class)
+    ResponseEntity<ProblemDetail> handleInvalidReturn(InvalidReturnException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,
+                "Invalid return", exception.getMessage(), "INVALID_RETURN"));
+    }
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Idempotency conflict", exception.getMessage(), "IDEMPOTENCY_CONFLICT"));
     }
     @ExceptionHandler(SaleNotFoundException.class)
     ResponseEntity<ProblemDetail> handleSaleNotFound() {
