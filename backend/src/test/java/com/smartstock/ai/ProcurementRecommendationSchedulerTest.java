@@ -16,6 +16,38 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 class ProcurementRecommendationSchedulerTest {
     @Test
+    void scheduledRefreshContinuesAfterTransientAiFailureAndSucceedsOnNextRun() {
+        Shop shop = new Shop("Corner shop", "Address");
+        ReflectionTestUtils.setField(shop, "id", 44L);
+        ShopOwner owner = new ShopOwner(shop, "Owner", "owner@example.test", "hash");
+        ReflectionTestUtils.setField(owner, "id", 10L);
+        Product product = new Product(shop, "Rice", "RICE", "kg", BigDecimal.TEN);
+        ReflectionTestUtils.setField(product, "id", 5L);
+        ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+        ProductRepository products = mock(ProductRepository.class);
+        AiIntegrationService ai = mock(AiIntegrationService.class);
+        NotificationService notifications = mock(NotificationService.class);
+        when(owners.findAll()).thenReturn(List.of(owner));
+        when(products.findAllByShop_IdOrderByNameAsc(44L)).thenReturn(List.of(product));
+        var recommendation = new AiDtos.ProcurementRecommendation(5L, "replenish", BigDecimal.ONE,
+                BigDecimal.TEN, BigDecimal.valueOf(4), "Recovered", "medium", "sufficient", "forecast_plus_lead_time");
+        when(ai.procurementRecommendations(any(), any()))
+                .thenThrow(new AiIntegrationException("AI service unavailable"))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-12-20T00:00:00Z", List.of(recommendation)));
+        ProcurementRecommendationScheduler scheduler = new ProcurementRecommendationScheduler(
+                owners, products, ai, notifications, true);
+
+        scheduler.refreshRecommendations();
+        verifyNoInteractions(notifications);
+        scheduler.refreshRecommendations();
+
+        verify(notifications).procurementRecommendation(shop, 5L, "Rice", BigDecimal.valueOf(4), "kg",
+                null, null, null, "Recovered");
+        verify(notifications).resolveStaleProcurementRecommendations(44L, java.util.Set.of(5L));
+        verify(ai, times(2)).procurementRecommendations(any(), any());
+    }
+
+    @Test
     void refreshesDeduplicatedReviewNotificationWithoutCreatingPurchase() {
         Shop shop = new Shop("Corner shop", "Address");
         ReflectionTestUtils.setField(shop, "id", 44L);

@@ -1,5 +1,13 @@
 # Final validation report
 
+## Security and resilience milestone setup (2026-12-20)
+
+OWASP Dependency-Check is now a required backend CI job (HTML/JSON report, CVSS 7 threshold); the scan result remains pending the first successful CI execution and should use the repository `NVD_API_KEY` secret. Added regression tests cover scheduler callback success after a transient AI failure and AGMARKNET fixture recovery after HTTP 503. These remain limited, simulated coverage. The previously completed fixture-based backend restart and market-provider recovery are retained as completed limited coverage and do not establish broad outage or deployed-service recovery.
+
+Focused validation: `mvn --batch-mode '-Dtest=ProcurementRecommendationSchedulerTest,MarketPriceServiceTest' test` passed **4 tests, 0 failures**. `git diff --check` passed. A local OWASP Dependency-Check 13.1.0 run fetched the NVD record set but did not finish report generation in this pass; no scan result is claimed.
+
+Still pending are comprehensive cross-shop route coverage, database/backend/AI failure and recovery, interrupted-request and duplicate-submission concurrency scenarios, transaction idempotency across deployment retries, scheduler recovery across process restart, and live-provider outage handling. CEDA credential rotation/configuration, production secret-management/rotation verification, and recovery against deployed services require external access and are not completed here. See [`SECURITY_RESILIENCE_MILESTONE.md`](SECURITY_RESILIENCE_MILESTONE.md). V24 and the previously passing MySQL 8.0.46 procurement validation are not part of this work.
+
 ## Returns and refunds validation update (2026-12-15)
 
 The current checkout already contained V27 plus shop-scoped return/refund APIs and transactional service logic. This pass added V28 composite tenant foreign keys for owner, batch, and original sale-cost allocation references, along with amount and disposition quantity checks. The Flyway schema assertion now expects V28 and checks the return/refund tables and tenant constraints. A separate opt-in MySQL test migrates a disposable schema from V24 through current, seeds a sale-cost allocation, and checks that allocation history survives the upgrade and that a cross-tenant owner reference is rejected. The MySQL integration suite also now includes a settlement failure rollback case.
