@@ -164,6 +164,40 @@ public final class BackendApiClient implements BackendApi {
     }
 
     @Override
+    public CompletableFuture<List<SaleReturnInfo>> listSaleReturns(Long saleId) {
+        return sendJson("GET", "/api/v1/sales/" + saleId + "/returns", null, SaleReturnInfo[].class, true)
+                .thenApply(List::of);
+    }
+
+    @Override
+    public CompletableFuture<SaleReturnInfo> requestSaleReturn(Long saleId, SaleReturnRequest request, String key) {
+        return sendJson("POST", "/api/v1/sales/" + saleId + "/returns", request, SaleReturnInfo.class, true,
+                java.util.Map.of("Idempotency-Key", key));
+    }
+
+    @Override
+    public CompletableFuture<SaleReturnInfo> approveSaleReturn(Long returnId, SaleReturnApproval request, String key) {
+        return sendJson("POST", "/api/v1/sales/returns/" + returnId + "/approve", request, SaleReturnInfo.class, true,
+                java.util.Map.of("Idempotency-Key", key));
+    }
+
+    @Override
+    public CompletableFuture<SaleReturnInfo> rejectSaleReturn(Long returnId, String reason) {
+        return sendJson("POST", "/api/v1/sales/returns/" + returnId + "/reject", java.util.Map.of("reason", reason), SaleReturnInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<SaleReturnInfo.Refund> settleSaleRefund(Long refundId, String reference, String key) {
+        return sendJson("POST", "/api/v1/sales/refunds/" + refundId + "/settle", java.util.Map.of("externalReference", reference),
+                SaleReturnInfo.Refund.class, true, java.util.Map.of("Idempotency-Key", key));
+    }
+
+    @Override
+    public CompletableFuture<SaleReturnInfo.Refund> failSaleRefund(Long refundId, String reason) {
+        return sendJson("POST", "/api/v1/sales/refunds/" + refundId + "/fail", java.util.Map.of("reason", reason), SaleReturnInfo.Refund.class, true);
+    }
+
+    @Override
     public CompletableFuture<SalesSummaryResponse> getSalesSummary(Instant from, Instant to) {
         if (from == null || to == null) {
             return CompletableFuture.failedFuture(new ApiException(
@@ -533,6 +567,12 @@ public final class BackendApiClient implements BackendApi {
             Object requestBody,
             Class<T> responseType,
             boolean authenticated) {
+        return sendJson(method, path, requestBody, responseType, authenticated, java.util.Map.of());
+    }
+
+    private <T> CompletableFuture<T> sendJson(
+            String method, String path, Object requestBody, Class<T> responseType, boolean authenticated,
+            java.util.Map<String, String> extraHeaders) {
         HttpRequest.Builder request = HttpRequest.newBuilder(config.backendBaseUri().resolve(path))
                 .timeout(REQUEST_TIMEOUT)
                 .header("Accept", "application/json");
@@ -544,6 +584,7 @@ public final class BackendApiClient implements BackendApi {
             }
             request.header("Authorization", "Bearer " + activeSession.get().accessToken());
         }
+        extraHeaders.forEach(request::header);
 
         if (requestBody == null) {
             request.method(method, HttpRequest.BodyPublishers.noBody());

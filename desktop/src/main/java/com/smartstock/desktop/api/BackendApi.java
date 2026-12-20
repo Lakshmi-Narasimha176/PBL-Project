@@ -57,6 +57,25 @@ public interface BackendApi {
 
     CompletableFuture<SaleResponse> getSale(Long saleId);
 
+    default CompletableFuture<List<SaleReturnInfo>> listSaleReturns(Long saleId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+    default CompletableFuture<SaleReturnInfo> requestSaleReturn(Long saleId, SaleReturnRequest request, String idempotencyKey) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+    default CompletableFuture<SaleReturnInfo> approveSaleReturn(Long returnId, SaleReturnApproval request, String idempotencyKey) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+    default CompletableFuture<SaleReturnInfo> rejectSaleReturn(Long returnId, String reason) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+    default CompletableFuture<SaleReturnInfo.Refund> settleSaleRefund(Long refundId, String reference, String idempotencyKey) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+    default CompletableFuture<SaleReturnInfo.Refund> failSaleRefund(Long refundId, String reason) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Returns API is unavailable."));
+    }
+
     CompletableFuture<SalesSummaryResponse> getSalesSummary(Instant from, Instant to);
 
     CompletableFuture<ProductInfo> getProduct(Long productId);

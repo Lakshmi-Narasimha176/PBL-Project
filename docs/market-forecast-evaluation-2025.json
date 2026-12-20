@@ -1,0 +1,695 @@
+{
+  "horizons_days": [
+    7,
+    14,
+    30
+  ],
+  "origin_step_days": 7,
+  "rejected_rows": 0,
+  "target_rule": "exact calendar date; no future observations in training",
+  "direction_threshold_percent": 3,
+  "aggregate": {
+    "7d/last_observation": {
+      "windows": 206,
+      "mae": 86.4563,
+      "median_absolute_error": 0.0,
+      "wape": 0.0409,
+      "signed_bias": 5.7282,
+      "directional_accuracy": 0.6796,
+      "increase_precision": null,
+      "increase_recall": 0.0,
+      "increase_false_positive_rate": 0.0
+    },
+    "7d/projection": {
+      "windows": 206,
+      "mae": 100.0837,
+      "median_absolute_error": 15.0862,
+      "wape": 0.0473,
+      "signed_bias": 4.8303,
+      "directional_accuracy": 0.6505,
+      "increase_precision": 0.2143,
+      "increase_recall": 0.1034,
+      "increase_false_positive_rate": 0.0621
+    },
+    "7d/weekday_baseline": {
+      "windows": 206,
+      "mae": 86.4563,
+      "median_absolute_error": 0.0,
+      "wape": 0.0409,
+      "signed_bias": 5.7282,
+      "directional_accuracy": 0.6796,
+      "increase_precision": null,
+      "increase_recall": 0.0,
+      "increase_false_positive_rate": 0.0
+    },
+    "14d/last_observation": {
+      "windows": 202,
+      "mae": 131.5594,
+      "median_absolute_error": 5.0,
+      "wape": 0.062,
+      "signed_bias": 8.8861,
+      "directional_accuracy": 0.6238,
+      "increase_precision": null,
+      "increase_recall": 0.0,
+      "increase_false_positive_rate": 0.0
+    },
+    "14d/projection": {
+      "windows": 202,
+      "mae": 155.6076,
+      "median_absolute_error": 31.4002,
+      "wape": 0.0733,
+      "signed_bias": 7.5362,
+      "directional_accuracy": 0.6485,
+      "increase_precision": 0.3529,
+      "increase_recall": 0.1765,
+      "increase_false_positive_rate": 0.0655
+    },
+    "14d/weekday_baseline": {
+      "windows": 202,
+      "mae": 131.5594,
+      "median_absolute_error": 5.0,
+      "wape": 0.062,
+      "signed_bias": 8.8861,
+      "directional_accuracy": 0.6238,
+      "increase_precision": null,
+      "increase_recall": 0.0,
+      "increase_false_positive_rate": 0.0
+    },
+    "30d/last_observation": {
+      "windows": 181,
+      "mae": 214.337,
+      "median_absolute_error": 30.0,
+      "wape": 0.1019,
+      "signed_bias": 42.8453,
+      "directional_accuracy": 0.5635,
+      "increase_precision": null,
+      "increase_recall": 0.0,
+      "increase_false_positive_rate": 0.0
+    },
+    "30d/projection": {
+      "windows": 181,
+      "mae": 256.137,
+      "median_absolute_error": 50.0,
+      "wape": 0.1217,
+      "signed_bias": 39.0763,
+      "directional_accuracy": 0.6022,
+      "increase_precision": 0.2963,
+      "increase_recall": 0.2162,
+      "increase_false_positive_rate": 0.1319
+    },
+    "30d/weekday_baseline": {
+      "windows": 181,
+      "mae": 216.1878,
+      "median_absolute_error": 40.0,
+      "wape": 0.1027,
+      "signed_bias": 12.8177,
+      "directional_accuracy": 0.6575,
+      "increase_precision": 0.3333,
+      "increase_recall": 0.1892,
+      "increase_false_positive_rate": 0.0972
+    }
+  },
+  "series": [
+    {
+      "series": {
+        "state": "Telangana",
+        "district": "Warangal",
+        "market": "Warangal",
+        "commodity": "Tomato",
+        "variety": "Tomato",
+        "grade": "FAQ",
+        "unit": "INR/quintal",
+        "source": "AGMARKNET via public India Mandi dataset"
+      },
+      "observed_days": 299,
+      "first_observed_date": "2025-01-01",
+      "last_observed_date": "2025-11-05",
+      "metrics": {
+        "7d/last_observation": {
+          "windows": 40,
+          "mae": 231.25,
+          "median_absolute_error": 175.0,
+          "wape": 0.1421,
+          "signed_bias": -13.75,
+          "directional_accuracy": 0.425,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/projection": {
+          "windows": 40,
+          "mae": 272.4043,
+          "median_absolute_error": 177.2292,
+          "wape": 0.1674,
+          "signed_bias": 23.9825,
+          "directional_accuracy": 0.25,
+          "increase_precision": 0.2143,
+          "increase_recall": 0.25,
+          "increase_false_positive_rate": 0.3929
+        },
+        "7d/weekday_baseline": {
+          "windows": 40,
+          "mae": 231.25,
+          "median_absolute_error": 175.0,
+          "wape": 0.1421,
+          "signed_bias": -13.75,
+          "directional_accuracy": 0.425,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/last_observation": {
+          "windows": 39,
+          "mae": 371.7949,
+          "median_absolute_error": 200.0,
+          "wape": 0.2266,
+          "signed_bias": -30.7692,
+          "directional_accuracy": 0.3077,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/projection": {
+          "windows": 39,
+          "mae": 436.9372,
+          "median_absolute_error": 286.0465,
+          "wape": 0.2663,
+          "signed_bias": 48.9882,
+          "directional_accuracy": 0.3333,
+          "increase_precision": 0.4,
+          "increase_recall": 0.4286,
+          "increase_false_positive_rate": 0.36
+        },
+        "14d/weekday_baseline": {
+          "windows": 39,
+          "mae": 371.7949,
+          "median_absolute_error": 200.0,
+          "wape": 0.2266,
+          "signed_bias": -30.7692,
+          "directional_accuracy": 0.3077,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/last_observation": {
+          "windows": 36,
+          "mae": 631.9444,
+          "median_absolute_error": 450.0,
+          "wape": 0.3981,
+          "signed_bias": 15.2778,
+          "directional_accuracy": 0.1667,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/projection": {
+          "windows": 36,
+          "mae": 708.9719,
+          "median_absolute_error": 475.0,
+          "wape": 0.4466,
+          "signed_bias": 181.6992,
+          "directional_accuracy": 0.3333,
+          "increase_precision": 0.4667,
+          "increase_recall": 0.4118,
+          "increase_false_positive_rate": 0.4211
+        },
+        "30d/weekday_baseline": {
+          "windows": 36,
+          "mae": 623.6111,
+          "median_absolute_error": 400.0,
+          "wape": 0.3928,
+          "signed_bias": -145.8333,
+          "directional_accuracy": 0.3889,
+          "increase_precision": 0.25,
+          "increase_recall": 0.0588,
+          "increase_false_positive_rate": 0.1579
+        }
+      }
+    },
+    {
+      "series": {
+        "state": "Uttar Pradesh",
+        "district": "Raebarelli",
+        "market": "Raibareilly",
+        "commodity": "Wheat",
+        "variety": "Dara",
+        "grade": "FAQ",
+        "unit": "INR/quintal",
+        "source": "AGMARKNET via public India Mandi dataset"
+      },
+      "observed_days": 288,
+      "first_observed_date": "2025-01-01",
+      "last_observed_date": "2025-11-05",
+      "metrics": {
+        "7d/last_observation": {
+          "windows": 41,
+          "mae": 24.6341,
+          "median_absolute_error": 10.0,
+          "wape": 0.0096,
+          "signed_bias": 4.3902,
+          "directional_accuracy": 0.878,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/projection": {
+          "windows": 41,
+          "mae": 34.5709,
+          "median_absolute_error": 15.25,
+          "wape": 0.0135,
+          "signed_bias": 5.8309,
+          "directional_accuracy": 0.878,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/weekday_baseline": {
+          "windows": 41,
+          "mae": 24.6341,
+          "median_absolute_error": 10.0,
+          "wape": 0.0096,
+          "signed_bias": 4.3902,
+          "directional_accuracy": 0.878,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/last_observation": {
+          "windows": 40,
+          "mae": 40.625,
+          "median_absolute_error": 10.0,
+          "wape": 0.0159,
+          "signed_bias": 8.625,
+          "directional_accuracy": 0.8,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/projection": {
+          "windows": 40,
+          "mae": 58.6455,
+          "median_absolute_error": 26.7705,
+          "wape": 0.023,
+          "signed_bias": 11.3724,
+          "directional_accuracy": 0.725,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/weekday_baseline": {
+          "windows": 40,
+          "mae": 40.625,
+          "median_absolute_error": 10.0,
+          "wape": 0.0159,
+          "signed_bias": 8.625,
+          "directional_accuracy": 0.8,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/last_observation": {
+          "windows": 34,
+          "mae": 83.3824,
+          "median_absolute_error": 22.5,
+          "wape": 0.033,
+          "signed_bias": 29.8529,
+          "directional_accuracy": 0.7353,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/projection": {
+          "windows": 34,
+          "mae": 124.0345,
+          "median_absolute_error": 35.1829,
+          "wape": 0.0491,
+          "signed_bias": 29.4022,
+          "directional_accuracy": 0.5294,
+          "increase_precision": 0.0,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.1935
+        },
+        "30d/weekday_baseline": {
+          "windows": 34,
+          "mae": 95.0,
+          "median_absolute_error": 25.0,
+          "wape": 0.0376,
+          "signed_bias": 35.8824,
+          "directional_accuracy": 0.7353,
+          "increase_precision": 0.0,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0323
+        }
+      }
+    },
+    {
+      "series": {
+        "state": "Uttrakhand",
+        "district": "Haridwar",
+        "market": "Roorkee",
+        "commodity": "Potato",
+        "variety": "Other",
+        "grade": "FAQ",
+        "unit": "INR/quintal",
+        "source": "AGMARKNET via public India Mandi dataset"
+      },
+      "observed_days": 289,
+      "first_observed_date": "2025-01-01",
+      "last_observed_date": "2025-11-05",
+      "metrics": {
+        "7d/last_observation": {
+          "windows": 43,
+          "mae": 23.2558,
+          "median_absolute_error": 0.0,
+          "wape": 0.0239,
+          "signed_bias": 0.0,
+          "directional_accuracy": 0.7674,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/projection": {
+          "windows": 43,
+          "mae": 23.2558,
+          "median_absolute_error": 0.0,
+          "wape": 0.0239,
+          "signed_bias": 0.0,
+          "directional_accuracy": 0.7674,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/weekday_baseline": {
+          "windows": 43,
+          "mae": 23.2558,
+          "median_absolute_error": 0.0,
+          "wape": 0.0239,
+          "signed_bias": 0.0,
+          "directional_accuracy": 0.7674,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/last_observation": {
+          "windows": 42,
+          "mae": 21.4286,
+          "median_absolute_error": 0.0,
+          "wape": 0.022,
+          "signed_bias": -2.381,
+          "directional_accuracy": 0.7857,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/projection": {
+          "windows": 42,
+          "mae": 21.4286,
+          "median_absolute_error": 0.0,
+          "wape": 0.022,
+          "signed_bias": -2.381,
+          "directional_accuracy": 0.7857,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/weekday_baseline": {
+          "windows": 42,
+          "mae": 21.4286,
+          "median_absolute_error": 0.0,
+          "wape": 0.022,
+          "signed_bias": -2.381,
+          "directional_accuracy": 0.7857,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/last_observation": {
+          "windows": 36,
+          "mae": 22.2222,
+          "median_absolute_error": 0.0,
+          "wape": 0.0225,
+          "signed_bias": -16.6667,
+          "directional_accuracy": 0.7778,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/projection": {
+          "windows": 36,
+          "mae": 22.2222,
+          "median_absolute_error": 0.0,
+          "wape": 0.0225,
+          "signed_bias": -16.6667,
+          "directional_accuracy": 0.7778,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/weekday_baseline": {
+          "windows": 36,
+          "mae": 19.4444,
+          "median_absolute_error": 0.0,
+          "wape": 0.0197,
+          "signed_bias": -13.8889,
+          "directional_accuracy": 0.8056,
+          "increase_precision": 0.75,
+          "increase_recall": 0.4286,
+          "increase_false_positive_rate": 0.0345
+        }
+      }
+    },
+    {
+      "series": {
+        "state": "West Bengal",
+        "district": "Bankura",
+        "market": "Bishnupur (Bankura)",
+        "commodity": "Rice",
+        "variety": "Common",
+        "grade": "FAQ",
+        "unit": "INR/quintal",
+        "source": "AGMARKNET via public India Mandi dataset"
+      },
+      "observed_days": 299,
+      "first_observed_date": "2025-01-01",
+      "last_observed_date": "2025-11-05",
+      "metrics": {
+        "7d/last_observation": {
+          "windows": 41,
+          "mae": 2.439,
+          "median_absolute_error": 0.0,
+          "wape": 0.0007,
+          "signed_bias": 0.0,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/projection": {
+          "windows": 41,
+          "mae": 3.0856,
+          "median_absolute_error": 0.0,
+          "wape": 0.0009,
+          "signed_bias": -0.1469,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/weekday_baseline": {
+          "windows": 41,
+          "mae": 2.439,
+          "median_absolute_error": 0.0,
+          "wape": 0.0007,
+          "signed_bias": 0.0,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/last_observation": {
+          "windows": 41,
+          "mae": 6.0976,
+          "median_absolute_error": 0.0,
+          "wape": 0.0017,
+          "signed_bias": -1.2195,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/projection": {
+          "windows": 41,
+          "mae": 7.3907,
+          "median_absolute_error": 0.0,
+          "wape": 0.0021,
+          "signed_bias": -1.5133,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/weekday_baseline": {
+          "windows": 41,
+          "mae": 6.0976,
+          "median_absolute_error": 0.0,
+          "wape": 0.0017,
+          "signed_bias": -1.2195,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/last_observation": {
+          "windows": 38,
+          "mae": 8.1579,
+          "median_absolute_error": 0.0,
+          "wape": 0.0023,
+          "signed_bias": -2.8947,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/projection": {
+          "windows": 38,
+          "mae": 11.1476,
+          "median_absolute_error": 0.0,
+          "wape": 0.0031,
+          "signed_bias": -3.5741,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/weekday_baseline": {
+          "windows": 38,
+          "mae": 10.5263,
+          "median_absolute_error": 0.0,
+          "wape": 0.0029,
+          "signed_bias": -2.6316,
+          "directional_accuracy": 1.0,
+          "increase_precision": null,
+          "increase_recall": null,
+          "increase_false_positive_rate": 0.0
+        }
+      }
+    },
+    {
+      "series": {
+        "state": "West Bengal",
+        "district": "Hooghly",
+        "market": "Kalipur",
+        "commodity": "Onion",
+        "variety": "Nasik",
+        "grade": "FAQ",
+        "unit": "INR/quintal",
+        "source": "AGMARKNET via public India Mandi dataset"
+      },
+      "observed_days": 300,
+      "first_observed_date": "2025-01-01",
+      "last_observed_date": "2025-11-05",
+      "metrics": {
+        "7d/last_observation": {
+          "windows": 41,
+          "mae": 157.3171,
+          "median_absolute_error": 100.0,
+          "wape": 0.0835,
+          "signed_bias": 37.8049,
+          "directional_accuracy": 0.3171,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/projection": {
+          "windows": 41,
+          "mae": 175.0524,
+          "median_absolute_error": 118.4211,
+          "wape": 0.093,
+          "signed_bias": -4.8122,
+          "directional_accuracy": 0.3415,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "7d/weekday_baseline": {
+          "windows": 41,
+          "mae": 157.3171,
+          "median_absolute_error": 100.0,
+          "wape": 0.0835,
+          "signed_bias": 37.8049,
+          "directional_accuracy": 0.3171,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/last_observation": {
+          "windows": 40,
+          "mae": 232.5,
+          "median_absolute_error": 100.0,
+          "wape": 0.1248,
+          "signed_bias": 70.0,
+          "directional_accuracy": 0.2,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "14d/projection": {
+          "windows": 40,
+          "mae": 271.0837,
+          "median_absolute_error": 181.1919,
+          "wape": 0.1455,
+          "signed_bias": -17.0269,
+          "directional_accuracy": 0.375,
+          "increase_precision": 0.0,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.069
+        },
+        "14d/weekday_baseline": {
+          "windows": 40,
+          "mae": 232.5,
+          "median_absolute_error": 100.0,
+          "wape": 0.1248,
+          "signed_bias": 70.0,
+          "directional_accuracy": 0.2,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/last_observation": {
+          "windows": 37,
+          "mae": 327.027,
+          "median_absolute_error": 200.0,
+          "wape": 0.1835,
+          "signed_bias": 186.4865,
+          "directional_accuracy": 0.1351,
+          "increase_precision": null,
+          "increase_recall": 0.0,
+          "increase_false_positive_rate": 0.0
+        },
+        "30d/projection": {
+          "windows": 37,
+          "mae": 416.1358,
+          "median_absolute_error": 385.0,
+          "wape": 0.2335,
+          "signed_bias": 7.2372,
+          "directional_accuracy": 0.3514,
+          "increase_precision": 0.1667,
+          "increase_recall": 0.1,
+          "increase_false_positive_rate": 0.1852
+        },
+        "30d/weekday_baseline": {
+          "windows": 37,
+          "mae": 333.7838,
+          "median_absolute_error": 200.0,
+          "wape": 0.1873,
+          "signed_bias": 187.8378,
+          "directional_accuracy": 0.3514,
+          "increase_precision": 0.25,
+          "increase_recall": 0.3,
+          "increase_false_positive_rate": 0.3333
+        }
+      }
+    }
+  ],
+  "input_sha256": "65a848dfc4be3f84a911e5375abfa5d67481cf547c6a9ae382932d9166bb5e93"
+}

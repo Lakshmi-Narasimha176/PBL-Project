@@ -43,7 +43,7 @@ public record PurchaseResponse(
             BigDecimal taxRate,
             BigDecimal taxAmount,
             BigDecimal lineTotal,
-            List<StockReference> stockMovements) {
+            List<StockReference> stockMovements, String suggestedBatchNumber, LocalDate suggestedExpiryDate) {
     }
 
     public record StockReference(Long movementId, BigDecimal quantityAdded, Instant recordedAt) {

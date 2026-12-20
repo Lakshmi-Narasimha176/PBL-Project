@@ -120,4 +120,34 @@ class FestivalEventServiceTest {
         assertEquals("INCREASE", signal.direction());
         assertEquals(new BigDecimal("10.0000"), signal.suggestedAdditionalQuantity());
     }
+
+    @Test
+    void repeatedAssociationAloneDoesNotCreateFestivalUpliftWhenSalesMatchBaseline() {
+        // Synthetic test quantities demonstrate a misleading association without claiming shop evidence.
+        Shop shop = new Shop("Shop", "Address");
+        Product product = new Product(shop, "Rice", "R1", "kg", BigDecimal.TEN);
+        FestivalEvent target = new FestivalEvent(shop, "Local fair", "Karnataka", "Mysuru",
+                LocalDate.parse("2027-10-20"), LocalDate.parse("2027-10-21"), Set.of(12L));
+        FestivalEvent prior1 = new FestivalEvent(shop, "Local fair", "Karnataka", "Mysuru",
+                LocalDate.parse("2025-10-20"), LocalDate.parse("2025-10-21"), Set.of(12L));
+        FestivalEvent prior2 = new FestivalEvent(shop, "Local fair", "Karnataka", "Mysuru",
+                LocalDate.parse("2026-10-20"), LocalDate.parse("2026-10-21"), Set.of(12L));
+        when(events.findByShop_IdAndId(7L, 45L)).thenReturn(Optional.of(target));
+        when(events.previousOccurrences(eq(7L), eq("Local fair"), eq("Karnataka"), eq("Mysuru"),
+                eq(LocalDate.parse("2027-10-20")), nullable(Long.class))).thenReturn(List.of(prior1, prior2));
+        when(products.findAllByShop_IdAndIdInOrderByNameAsc(7L, List.of(12L))).thenReturn(List.of(product));
+        when(saleItems.quantitiesByProductAndPeriod(eq(7L), any(), any(), eq(List.of(12L))))
+                .thenReturn(List.<Object[]>of(new Object[]{12L, new BigDecimal("4")} ),
+                        List.<Object[]>of(new Object[]{12L, new BigDecimal("56")} ),
+                        List.<Object[]>of(new Object[]{12L, new BigDecimal("4")} ),
+                        List.<Object[]>of(new Object[]{12L, new BigDecimal("56")} ));
+
+        var signal = service.analyze(OWNER, 45L).products().get(0);
+
+        assertEquals(new BigDecimal("2.000000"), signal.normalDailyQuantity());
+        assertEquals(new BigDecimal("2.000000"), signal.eventDailyQuantity());
+        assertEquals(new BigDecimal("0.00"), signal.demandChangePercent());
+        assertEquals("STABLE", signal.direction());
+        assertEquals(BigDecimal.ZERO.setScale(4), signal.suggestedAdditionalQuantity());
+    }
 }

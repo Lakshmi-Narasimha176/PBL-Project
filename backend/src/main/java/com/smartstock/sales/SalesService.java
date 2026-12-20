@@ -25,6 +25,7 @@ public class SalesService {
     private final NotificationService notifications;
     private final InventoryBatchRepository batches;
     private final SaleItemCostAllocationRepository costAllocations;
+    private final SaleBatchAllocationRepository batchAllocations;
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements) {
         this(products, sales, items, movements, null, null, null);
@@ -35,14 +36,20 @@ public class SalesService {
     }
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches) {
-        this(products, sales, items, movements, notifications, batches, null);
+        this(products, sales, items, movements, notifications, batches, null, null);
+    }
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches,
+            SaleItemCostAllocationRepository costAllocations) {
+        this(products, sales, items, movements, notifications, batches, costAllocations, null);
     }
     @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches,
-            SaleItemCostAllocationRepository costAllocations) {
+            SaleItemCostAllocationRepository costAllocations, SaleBatchAllocationRepository batchAllocations) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
         this.notifications=notifications; this.batches=batches; this.costAllocations=costAllocations;
+        this.batchAllocations=batchAllocations;
     }
 
     @Transactional
@@ -106,7 +113,11 @@ public class SalesService {
             item.setCostOfGoodsSold(exactCost);
             item=items.save(item);
             if (costAllocations != null) for (CostPart part : costParts) costAllocations.save(
-                    new SaleItemCostAllocation(owner.shopId(), item.getId(), part.batchId(), part.quantity(), part.unitCost(), part.source()));
+                    new SaleItemCostAllocation(owner.shopId(), item.getId(), part.batch() == null ? null : part.batch().getId(),
+                            part.quantity(), part.unitCost(), part.source()));
+            if (batchAllocations != null) for (CostPart part : costParts) batchAllocations.save(
+                    new SaleBatchAllocation(shop, item, part.batch(), part.quantity(), part.unitCost(),
+                            part.batch() == null ? "LEGACY" : "BATCH"));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
             responseItems.add(new SaleResponse.Item(item.getId(),product.getId(),product.getName(),line,input.quantity(),item.getReturnedQuantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
@@ -124,7 +135,7 @@ public class SalesService {
             BigDecimal allocated = batch.getQuantity().min(remaining);
             if (allocated.signum() > 0) {
                 BigDecimal cost = batch.getUnitCost() == null ? product.getPurchasePrice() : batch.getUnitCost();
-                parts.add(new CostPart(batch.getId(), allocated, cost,
+                parts.add(new CostPart(batch, allocated, cost,
                         cost == null ? "COST_UNKNOWN" : batch.getUnitCost() == null ? "LEGACY_BATCH_CATALOG" : "TRACKED_BATCH"));
                 batch.removeQuantity(allocated);
                 remaining = remaining.subtract(allocated);
@@ -135,7 +146,7 @@ public class SalesService {
                 product.getPurchasePrice() == null ? "COST_UNKNOWN" : "LEGACY_UNBATCHED_CATALOG"));
         return parts;
     }
-    private record CostPart(Long batchId, BigDecimal quantity, BigDecimal unitCost, String source) { }
+    private record CostPart(InventoryBatch batch, BigDecimal quantity, BigDecimal unitCost, String source) { }
     @Transactional(readOnly=true)
     public Page<SaleResponse> list(ShopOwnerPrincipal owner, Instant from, Instant to, Pageable pageable) {
         Page<Sale> page=(from==null || to==null)?sales.findAllByShop_IdOrderBySoldAtDesc(owner.shopId(),pageable):

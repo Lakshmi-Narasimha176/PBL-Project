@@ -84,6 +84,7 @@ public final class FestivalMarketIntelligenceView extends VBox {
         FestivalPane() {
             setSpacing(12);
             eventList.setId("festival-event-list");
+            status.setId("festival-status");
             eventList.setPrefHeight(190);
             eventList.setCellFactory(list -> new ListCell<>() {
                 @Override protected void updateItem(JsonNode event, boolean empty) {
@@ -107,12 +108,15 @@ public final class FestivalMarketIntelligenceView extends VBox {
             name.setPromptText("Event name"); state.setPromptText("State"); city.setPromptText("City");
             startDate.setPromptText("Start date"); endDate.setPromptText("End date");
             analysis.setEditable(false); analysis.setWrapText(true); analysis.setPrefRowCount(6);
+            analysis.setId("festival-analysis");
             analysis.setPromptText("Select an event and choose Analyze to see historical product demand signals.");
             Button refresh = new Button("Refresh"); refresh.setOnAction(event -> load());
+            refresh.setId("festival-refresh");
             Button newEvent = new Button("New event"); newEvent.setOnAction(event -> clearForm());
             Button save = new Button("Save event"); save.setOnAction(event -> saveEvent());
             Button delete = new Button("Delete selected"); delete.setOnAction(event -> deleteEvent());
             Button analyze = new Button("Analyze historical demand"); analyze.setOnAction(event -> analyzeEvent());
+            analyze.setId("festival-analyze");
             GridPane fields = new GridPane(); fields.setHgap(10); fields.setVgap(9);
             add(fields, 0, "Event name", name); add(fields, 1, "State", state); add(fields, 2, "City", city);
             add(fields, 3, "Start date", startDate); add(fields, 4, "End date", endDate);
@@ -223,6 +227,9 @@ public final class FestivalMarketIntelligenceView extends VBox {
         MarketPane() {
             setSpacing(11);
             commodity.setPromptText("Commodity name"); area.setPromptText("Market locality"); market.setPromptText("Market name");
+            commodity.setId("market-commodity"); area.setId("market-area"); market.setId("market-name");
+            price.setId("market-price"); unit.setId("market-unit");
+            status.setId("market-status");
             locations.setPrefHeight(100);
             locations.setCellFactory(list -> new ListCell<>() {
                 @Override protected void updateItem(JsonNode row, boolean empty) {
@@ -252,6 +259,7 @@ public final class FestivalMarketIntelligenceView extends VBox {
             });
             Button compare = new Button("Load history and markets"); compare.setOnAction(event -> loadPrices());
             Button savePrice = new Button("Save market price"); savePrice.setOnAction(event -> savePrice());
+            savePrice.setId("market-save-price");
             Button saveMapping = new Button("Save commodity mapping"); saveMapping.setOnAction(event -> saveMapping());
             Button saveArea = new Button("Save shop locality"); saveArea.setOnAction(event -> saveArea());
             Button refresh = new Button("Refresh"); refresh.setOnAction(event -> loadProfile());

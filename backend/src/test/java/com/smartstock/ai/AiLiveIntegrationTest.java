@@ -72,7 +72,8 @@ class AiLiveIntegrationTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("smartstock.jwt.secret", AuthTestSecret::value);
-        registry.add("smartstock.ai.base-url", () -> "http://127.0.0.1:8000");
+        registry.add("smartstock.ai.base-url", () -> System.getenv().getOrDefault(
+                "SMARTSTOCK_TEST_AI_URL", "http://127.0.0.1:8000"));
     }
 
     @Autowired MockMvc mockMvc;

@@ -381,7 +381,7 @@ public class PurchaseService {
                         item.getTaxRate(),
                         item.getTaxAmount(),
                         item.getLineTotal(),
-                        refs.getOrDefault(item.getId(), List.of())))
+                        refs.getOrDefault(item.getId(), List.of()), item.getSuggestedBatchNumber(), item.getSuggestedExpiryDate()))
                 .toList();
         return new PurchaseResponse(
                 purchase.getId(),

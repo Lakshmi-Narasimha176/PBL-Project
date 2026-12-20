@@ -75,6 +75,13 @@ public class ReportsService {
                 long knownReturnCostCount = number(ret[6]);
                 returnCostsComplete = returnCount == knownReturnCostCount;
             }
+        } else {
+            List<Object[]> legacyReturnRows = saleItems.restockedReturnCostSummary(owner.shopId(), from, to);
+            if (!legacyReturnRows.isEmpty()) {
+                Object[] ret = legacyReturnRows.get(0);
+                cogsReversed = decimal(ret[0]);
+                returnCostsComplete = number(ret[1]) == number(ret[2]);
+            }
         }
 
         boolean costsComplete = saleCostsComplete && returnCostsComplete;
@@ -105,6 +112,10 @@ public class ReportsService {
         Map<Long, Object[]> returnsByProduct = new LinkedHashMap<>();
         if (saleReturnItems != null) {
             for (Object[] rRow : saleReturnItems.settledByProduct(owner.shopId(), from, to)) {
+                returnsByProduct.put(((Number) rRow[0]).longValue(), rRow);
+            }
+        } else {
+            for (Object[] rRow : saleItems.returnsByProduct(owner.shopId(), from, to)) {
                 returnsByProduct.put(((Number) rRow[0]).longValue(), rRow);
             }
         }

@@ -18,6 +18,10 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -29,7 +33,9 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             Converter<Jwt, ? extends AbstractAuthenticationToken> shopOwnerJwtConverter,
-            CorsConfigurationSource corsConfigurationSource) throws Exception {
+            CorsConfigurationSource corsConfigurationSource,
+            AuthenticationEntryPoint apiAuthenticationEntryPoint,
+            AccessDeniedHandler apiAccessDeniedHandler) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -44,11 +50,36 @@ public class SecurityConfig {
                             "/api/v1/auth/google"
                         ).permitAll()
                         .anyRequest().authenticated())
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                        .accessDeniedHandler(apiAccessDeniedHandler))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .oauth2ResourceServer(resourceServer -> resourceServer
+                        .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                        .accessDeniedHandler(apiAccessDeniedHandler)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(shopOwnerJwtConverter)))
                 .build();
+    }
+
+    @Bean
+    AuthenticationEntryPoint apiAuthenticationEntryPoint() {
+        BearerTokenAuthenticationEntryPoint delegate = new BearerTokenAuthenticationEntryPoint();
+        return (request, response, exception) -> {
+            request.setAttribute(ApiRequestDiagnosticsFilter.FAILURE_COMPONENT_ATTRIBUTE,
+                    "spring-security-authentication");
+            delegate.commence(request, response, exception);
+        };
+    }
+
+    @Bean
+    AccessDeniedHandler apiAccessDeniedHandler() {
+        BearerTokenAccessDeniedHandler delegate = new BearerTokenAccessDeniedHandler();
+        return (request, response, exception) -> {
+            request.setAttribute(ApiRequestDiagnosticsFilter.FAILURE_COMPONENT_ATTRIBUTE,
+                    "spring-security-authorization");
+            delegate.handle(request, response, exception);
+        };
     }
 
     @Bean

@@ -52,7 +52,7 @@ export interface Sale {
   taxAmount: number;
   totalAmount: number;
   paymentMethod: string | null;
-  items: { productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
+  items: { saleItemId?: number; productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
 }
 
 export interface SaleRequest {
@@ -60,6 +60,16 @@ export interface SaleRequest {
   discountAmount: number;
   taxRate: number;
   paymentMethod: string;
+}
+
+export interface SaleReturn {
+  id: number; saleId: number; status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string; createdAt: string;
+  items: { saleItemId: number; productName: string; requestedQuantity: number; approvedQuantity: number | null;
+    subtotalRefunded: number | null; discountReversed: number | null; taxReversed: number | null; refundAmount: number | null;
+    allocations: { sourceAllocationId: number; inventoryBatchId: number | null; quantity: number; unitCost: number | null;
+      disposition: 'RESTOCKED' | 'QUARANTINED'; quarantineReason: string | null }[] }[];
+  refund: { id: number; amount: number; paymentMethod: string; status: 'PENDING' | 'SETTLED' | 'FAILED'; reason: string; failureReason: string | null;
+    externalReference: string | null; createdAt: string; settledAt: string | null } | null;
 }
 
 export interface AiInventoryRisk {
@@ -74,6 +84,11 @@ export interface AiInventoryInsights {
   analyzed_at: string; product_count: number; low_stock_count: number; out_of_stock_count: number; risks: AiInventoryRisk[];
 }
 export interface AiProcurementRecommendation {
+  opportunity?: { status: 'consider_early_purchase' | 'review' | 'no_signal'; confidence: 'low' | 'medium';
+    reported_regions: string[]; producing_regions: string[]; local_observed_change_percent: number | null; estimated_transmission_days: number | null;
+    stock_coverage_days: number | null; supplier_lead_days: number | null; evidence: string[]; limitations: string[] } | null;
+  news_signals?: { headline: string; url: string; source: string; published_at: string; retrieved_at: string;
+    category: string; region: string; relevance_score: number; local_match: boolean }[];
   product_id: number; recommendation_type: string; current_stock: number; forecast_demand: number | null;
   suggested_quantity: number | null; reason: string; confidence: string; data_sufficiency: string;
   model_or_rule: string; expected_cost: number | null; stock_coverage_days: number | null;
@@ -81,8 +96,13 @@ export interface AiProcurementRecommendation {
     market_area_fallback_reason: string | null; suggested_supplier_id: number | null;
   suggested_supplier: string | null; supplier_quote_price: number | null; supplier_lead_time_days: number | null;
   supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
-  supplier_reliability_sample_size: number | null; forecast_model: string | null;
+  supplier_reliability_sample_size: number | null; supplier_average_actual_delivery_days?: number | null;
+  supplier_delivery_duration_sample_size?: number | null; forecast_model: string | null;
   forecast_validation_wape: number | null; forecast_validation_bias: number | null;
+  market_price_forecast: number | null; market_price_change_percent: number | null;
+  market_price_forecast_confidence: 'low' | 'medium' | null;
+  market_price_timing: 'consider_purchase_before_projected_increase' | 'monitor_for_projected_decline'
+    | 'no_significant_projected_change' | 'insufficient_recent_market_history';
 }
 export interface AiProcurementInsights {
   analyzed_at: string; recommendations: AiProcurementRecommendation[];
@@ -99,6 +119,7 @@ export interface ProductFestivalEvent {
   sourceName?: string | null;
   requiresProductReview?: boolean;
   suggestedProductIds?: number[];
+  automaticallyImported?: boolean;
 }
 
 export interface ProductFestivalEventRequest {
@@ -171,6 +192,7 @@ export interface SupplierQuote {
   productId: number; productName: string; unit: string; unitPrice: number;
   availableQuantity: number; leadTimeDays: number; quoteDate: string; validUntil: string | null;
   stale: boolean; completeDeliveryRate: number | null; reliabilitySampleSize: number | null; reliabilityBasis: string | null;
+  averageActualDeliveryDays: number | null; deliveryDurationSampleSize: number | null;
 }
 export interface SupplierQuoteRequest {
   supplierId: number; productId: number; unitPrice: number; availableQuantity: number;
@@ -417,6 +439,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(`${appConfig.apiBaseUrl}${path}`, { ...init, headers });
   if (!response.ok) {
+    console.warn('[SmartStock API] request failed', {
+      method: (init?.method ?? 'GET').toUpperCase(), path: path.split('?')[0], status: response.status,
+      failureComponent: 'browser-api-response',
+    });
     if (response.status === 401 && hadToken) {
       sessionStorage.removeItem('smartstock.accessToken');
       sessionStorage.removeItem('smartstock.shopName');
@@ -533,6 +559,25 @@ export function createSale(input: SaleRequest): Promise<Sale> {
 
 export function getSales(page = 0, size = 20, signal?: AbortSignal): Promise<Page<Sale>> {
   return request(`/sales?page=${page}&size=${size}`, { signal });
+}
+
+export function getSaleReturns(saleId: number, signal?: AbortSignal): Promise<SaleReturn[]> {
+  return request(`/sales/${saleId}/returns`, { signal });
+}
+export function requestSaleReturn(saleId: number, input: { reason: string; items: { saleItemId: number; quantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/${saleId}/returns`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function approveSaleReturn(returnId: number, input: { paymentMethod: string; items: { saleItemId: number; approvedQuantity: number; restockQuantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/approve`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function rejectSaleReturn(returnId: number, reason: string): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function settleSaleRefund(refundId: number, externalReference: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/settle`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ externalReference: externalReference || null }) });
+}
+export function failSaleRefund(refundId: number, reason: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/fail`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
 
 export function getAiInventoryInsights(signal?: AbortSignal): Promise<AiInventoryInsights> {

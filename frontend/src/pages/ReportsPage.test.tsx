@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { getProducts, getReports } from '../api/client';
 import type { Product, ReportsData } from '../api/client';
 import { ReportsPage, reportCsv } from './ReportsPage';
+import { localDateEndExclusiveIso, localDateStartIso } from '../utils/localDate';
 
 vi.mock('../api/client', () => ({
   getProducts: vi.fn(),
@@ -64,10 +65,10 @@ describe('ReportsPage', () => {
     expect(screen.getByText('Sales do not store cost snapshots.')).toBeInTheDocument();
     expect(screen.getAllByText(/₹40\.00/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/₹30\.00/).length).toBeGreaterThan(0);
+    const fromDate = (screen.getByLabelText('From date (local time)') as HTMLInputElement).value;
+    const toDate = (screen.getByLabelText('To date (local time)') as HTMLInputElement).value;
     expect(getReports).toHaveBeenCalledWith(
-      expect.stringMatching(/T00:00:00\.000Z$/),
-      expect.stringMatching(/T00:00:00\.000Z$/),
-      expect.any(AbortSignal),
+      localDateStartIso(fromDate), localDateEndExclusiveIso(toDate), expect.any(AbortSignal),
     );
     const [from, to] = vi.mocked(getReports).mock.calls[0];
     expect(new Date(to).getTime() - new Date(from).getTime()).toBe(30 * 24 * 60 * 60 * 1000);
@@ -123,8 +124,8 @@ describe('ReportsPage', () => {
     vi.mocked(getProducts).mockResolvedValue(products);
 
     render(<MemoryRouter><ReportsPage /></MemoryRouter>);
-    const from = await screen.findByLabelText('From date (UTC)');
-    const to = screen.getByLabelText('To date (UTC)');
+    const from = await screen.findByLabelText('From date (local time)');
+    const to = screen.getByLabelText('To date (local time)');
     await screen.findByRole('heading', { name: 'Sales report' });
     const callsBeforeInvalidRange = vi.mocked(getReports).mock.calls.length;
     fireEvent.change(to, { target: { value: '2026-01-01' } });

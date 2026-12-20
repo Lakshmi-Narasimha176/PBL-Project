@@ -1,5 +1,6 @@
 package com.smartstock.notifications;
 
+import com.smartstock.ai.AiDtos;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopNotification;
@@ -162,6 +163,19 @@ public class NotificationService {
         } else {
             event(shop, "AI_RECOMMENDATION", title, message, "WARNING", "PRODUCT", productId, key);
         }
+    }
+
+    public void procurementRecommendation(Shop shop, AiDtos.ProcurementRecommendation recommendation,
+            LocalDate asOf) {
+        if (recommendation == null || recommendation.productId() == null) return;
+        BigDecimal quantity = recommendation.suggestedQuantity() == null
+                ? BigDecimal.ZERO : recommendation.suggestedQuantity();
+        String reason = recommendation.reason() == null ? "Review the current procurement signal."
+                : recommendation.reason();
+        if (asOf != null) reason += " As of " + asOf + ".";
+        procurementRecommendation(shop, recommendation.productId(), "Product #" + recommendation.productId(),
+                quantity, "units", recommendation.suggestedSupplier(), recommendation.supplierLeadTimeDays(),
+                recommendation.expectedCost(), reason);
     }
 
     @Transactional

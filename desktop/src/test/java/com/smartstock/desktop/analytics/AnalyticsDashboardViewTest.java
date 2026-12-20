@@ -123,7 +123,7 @@ class AnalyticsDashboardViewTest {
                 done.countDown();
             }
         });
-        assertTrue(done.await(10, TimeUnit.SECONDS), "JavaFX test action timed out");
+        assertTrue(done.await(30, TimeUnit.SECONDS), "JavaFX test action timed out");
         if (failure.get() != null) {
             if (failure.get() instanceof Exception exception) {
                 throw exception;

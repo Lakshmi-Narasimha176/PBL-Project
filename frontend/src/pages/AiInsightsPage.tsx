@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getAiInventoryInsights, getAiProcurementInsights, getMarketPrices, getProductFestivalEvents, getProducts, getShopProfile } from '../api/client';
 import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, MarketPrice, Product, ShopProfile } from '../api/client';
+import { dateDaysAgo } from '../utils/localDate';
 
 const money = (value: number | null | undefined) => value == null ? '—' : `₹${value.toFixed(2)}`;
 const quantity = (value: number | null | undefined, unit: string) => value == null ? '—' : `${Number(value.toFixed(2))} ${unit}`;
@@ -44,7 +45,7 @@ export function AiInsightsPage() {
       getAiProcurementInsights({ ...analysis, marketArea: shop?.marketArea || shop?.city || null }, signal),
       ...catalogue.filter(item => item.marketCommodity && (shop?.marketArea || shop?.city))
         .map(item => getMarketPrices(item.marketCommodity!, shop!.marketArea || shop!.city!,
-          new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10), today(), signal)
+          dateDaysAgo(90), today(), signal)
           .then(rows => ({ productId: item.id, rows }))),
     ]);
     if (signal?.aborted) return;
@@ -102,6 +103,11 @@ export function AiInsightsPage() {
           const datedPrices = [...prices].sort((a, b) => a.priceDate.localeCompare(b.priceDate));
           const latestPrice = datedPrices.at(-1);
           const earliestPrice = datedPrices[0];
+          const delayConsequence = item.stock_coverage_days == null || item.supplier_lead_time_days == null
+            ? 'Delay impact cannot be estimated because stock coverage or supplier lead time is unavailable.'
+            : item.stock_coverage_days < item.supplier_lead_time_days
+              ? `Potential stockout before delivery: estimated coverage is ${item.stock_coverage_days.toFixed(1)} days versus ${item.supplier_lead_time_days} supplier lead-time days.`
+              : `Current estimated coverage is ${item.stock_coverage_days.toFixed(1)} days against ${item.supplier_lead_time_days} lead-time days. This is an estimate; demand may change if purchase is delayed.`;
           const observedChange = earliestPrice && latestPrice && earliestPrice.id !== latestPrice.id
             && earliestPrice.price > 0
             ? ((latestPrice.price - earliestPrice.price) / earliestPrice.price) * 100 : null;
@@ -109,6 +115,20 @@ export function AiInsightsPage() {
             <div className="section-heading"><div><p className="eyebrow">{item.recommendation_type.replaceAll('_', ' ')}</p>
               <h3>{product?.name ?? `Product #${item.product_id}`}</h3></div><span className={`confidence confidence-${item.confidence.toLowerCase()}`}>{item.confidence} confidence</span></div>
             <p>{item.reason}</p>
+            {item.opportunity && <details className="ai-context">
+              <summary>Purchasing opportunity · {item.opportunity.status.replaceAll('_', ' ')} · {item.opportunity.confidence} confidence</summary>
+              <p>Review only. The suggested quantity remains based on the existing purchasing calculation.</p>
+              <strong>Evidence</strong><ul>{item.opportunity.evidence.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+              <strong>Limitations</strong><ul>{item.opportunity.limitations.map((entry, i) => <li key={i}>{entry}</li>)}</ul>
+            </details>}
+            {!!item.news_signals?.length && <div className="ai-context"><strong>News context</strong>
+              <p>Headlines are leads for review, not verified local price observations.</p>
+              <ul>{item.news_signals.map(signal => <li key={signal.url}>
+                <a href={signal.url} target="_blank" rel="noreferrer">{signal.headline}</a>
+                {' · '}{signal.source} · {signal.published_at.slice(0, 10)} · {signal.category.replaceAll('_', ' ')}
+                {' · '}{signal.local_match ? 'Karnataka match' : 'Local impact unconfirmed'}
+              </li>)}</ul></div>}
+            <p className="ai-context"><strong>If purchase is delayed:</strong> {delayConsequence}</p>
             <dl className="detail-list">
               <div><dt>Suggested quantity</dt><dd>{quantity(item.suggested_quantity, product?.unit ?? '')}</dd></div>
               <div><dt>Current stock</dt><dd>{quantity(item.current_stock, product?.unit ?? '')}</dd></div>
@@ -120,10 +140,14 @@ export function AiInsightsPage() {
               <div><dt>Data sufficiency</dt><dd>{item.data_sufficiency}</dd></div>
             </dl>
             {item.supplier_reliability_score != null && <p className="field-hint">Supplier complete-delivery rate: {item.supplier_reliability_score.toFixed(1)}% across {item.supplier_reliability_sample_size ?? '—'} completed orders. This is not an on-time delivery measure.</p>}
+            {item.supplier_average_actual_delivery_days != null && <p className="field-hint">Observed completed-order delivery averaged {item.supplier_average_actual_delivery_days.toFixed(1)} days across {item.supplier_delivery_duration_sample_size ?? '—'} timestamped receipts. This historical average informed lead-time demand and is not an on-time guarantee.</p>}
             {linkedEvents.length > 0 && <div className="ai-context"><strong>Linked festival context</strong><ul>{linkedEvents.map(event => <li key={event.id}>{event.eventName}: {event.startDate} to {event.endDate}</li>)}</ul></div>}
             {item.market_area_fallback && item.market_area_fallback_reason
               && <p className="ai-context"><strong>Market locality fallback:</strong> {item.market_area_fallback_reason}</p>}
             {latestPrice && <p className="ai-context"><strong>Observed market history (not a price forecast):</strong> {latestPrice.commodity} at {latestPrice.marketName}, {latestPrice.marketArea}: {money(latestPrice.price)} / {latestPrice.unit} on {latestPrice.priceDate} ({latestPrice.source}){latestPrice.stale ? ' · stale observation' : ''}.{observedChange != null && earliestPrice ? ` Recorded change from ${earliestPrice.priceDate} (${money(earliestPrice.price)}) to ${latestPrice.priceDate}: ${observedChange >= 0 ? '+' : ''}${observedChange.toFixed(1)}%.` : ' Insufficient valid positive-price observations to calculate a historical change.'}</p>}
+            {item.market_price_forecast != null && item.market_price_change_percent != null
+              ? <p className="ai-context"><strong>Directional price projection (not an observed price):</strong> {money(item.market_price_forecast)} / {product?.unit ?? 'unit'} over the selected supplier lead time ({item.market_price_change_percent >= 0 ? '+' : ''}{item.market_price_change_percent.toFixed(1)}%, {item.market_price_forecast_confidence} confidence). This trend estimate is unvalidated and is not a guaranteed price. Timing: {item.market_price_timing.replaceAll('_', ' ')}.</p>
+              : <p className="field-hint">Market price projection unavailable: at least five recent, non-stale local observations are required.</p>}
             {item.forecast_validation_wape == null || item.confidence.toLowerCase() === 'low' ? <p className="field-hint">Treat this suggestion conservatively: history or forecast confidence is limited.</p> : null}
           </article>;
         })}</div> : procurement && <div className="empty-state"><strong>No procurement recommendations returned</strong><p>The analysis service did not return any product recommendations.</p></div>}

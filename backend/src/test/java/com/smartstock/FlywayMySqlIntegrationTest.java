@@ -46,7 +46,8 @@ class FlywayMySqlIntegrationTest {
             "sale_return_items",
             "sale_return_batch_allocations",
             "refund_transactions",
-            "quarantined_inventory");
+            "quarantined_inventory",
+            "sale_batch_allocations");
 
     @Autowired
     private Flyway flyway;
@@ -58,8 +59,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("28", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 28).mapToObj(String::valueOf).toList(),
+        assertEquals("31", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 31).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -72,7 +73,7 @@ class FlywayMySqlIntegrationTest {
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
                         + "'market_prices', 'invoice_documents', 'supplier_product_quotes', 'market_bulletins', "
                         + "'market_price_predictions', 'market_sync_logs', 'sale_item_cost_allocations', 'sale_returns', "
-                        + "'sale_return_items', 'sale_return_batch_allocations', 'refund_transactions', 'quarantined_inventory')",
+                                + "'sale_return_items', 'sale_return_batch_allocations', 'refund_transactions', 'quarantined_inventory', 'sale_batch_allocations')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);
@@ -223,5 +224,12 @@ class FlywayMySqlIntegrationTest {
                         + "('chk_sale_return_item_totals', 'chk_return_items_disposition_qty', 'chk_quarantined_unit_cost')",
                 String.class).containsAll(List.of("chk_sale_return_item_totals", "chk_return_items_disposition_qty",
                         "chk_quarantined_unit_cost")));
+
+        assertEquals(Set.of("ordered_at", "received_at"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'purchases' AND column_name IN ('ordered_at', 'received_at')", String.class)));
+        assertEquals(Set.of("suggested_batch_number", "suggested_expiry_date"), Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'purchase_items' AND column_name IN ('suggested_batch_number', 'suggested_expiry_date')", String.class)));
     }
 }

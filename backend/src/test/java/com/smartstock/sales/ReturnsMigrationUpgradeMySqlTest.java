@@ -16,7 +16,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * Creates an isolated throwaway schema, migrates it to V24, seeds legacy lot-cost
- * history, and upgrades through the return/refund migrations. Requires a test MySQL
+ * history, and upgrades through the canonical V31 history. Requires a test MySQL
  * account allowed to CREATE and DROP a database.
  */
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_MIGRATION_UPGRADE", matches = "true")
@@ -59,7 +59,7 @@ class ReturnsMigrationUpgradeMySqlTest {
             Flyway.configure().dataSource(schemaUrl, username, password)
                     .locations("classpath:db/migration").load().migrate();
 
-            assertEquals("28", Flyway.configure().dataSource(schemaUrl, username, password)
+            assertEquals("31", Flyway.configure().dataSource(schemaUrl, username, password)
                     .locations("classpath:db/migration").load().info().current().getVersion().getVersion());
             assertEquals(initialAllocationCount, jdbc.queryForObject(
                     "SELECT COUNT(*) FROM sale_item_cost_allocations WHERE shop_id = 1 AND sale_item_id = 1", Long.class));

@@ -10,6 +10,9 @@ export interface ExtractedInvoiceLine {
   unitCost: number;
   taxRate?: number;
   discountAmount?: number;
+  unit?: string;
+  batchNumber?: string;
+  expiryDate?: string;
 }
 
 export interface InvoiceOcrExtraction {
@@ -82,7 +85,8 @@ async function enhanceForOcr(source: File | HTMLCanvasElement): Promise<HTMLCanv
   return canvas;
 }
 
-function parseInvoice(text: string): InvoiceOcrExtraction {
+export function parseInvoice(rawText: string): InvoiceOcrExtraction {
+  const text = rawText.replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x966));
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invoiceNumber = text.match(/(?:invoice|bill)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9/-]{3,})/i)?.[1];
   const rawDate = text.match(/(?:invoice\s*)?date\s*[:#-]?\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})/i)?.[1];
@@ -90,14 +94,29 @@ function parseInvoice(text: string): InvoiceOcrExtraction {
   const supplierName = lines.find((line) => line.length >= 3 && line.length <= 80
     && !/^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\.)/i.test(line));
   const items: ExtractedInvoiceLine[] = [];
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    const batchNumber = rawLine.match(/\b(?:batch|lot)(?:\s*(?:no\.?|number|#))?\s*[:#=-]\s*([\p{L}\p{N}/_-]+)/iu)?.[1];
+    const expiryText = rawLine.match(/\b(?:expiry|exp|expires)(?:\s*date)?\s*[:#=-]\s*(\d{1,4}[./-]\d{1,2}[./-]\d{1,4})/i)?.[1];
+    const expiryDate = expiryText ? normalizeDate(expiryText) : undefined;
+    const line = rawLine.replace(/\s+\b(?:batch|lot|expiry|exp|expires)(?:\s*(?:no\.?|number|date|#))?\s*[:#=-].*$/iu, '').trim();
+    const labeled = line.match(/^(.+?)\s+(\d+(?:\.\d+)?)\s*(kg|g|litres?|liters?|l|pcs?|packs?|quintals?)\s+(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:discount|disc\.?)\s*[:=-]?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:gst|tax)\s*[:=-]?\s*(\d+(?:\.\d+)?)\s*%?/i);
+    if (labeled) {
+      const quantity = Number(labeled[2]);
+      const unitCost = Number(labeled[4].replaceAll(',', ''));
+      const discountAmount = Number(labeled[5].replaceAll(',', ''));
+      const taxRate = Number(labeled[6]);
+      if (quantity > 0 && [quantity, unitCost, discountAmount, taxRate].every(Number.isFinite)) {
+        items.push({ productName: labeled[1].trim(), quantity, unitCost, unit: labeled[3], discountAmount, taxRate, batchNumber, expiryDate });
+      }
+      continue;
+    }
     // Accept a conservative table-like shape: description, quantity, unit price, line total.
     const match = line.match(/^(.{2,}?)\s+(\d+(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s+(?:₹|rs\.?\s*)?(\d+(?:,\d{3})*(?:\.\d{1,4})?)\s*$/i);
     if (!match || /^(subtotal|total|tax|discount|grand total)/i.test(match[1].trim())) continue;
     const quantity = Number(match[2]);
     const unitCost = Number(match[3].replaceAll(',', ''));
     if (quantity > 0 && Number.isFinite(unitCost)) {
-      items.push({ productName: match[1].trim(), quantity, unitCost });
+      items.push({ productName: match[1].trim(), quantity, unitCost, batchNumber, expiryDate });
     }
   }
   return { supplierName, invoiceNumber, invoiceDate, items };

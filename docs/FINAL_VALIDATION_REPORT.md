@@ -340,3 +340,125 @@ Local tests used only isolated MySQL on 127.0.0.1:3307. Test-only JWT and invoic
 ### Deployment and operational blockers
 
 No production hosting provider/project, production database endpoint and credentials, production secret-manager values, HTTPS hostname/certificate, approved production React origin, or private persistent invoice-storage location was supplied. CORS is now configurable and wildcard origins are blocked, but its production allowlist cannot be filled without the actual frontend origin. Therefore no production deployment or production migration/smoke test was run. No production backup or restore was performed; the only database used here was isolated local test data. Production deployment, a backup/restore rehearsal, and production smoke checks remain blocked on the external environment configuration. Representative Indian shop sales/stock history is also unavailable, so practical forecast accuracy and festival/market recommendation quality remain unverified.
+
+
+## Scheduled festival and CAPI intelligence — 2026-12-14
+
+Implemented scheduled shop-scoped festival calendar imports, mapped AGMARKNET refresh, and daily CAPI recommendation notifications. The festival importer refreshes current and next year for each shop state, imports only national entries when state is unset, keeps owner-maintained calendar records authoritative, suggests product associations from source tags/names and a small association dictionary, and stores a neutral demand multiplier. CAPI still applies festival uplift only when shop history supports it. Imported event rows include source/review caveats in the owner UI.
+
+The market importer runs only when `DATA_GOV_IN_API_KEY`, shop state/city, and product commodity mappings are configured. CAPI now supplies up to 90 days of selected-locality prices to an explicitly unvalidated robust trend extrapolation. The estimate requires at least five observations with the latest no older than seven days, bounds its movement, and appears separately from historical observed-price change. This does not establish forecast accuracy. The Data.gov.in key/resource access was not configured, so no live market import was verified.
+
+Completed received purchases now record order and receipt timestamps for future supplier delivery-duration evidence. Supplier quote and CAPI displays distinguish complete-delivery rate from average duration; the latter is used as a conservative supplier lead-time floor when enough timestamped history exists. Older completed purchases lack these newly tracked timestamps and are excluded. This is not an on-time guarantee. Daily CAPI notifications call the existing Spring-to-FastAPI flow and deduplicate by shop/product/local date.
+
+| Area | Verification |
+|---|---|
+| AI service | `python -m pytest -q`: **69 passed, 0 failed, 0 skipped**. Includes trend projection and actual supplier delivery-duration regression tests. |
+| Spring Boot backend | `mvn test -q`: **154 passed, 0 failed, 0 errors, 22 skipped**. Skips are environment-gated integration tests; this run did not use a live MySQL/provider stack. |
+| React | `npm test -- --run`: **18 passed across 10 files**. |
+| React production build | `npm run build`: passed. Main JS 398.44 kB (114.31 kB gzip); lazy invoice OCR chunk 468.35 kB (143.04 kB gzip); PDF worker 1,271.92 kB. |
+| JavaFX | Not rerun in this pass; no JavaFX files changed. Prior JavaFX evidence above remains scoped to its earlier run. |
+| Live provider / complete workflow | Festival provider endpoint was independently reachable earlier, but no app-to-provider/MySQL import, live Data.gov.in integration, scheduled notification, production deployment or new cross-client journey was performed in this pass. |
+
+The upstream festival provider documents state filtering but calculates panchang dates at New Delhi and marks Islamic dates as expected; owners must review dates and extend multi-day events for their locality. AGMARKNET import may require Data.gov.in resource access activation in addition to a key. No production retailer data was available for validating festival uplift or market-price projections.
+
+## Complete all-gates test rerun — 2026-12-14
+
+All environment-gated suites were enabled and executed against a fresh local MySQL 8.0.46 instance running as an unprivileged process on `127.0.0.1:3307`. Separate schemas and accounts were used: `smartstock_test` for backend integration tests and `smartstock` for the running API used by the UI E2E tests. The system MySQL service on port 3306 was not started or modified. Test-only database passwords, JWT key, invoice encryption key, and AI service token were generated for this run and stored only under the operating-system temp directory, outside the repository. FastAPI ran at 8000 and Spring Boot at 8080; Spring health returned `UP`.
+
+The first enabled backend attempt lacked the required test JWT secret and failed context startup; I supplied a newly generated test-only key and reran the full suite. The final suite completed successfully with all prior environment-gated cases executed. The Flyway integration test had also been pinned to schema v20 despite the new V21 migration; its expectation was updated to v21 and it now asserts both `purchases.ordered_at` and `purchases.received_at`.
+
+| Suite | Command / configuration | Final result |
+|---|---|---|
+| Spring Boot backend and MySQL integrations | `mvn test -q`; MySQL and live-AI gates enabled, isolated `smartstock_test` on 3307, FastAPI live at 8000 | **154 passed, 0 failed, 0 errors, 0 skipped.** Fresh schema migrated through V21; Flyway verified all migrations and the new receipt timestamp columns. |
+| FastAPI AI service | `python -m pytest -q` | **69 passed, 0 failed, 0 skipped.** |
+| JavaFX desktop and live UI E2E | `mvn test -q` with `SMARTSTOCK_LIVE_E2E=true`; Spring/MySQL/FastAPI running | **152 passed, 0 failed, 0 errors, 0 skipped**, including all formerly gated desktop workflows. |
+| React unit/component suite | `npm test -- --run` | **18 passed across 10 files.** |
+| React browser E2E | `npm run e2e -- --reporter=list` with `SMARTSTOCK_LIVE_E2E=true` | **4 passed, 0 skipped**: one real Spring/FastAPI/MySQL recommendation workflow and three UI/error/fallback cases. |
+| React production build | `npm run build` | Passed. Main JS 398.44 kB (114.31 kB gzip); OCR JS 468.35 kB (143.04 kB gzip); PDF worker 1,271.92 kB. |
+
+The complete current application test set now has no skipped tests under the configured local integration environment. External AGMARKNET provider access, production hosting, and production retailer data are outside these automated tests and are not claimed as verified. The isolated MySQL and app test services were shut down after test completion; the isolated temp data directory was retained for auditability and is not part of the repository.
+
+## Final release-candidate verification — 2026-12-14 (supersedes earlier counts/status)
+
+**Release branch:** `release/smartstock-rc-2026-12-14`<br>
+**Source baseline before this final E2E timing fix:** `3dd0d812a2ec983540c0c58e057c328047f52fea`
+The final working change adds a wait for the supplier action control after its record update, preventing the JavaFX live test from racing the virtualized table render. No application feature or assertion was weakened.
+
+| Suite | Final command/configuration | Result |
+|---|---|---|
+| Spring Boot, repositories, APIs, Flyway and live integrations | Full Maven backend test suite; isolated MySQL 8.0.46 schemas on `127.0.0.1:3307`, FastAPI live; integration gates enabled | **161 passed, 0 failed, 0 errors, 0 skipped.** Fresh test schema migrated through Flyway V22. |
+| FastAPI AI | `python -m pytest` with integration configuration | **74 passed, 0 failed, 0 skipped.** |
+| JavaFX | Full `mvn test -q`, `SMARTSTOCK_LIVE_E2E=true`, Spring/FastAPI/MySQL running | **152 passed, 0 failed, 0 errors, 0 skipped.** Includes live supplier workflow and gated desktop/API cases. |
+| React component/unit tests | `npm test -- --run` | **18 passed across 10 files.** |
+| React browser E2E | Playwright with `SMARTSTOCK_LIVE_E2E=true`, `SMARTSTOCK_API_URL=http://127.0.0.1:8080` | **4 passed, 0 failed, 0 skipped.** Includes live owner/product/recommendation workflow plus navigation, error and market fallback coverage. |
+| React production build | `npm run build` | **Passed.** Previously measured main chunk 398.45 kB (114.33 kB gzip), OCR chunk 468.35 kB (143.04 kB gzip), PDF worker 1,271.92 kB. |
+
+During the first repeat of browser E2E, a one-off `VITE_API_BASE_URL` override pointed at the backend root without `/api/v1`, bypassing the configured Vite proxy and the fixture request routes. The rerun removed that override, kept the live E2E API URL separate, and passed all four tests. The first full JavaFX rerun exposed a test/UI timing race after supplier update; the focused case then passed, followed by the full desktop suite with no skips.
+
+The integration environment used fresh test-only credentials outside the repository and an isolated MySQL service; no production database or credentials were used. Flyway V1–V22 were applied to the isolated integration schema. Local React and JavaFX E2E ran against the same local Spring/FastAPI services and isolated app database. The accelerated festival scheduler fetched its configured provider and inserted six `AUTO_SOURCE` events in the isolated database. The provider uses New Delhi panchang calculations and expected Islamic dates; imported dates and inferred product links need owner review.
+
+**Still unverified / blocked:** no `DATA_GOV_IN_API_KEY` or secondary/packaged-goods feed was configured, so live AGMARKNET/market collection and its scheduled updates were not verified. Forecasts were not validated over multiple days against representative retailer sales. Supplier delivery records are not proof of on-time performance. Multi-day notification deduplication was not observed over real elapsed days. No production hosting, public TLS/CORS, persistent production invoice storage, production migration, production backup/restore, or production smoke test was performed. These are deployment and external-data blockers, not passing integration results.
+
+At report writing, application code and reports remain on the release branch; pushing this branch does not deploy the application or alter the GitHub default branch.
+
+## Real-world accuracy and festival coverage follow-up — 2026-12-15
+
+No authorized shop sales history or market-price series was found in the repository. The checked-in retailer CSV is header-only; third-party package fixture CSVs were excluded. Therefore no real Indian retailer 7/14/30-day demand result, later-observed market-price error, market/horizon breakdown, festival uplift, or procurement outcome can be calculated. FreshRetailNet remains proxy grocery evidence only.
+
+The implementation review confirms the festival importer consumes one candidate date and writes a one-day event. It does not model multi-day duration or resolve official-calendar disagreements. The provider documents New Delhi panchang reckoning and expected tabular Islamic dates. Current official government calendars also distinguish Delhi, state and moon-dependent observances; for example, the DoPT 2027 memorandum explicitly allows state changes for specified dates. These sources establish why per-state verification is required; they do not establish full coverage or correctness of every imported event. See [REAL_WORLD_VALIDATION_PLAN.md](REAL_WORLD_VALIDATION_PLAN.md) for the data contract, holdout procedure, required metrics, and audit gates.
+
+Targeted software checks on this branch: `mvn -Dtest=IndianFestivalCalendarSchedulerTest test` — **2 passed, 0 failed, 0 skipped**; `python -m pytest tests/test_market_price.py tests/test_forecast.py -q` — **13 passed**. These verify scheduler parsing/matching and forecast behavior only; no calendar authority comparison or commercial accuracy is implied. Maven printed unauthenticated private-feed metadata warnings, but dependency resolution and the requested test completed successfully.
+
+No production or forecast accuracy claim is made. Field validation remains blocked until participating retailers provide authorized anonymized sales, stock availability, event and procurement outcomes, and comparable dated market prices with source/market/unit provenance.
+
+## V24 isolated MySQL accounting verification — 2026-12-15
+
+Docker was invoked using the previously verified executable path. One temporary `mysql:8.0` container ran MySQL 8.0.46 and published port 33308 only on `127.0.0.1`. Ports 3306 and 3307 were free; the existing Windows MySQL service was not started or changed. The `mysql-test` profile targets `smartstock_test` and obtains host, port, username and password from `SMARTSTOCK_TEST_DB_HOST`, `SMARTSTOCK_TEST_DB_PORT`, `SMARTSTOCK_TEST_DB_USERNAME`, and `SMARTSTOCK_TEST_DB_PASSWORD`. Test-only values were used; no development or production database credentials were used.
+
+The blank `smartstock_test` schema successfully applied Flyway V1–V24, and the Spring/JPA context validated the migrated schema. A separately provisioned `smartstock_v23` schema was migrated from blank through V23 and then upgraded with V24. Both schemas reported V24 after verification. The V23 migration test resets only this dedicated test schema so it can be rerun against the same isolated service.
+
+| Suite | Command/configuration | Result |
+|---|---|---|
+| Spring Boot full backend suite | `mvn -q test`; MySQL and live AI gates enabled; isolated MySQL at `127.0.0.1:33308`; FastAPI at `127.0.0.1:8000` | **166 passed, 0 failed, 0 errors, 0 skipped.** |
+| Flyway database integration | Included in full suite; blank-database V1–V24 and V23→V24 paths | **2 passed.** |
+| Sales allocation integration | Included in full suite; mixed-cost FEFO, partial batch consumption, legacy unknown cost, concurrent sales, and allocation-write rollback | **8 passed.** |
+| Reports MySQL integration | Included in full suite; known-cost reconciliation and unknown COGS behavior | **2 passed.** Unknown cost remained unavailable/null, not zero. |
+| Live FastAPI integration | Included in full suite with an integration-only service token | **3 passed.** FastAPI health and authenticated status both returned HTTP 200 before the run. |
+
+The first migration attempt revealed that MySQL requires a composite `(shop_id, id)` index on `inventory_batches` for V24's tenant-scoped foreign key. V24 now adds that index before creating the allocation table. Full application context startup then exposed two constructors marked as required autowiring on `SalesService`; the obsolete annotation was removed so Spring injects the constructor with the allocation repository. Both fixes were followed by the successful full-suite run.
+
+The final suite verified persisted batch IDs, quantities and unit costs. Selling six units consumed two units at cost 3 and four at cost 5, persisted weighted unit cost 4.3333, and left the expected remainder. A legacy unbatched sale retained null COGS. A controlled second-allocation persistence exception rolled back the sale, lines, ledger movement, allocation writes and batch quantities. Two simultaneous six-unit sales against ten units produced exactly one completed sale and four units remaining. Reports kept unknown COGS unavailable.
+
+After verification, the temporary MySQL container and local FastAPI process were stopped and removed. The only schemas were the isolated test schemas created inside that container; the normal development database and production data were not touched.
+
+**Accounting milestone status: incomplete.** The database migration and sale-allocation checks passed, but the repository still has no sale returns/refunds workflow to define restocking eligibility, preserve/reverse original allocation COGS, and account for damaged or expired returns. Cross-client React/JavaFX purchase-to-stock and sale-to-stock verification was not part of this run. These gaps are not represented as verified.
+
+## Market intelligence provider readiness — 2026-12-19
+
+The Data.gov.in adapter now takes `DATA_GOV_IN_RESOURCE_ID` (defaulting to the existing AGMARKNET UUID) and distinguishes provider HTTP errors from transport outages. HTTP 401/403 guidance points operators to the API key/resource activation without logging the key or response body. A CEDA adapter uses the documented bearer authenticated commodity, geography and price endpoints, matches the shop state/district and commodity, and preserves source dates and market IDs. Configure `CEDA_API_TOKEN` from [CEDA API registration](https://api.ceda.ashoka.edu.in/). CEDA uses AGMARKNET data, so it provides another access path to the same underlying source. The optional JSON feed rejects undated and future-dated observations and records status, rejected rows and latest source date. Provider transactions are isolated so a failed provider can be logged and retried on the next scheduled run.
+
+CAPI market-price normalization now handles kg, grams, quintals, litres, millilitres and explicitly sized packs. Unknown pack sizes and cross-dimension comparisons produce no comparable price instead of an assumed conversion.
+
+| Verification | Result |
+|---|---|
+| Backend | Full Maven suite: **176 passed, 0 failures, 0 errors, 0 skipped** with isolated MySQL and live AI integration enabled. After the final metadata validation change, the focused provider, conversion, market and Flyway suites passed **17 tests**, with no failures or skips. Package build passed. |
+| AI | Full pytest suite: **76 passed, 0 failed, 0 skipped**. One dependency deprecation warning. |
+| AI market and evaluator tests | `pytest tests/test_market_price.py tests/test_market_intelligence.py tests/test_validate_market_prices.py -q`: **8 passed, 0 failed, 0 skipped**. |
+| Data.gov.in response/resource activation | Anonymous request returned HTTP 400; no `DATA_GOV_IN_API_KEY` was configured. The official API page reports that the resource API does not exist and offers an API request action. Authenticated response and activation remain unverified. [API details](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070), [catalog record](https://data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi). |
+| CEDA secondary access | Documented API adapter and local HTTP contract tests implemented. Anonymous request returned HTTP 401. No `CEDA_API_TOKEN` was configured, so authenticated price import and provider freshness remain unverified. [API documentation](https://api.ceda.ashoka.edu.in/documentation/). |
+| Restart/failure recovery and freshness | A packaged backend and isolated MySQL were restarted against a controlled HTTP provider. An HTTP 503 recovered on the scheduled retry, another scheduled import ran after restart, and one observation remained after deduplication. Three fixture requests. Authenticated live-provider freshness remains unverified. |
+| Forecast evaluator | Ran the production projection on five public historical AGMARKNET market series, **589 exact-date holdouts**. See results below and [per-series report](market-forecast-evaluation-2025.json). |
+
+### Historical price evaluation
+
+The sample uses the public 2025 compilation of DMI/AGMARKNET prices under the Government Open Data License India. Source, pinned revision, input hash, unit assumption, selection and reproduction instructions are in [REAL_WORLD_VALIDATION_PLAN.md](REAL_WORLD_VALIDATION_PLAN.md). The script evaluates the production CAPI projection with only observations available at each origin, using the same commodity, market, variety and grade. A forecast is scored only when the exact target date is present. Prices are assumed INR/quintal; the compilation does not contain a unit column. Windows are sampled every seven days and the highest coverage series for each of five commodities is selected using coverage across the input file.
+
+| Horizon | Windows | Projection MAE | Last price MAE | Projection WAPE | Last price WAPE | Projection direction accuracy |
+|---|---:|---:|---:|---:|---:|---:|
+| 7 days | 206 | 100.08 | 86.46 | 4.73% | 4.09% | 65.05% |
+| 14 days | 202 | 155.61 | 131.56 | 7.33% | 6.20% | 64.85% |
+| 30 days | 181 | 256.14 | 214.34 | 12.17% | 10.19% | 60.22% |
+
+The projection had higher MAE and WAPE than the last-price baseline at every horizon. The 30-day weekday baseline achieved 65.75% directional accuracy versus 60.22% for the projection. The 3% increase threshold scores a target-day change; it does not establish a sustained increase. These selected public markets do not establish current feed availability, nationwide accuracy, or retailer purchasing outcomes.
+
+**Remaining market blockers:** configure an activated Data.gov.in resource/key and/or a CEDA token, then verify authenticated imports, actual restart recovery and source freshness. Validate forecasts against current local observations and shop outcomes before relying on them for purchasing decisions.

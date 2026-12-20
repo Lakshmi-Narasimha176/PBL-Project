@@ -49,6 +49,8 @@ class AiControllerTest {
     @DynamicPropertySource
     static void jwtSecret(DynamicPropertyRegistry registry) {
         registry.add("smartstock.jwt.secret", AuthTestSecret::value);
+        registry.add("smartstock.cors.allowed-origins",
+                () -> "http://127.0.0.1:5173,http://localhost:5173");
     }
 
     @Test
@@ -65,6 +67,27 @@ class AiControllerTest {
 
         mockMvc.perform(post("/api/v1/ai/procurement-recommendations"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void expiredProcurementTokenIsRejectedAsUnauthorized() throws Exception {
+        Instant now = Instant.now();
+        String expired = token(now.minusSeconds(900), now.minusSeconds(600));
+        mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
+                        .header("Authorization", "Bearer " + expired)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void corsRejectsUnapprovedOriginWithForbidden() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options(
+                        "/api/v1/ai/procurement-recommendations")
+                        .header("Origin", "https://unapproved.example")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "authorization,content-type"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -146,11 +169,29 @@ class AiControllerTest {
     void procurementRecommendationsRejectsNegativeBudget() throws Exception {
         mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
                         .header("Authorization", "Bearer " + token())
+                        .header("Origin", "http://127.0.0.1:5173")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"availableBudget": -100}
                                 """))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void procurementRecommendationsAcceptsAuthenticatedShopOwner() throws Exception {
+        when(aiIntegrationService.procurementRecommendations(eq(OWNER), any()))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-12-19T12:00:00Z", List.of()));
+
+        mockMvc.perform(post("/api/v1/ai/procurement-recommendations")
+                        .header("Authorization", "Bearer " + token())
+                        .header("Origin", "http://127.0.0.1:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"leadTimeDays\":7,\"horizonDays\":30,\"availableBudget\":500}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations").isArray())
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+
+        verify(aiIntegrationService).procurementRecommendations(eq(OWNER), any());
     }
 
     @Test
@@ -167,11 +208,15 @@ class AiControllerTest {
 
     private String token() {
         Instant now = Instant.now();
+        return token(now.minusSeconds(1), now.plusSeconds(600));
+    }
+
+    private String token(Instant issuedAt, Instant expiresAt) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("smartstock-api")
                 .subject("10")
-                .issuedAt(now.minusSeconds(1))
-                .expiresAt(now.plusSeconds(600))
+                .issuedAt(issuedAt)
+                .expiresAt(expiresAt)
                 .claim("email", "owner@example.com")
                 .claim("shop_id", 100)
                 .build();

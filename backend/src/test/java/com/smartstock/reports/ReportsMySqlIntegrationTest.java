@@ -1,6 +1,7 @@
 package com.smartstock.reports;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -190,6 +191,37 @@ class ReportsMySqlIntegrationTest {
                 .andExpect(jsonPath("$.sales.transactionCount").value(0))
                 .andExpect(jsonPath("$.purchases.expenditure").value(0))
                 .andExpect(jsonPath("$.purchases.purchaseCount").value(0));
+    }
+
+    @Test
+    void reportDoesNotRepresentUnknownLegacyCostAsZero() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Product unknownCost = products.save(new Product(shop, "Unknown cost " + suffix, "UNKNOWN-" + suffix,
+                null, "each", null, new BigDecimal("10.0000"), BigDecimal.ZERO));
+        movements.save(new StockMovement(shop, unknownCost, StockMovementType.OPENING,
+                BigDecimal.ONE, unknownCost.getUnit(), null, null, "Unknown-cost report test"));
+
+        mockMvc.perform(post("/api/v1/sales")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"productId\":" + unknownCost.getId()
+                                + ",\"quantity\":\"1.0000\",\"unitPrice\":\"10.0000\"}],"
+                                + "\"discountAmount\":\"0.0000\",\"taxRate\":\"0.0000\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated());
+
+        Instant from = Instant.now().minusSeconds(60);
+        Instant to = Instant.now().plusSeconds(60);
+        MvcResult reportResult = mockMvc.perform(get("/api/v1/reports")
+                        .header("Authorization", "Bearer " + token(owner, shop))
+                        .param("from", from.toString())
+                        .param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.costOfGoodsSoldAvailable").value(false))
+                .andReturn();
+        JsonNode cogs = objectMapper.readTree(reportResult.getResponse().getContentAsString())
+                .path("profitAndLoss").path("costOfGoodsSold");
+        assertTrue(cogs.isNull() || cogs.isMissingNode(),
+                "unknown cost must be represented as unavailable, never as zero");
     }
 
     private String token(ShopOwner account, Shop scope) {

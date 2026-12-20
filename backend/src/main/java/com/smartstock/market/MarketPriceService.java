@@ -22,19 +22,27 @@ public class MarketPriceService {
     private final MarketPriceRepository prices;
     private final ShopOwnerRepository owners;
     private final String dataGovApiKey;
+    private final String dataGovResourceId;
     private final org.springframework.web.client.RestClient dataGov;
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
+        this(prices, owners, dataGovApiKey, dataGovBaseUrl, "9ef84268-d588-465a-a308-a864a43d0070");
+    }
+    public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
+            String dataGovApiKey, String dataGovBaseUrl, String dataGovResourceId) {
         this.prices = prices;
         this.owners = owners;
         this.dataGovApiKey = dataGovApiKey;
+        this.dataGovResourceId = dataGovResourceId == null || dataGovResourceId.isBlank()
+                ? "9ef84268-d588-465a-a308-a864a43d0070" : dataGovResourceId.trim();
         this.dataGov = org.springframework.web.client.RestClient.builder()
                 .baseUrl(dataGovBaseUrl)
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
     public boolean isDataGovConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
+    public boolean agmarknetConfigured() { return isDataGovConfigured(); }
     @Transactional
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
@@ -78,23 +86,25 @@ public class MarketPriceService {
             return stored;
         } catch (org.springframework.web.client.RestClientResponseException error) {
             if (error.getStatusCode().value() == 401 || error.getStatusCode().value() == 403) {
-                throw new IllegalStateException("AGMARKNET rejected access. Verify the API key and confirm that this resource's API is activated.");
+                throw new IllegalStateException("AGMARKNET request failed (HTTP " + error.getStatusCode().value()
+                        + "). Check the Data.gov.in API key and whether this resource API has been activated.");
             }
             if (error.getStatusCode().value() == 404) {
-                throw new IllegalStateException("AGMARKNET resource endpoint was not found; verify DATA_GOV_IN_BASE_URL and resource API activation.");
+                throw new IllegalStateException("AGMARKNET request failed (HTTP 404). Check the configured resource ID and API activation.");
             }
             if (error.getStatusCode().value() == 429) {
-                throw new IllegalStateException("AGMARKNET rate limit reached. Retry during the next scheduled synchronization.");
+                throw new IllegalStateException("AGMARKNET request failed (HTTP 429). Retry after the provider rate limit clears.");
             }
-            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
+            throw new IllegalStateException("AGMARKNET request failed (HTTP " + error.getStatusCode().value()
+                    + "). Check the provider status and configured resource ID.");
         } catch(org.springframework.web.client.RestClientException error) {
-            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
+            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.", error);
         }
     }
     private java.util.Map<String, Object> fetchAgmarknetPage(String state, String district, String commodity, int limit, int offset) {
         for (int attempt = 0; ; attempt++) {
             try {
-                return dataGov.get().uri(uri -> uri.path("/resource/9ef84268-d588-465a-a308-a864a43d0070")
+                return dataGov.get().uri(uri -> uri.path("/resource/" + dataGovResourceId)
                         .queryParam("api-key", dataGovApiKey).queryParam("format", "json")
                         .queryParam("limit", limit).queryParam("offset", offset)
                         .queryParam("filters[state]", state).queryParam("filters[district]", district)

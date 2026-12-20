@@ -181,6 +181,22 @@ class AiIntegrationServiceTest {
     }
 
     @Test
+    void procurementRecommendationsUsesOnlyCallingOwnersShopForDifferentTenant() {
+        ShopOwnerPrincipal otherShopOwner = new ShopOwnerPrincipal(20L, 200L);
+        when(productCatalogService.listProducts(otherShopOwner, null)).thenReturn(Collections.emptyList());
+        when(saleItemRepository.findAllByShop_IdOrderBySale_SoldAtAsc(200L)).thenReturn(Collections.emptyList());
+        when(aiClient.post(eq("/api/v1/ai/procurement-recommendations"), any(),
+                eq(AiDtos.ProcurementRecommendationsResponse.class)))
+                .thenReturn(new AiDtos.ProcurementRecommendationsResponse("2026-11-25T12:00:00Z", List.of()));
+
+        service.procurementRecommendations(otherShopOwner,
+                new AiDtos.ProcurementRecommendationsRequest(7, 30, null));
+
+        verify(productCatalogService).listProducts(otherShopOwner, null);
+        verify(saleItemRepository).findAllByShop_IdOrderBySale_SoldAtAsc(200L);
+    }
+
+    @Test
     void procurementRecommendationsPassesOnlyHistoricalFestivalContextToAi() {
         ProductResponse product = new ProductResponse(7L, "Rice", "RICE-1", "Pantry", null, "kg",
                 new BigDecimal("2.50"), new BigDecimal("3.00"), new BigDecimal("5.00"),
