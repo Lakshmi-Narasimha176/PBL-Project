@@ -73,23 +73,24 @@ public class AiClient {
         try {
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 500) {
-                log.warn("AI service returned HTTP {} at {}", response.statusCode(), request.uri());
+            int status = response.statusCode();
+            if (status >= 400) {
+                log.warn("AI request failed method={} path={} status={} component=fastapi",
+                        request.method(), request.uri().getPath(), status);
+            }
+            if (status >= 500) {
                 throw new AiIntegrationException("The AI service is unavailable.");
             }
-            if (response.statusCode() == 401 || response.statusCode() == 403) {
-                log.warn("AI service authentication failed (HTTP {}) at {}", response.statusCode(), request.uri());
+            if (status == 401 || status == 403) {
                 throw new AiIntegrationException(
                         "The AI service rejected authentication (verify AI_SERVICE_TOKEN matches between Spring Boot and FastAPI).");
             }
-            if (response.statusCode() == 422) {
+            if (status == 422) {
                 String detail = response.body();
-                log.warn("AI service validation failure (HTTP 422) at {}: {}", request.uri(), detail);
                 throw new AiIntegrationException(
                         "The AI service rejected the analytical request (validation error). Detail: " + detail);
             }
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("AI service unexpected status {} at {}: {}", response.statusCode(), request.uri(), response.body());
+            if (status < 200 || status >= 300) {
                 throw new AiIntegrationException("The AI service rejected the analytical request.");
             }
             return objectMapper.readValue(response.body(), responseType);

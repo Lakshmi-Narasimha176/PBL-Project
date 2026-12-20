@@ -54,6 +54,49 @@ class AiContractTest {
         }
     }
 
+    @Test
+    void procurementRecommendationRetainsNewsProvenance() throws Exception {
+        AiDtos.ProcurementRecommendation recommendation = objectMapper.readValue("""
+                {"product_id": 7, "news_signals": [{
+                  "headline": "Karnataka onion supply disruption",
+                  "url": "https://example.org/onion", "source": "PIB",
+                  "published_at": "2026-12-14T10:00:00Z", "retrieved_at": "2026-12-15T10:00:00Z",
+                  "category": "supply_disruption", "region": "Karnataka",
+                  "relevance_score": 0.9, "local_match": true
+                }]}
+                """, AiDtos.ProcurementRecommendation.class);
+        assertEquals("https://example.org/onion", recommendation.newsSignals().getFirst().url());
+        assertTrue(recommendation.newsSignals().getFirst().localMatch());
+    }
+
+    @Test
+    void procurementResponsePreservesOpportunityEvidenceAndLimitations() {
+        respondWith(200, """
+                {
+                  "analyzed_at": "2026-12-15T10:00:00Z",
+                  "recommendations": [{
+                    "product_id": 7, "suggested_quantity": 5,
+                    "opportunity": {
+                      "status": "review", "confidence": "low",
+                      "reported_regions": ["Karnataka"], "producing_regions": ["Karnataka"],
+                      "local_observed_change_percent": null, "estimated_transmission_days": null,
+                      "stock_coverage_days": 2, "supplier_lead_days": 3,
+                      "evidence": ["PIB: possible crop shortage"],
+                      "limitations": ["Local observations are insufficient."]
+                    }
+                  }]
+                }
+                """, "/api/v1/ai/procurement-recommendations");
+        var response = client.post("/api/v1/ai/procurement-recommendations",
+                Map.of("products", List.of()), AiDtos.ProcurementRecommendationsResponse.class);
+        var opportunity = response.recommendations().getFirst().opportunity();
+        assertEquals("review", opportunity.status());
+        assertEquals("low", opportunity.confidence());
+        assertEquals(List.of("Karnataka"), opportunity.producingRegions());
+        assertEquals(List.of("PIB: possible crop shortage"), opportunity.evidence());
+        assertEquals(List.of("Local observations are insufficient."), opportunity.limitations());
+    }
+
     // -----------------------------------------------------------------------
     // InventoryInsightsResponse deserialization
     // -----------------------------------------------------------------------

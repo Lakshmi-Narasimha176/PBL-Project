@@ -31,6 +31,29 @@ Forecast accuracy alone does not establish good purchasing decisions. For a pair
 
 The code tests cover quote selection/capacity, lead-time choice, budget limits, festival uplift, expiry cost, and forecast metadata. These are software behavior checks, not field evidence that purchase quantities are commercially optimal.
 
-## Market-price data is a separate evidence stream
+## Repeatable festival recommendation check
 
-The local retailer demand runner evaluates demand quantities only. It does not make or validate future market-price predictions. Market observations are used for current-price context and historical/anomaly analysis. No local market or retailer accuracy claim is supported by the checked-in header-only template.
+For a repeatable, offline holdout calculation, prepare an `events.csv` with one row per event occurrence and product, including control products:
+
+```text
+shop_id,event_key,occurrence_id,product_id,start_date,end_date,is_control
+shop-a,deepavali,2024,product-rice,2024-11-01,2024-11-01,false
+shop-a,deepavali,2024,control-water,2024-11-01,2024-11-01,true
+```
+
+Use stable pseudonymous IDs, mark products not linked to the event as controls, and preserve the owner-confirmed event dates and data authorization in the study log. Run the evaluator against the daily-sales CSV above:
+
+```powershell
+cd ai-service
+py -3.12 -m scripts.validate_festival_demand C:\path\to\anonymized-sales.csv C:\path\to\events.csv --output C:\path\to\festival-scores.csv
+```
+
+The script uses available same-weekday sales from the prior four weeks as the baseline, excludes stockout-censored dates, and only scores an occurrence after two earlier usable occurrences. `INSUFFICIENT_HISTORY` means there is no support for a stable relationship. `REVIEW_MISLEADING_CORRELATION` flags a linked product's increase when a control product also rises by the default 20% threshold in the same event window. These are screening signals, not causal estimates; inspect each occurrence, seasonality, stock availability and procurement outcome before changing buying behavior. The automated test data is synthetic and is labelled as such; it must never be reported as shop evidence.
+
+For an authorized participating shop, use the same authenticated shop account that owns the sales history and products. Preserve event identity consistently across at least two completed prior occurrences: event name, state, city, local start/end dates, and product IDs. Use a separate event record for each occurrence and configure the upcoming event with the same identity and affected products. Record the event's source/revision, whether its date is tentative, and the owner's confirmation in the study log; do not convert tentative dates to confirmed dates in the study data.
+
+Read each occurrence from `GET /api/v1/festival-events`, then request `GET /api/v1/festival-events/{eventId}/analysis` for the upcoming event. Save the JSON response with a pseudonymous study ID, extraction timestamp, event source, and the sales coverage period. The endpoint is shop-authenticated and compares each linked product's observed historical event-period quantity with its preceding 28-day daily baseline. It returns per-product direction, percent change, matched occurrence count, confidence, and insufficiency status. A product without two usable prior occurrences and non-zero baseline sales must remain `INSUFFICIENT_HISTORY`; do not impute an uplift.
+
+Before treating an increase as repeatable, inspect the same shop-product daily rows from the CSV template around every occurrence. Report each occurrence separately and inspect weekday, season, stockout/availability, pre-event stocking, and post-event effects. Include a misleading-correlation control product or period expected to remain unchanged; if its sales rise similarly, do not attribute the movement to the festival. The production endpoint currently does not adjust its 28-day baseline for weekday/seasonality or censored availability, so this manual holdout review is required. Keep the forecast or event result blinded from purchase staff until their actual procurement decision is recorded when feasible.
+
+For a held-out evaluation, reserve the latest complete occurrence before analyzing, calculate expected demand using earlier occurrences only, and compare it with that held-out event's available-day sales and the same weekday/season-matched non-event baseline. Preserve stockout days separately and report event-level errors, number of occurrences, available-day coverage, and per-product outcomes. Use no pooled score to hide a weak shop or product. This workflow is repeatable with authorized shop records, but no anonymized shop dataset is currently included, so no field result is claimed.

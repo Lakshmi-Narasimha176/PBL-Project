@@ -6,6 +6,7 @@ import com.smartstock.desktop.api.ProductInfo;
 import com.smartstock.desktop.api.SaleInfo;
 import com.smartstock.desktop.api.SaleRequest;
 import com.smartstock.desktop.api.SalesPage;
+import com.smartstock.desktop.api.SaleReturnInfo;
 import com.smartstock.desktop.billing.model.BillingTotals;
 import com.smartstock.desktop.billing.model.CartItem;
 import com.smartstock.desktop.billing.model.Invoice;
@@ -1288,10 +1289,12 @@ public final class BillingView extends VBox {
                 new Label("Showing " + sales.size() + " of " + page.totalElements() + " sales. Use page controls in follow-up if more history is needed.")));
         ButtonType selectSale = new ButtonType("Confirm selected sale", ButtonBar.ButtonData.OK_DONE);
         ButtonType noSale = new ButtonType("No matching sale; allow retry", ButtonBar.ButtonData.OTHER);
+        ButtonType returnsButton = new ButtonType("Returns & refunds", ButtonBar.ButtonData.OTHER);
         ButtonType previousPage = new ButtonType("Previous page", ButtonBar.ButtonData.LEFT);
         ButtonType nextPage = new ButtonType("Next page", ButtonBar.ButtonData.RIGHT);
         dialog.getDialogPane().getButtonTypes().addAll(selectSale,
                 saleOutcomeUncertain && page.number() + 1 >= page.totalPages() ? noSale : ButtonType.CLOSE);
+        dialog.getDialogPane().getButtonTypes().add(returnsButton);
         if (page.number() > 0) dialog.getDialogPane().getButtonTypes().add(previousPage);
         if (page.number() + 1 < page.totalPages()) dialog.getDialogPane().getButtonTypes().add(nextPage);
         dialog.showAndWait().ifPresent(result -> {
@@ -1302,6 +1305,10 @@ public final class BillingView extends VBox {
                             if (error != null) showStatus(apiMessage(error), true);
                             else presentSalesHistory(loaded);
                         }));
+            } else if (result == returnsButton) {
+                SaleInfo sale=selector.getValue();
+                if(sale==null){showStatus("Select a saved sale to manage its returns.",true);return;}
+                showReturnDialog(sale);
             } else if (result == selectSale) {
                 SaleInfo sale = selector.getValue();
                 if (sale == null) { showStatus("Select a sale to confirm.", true); return; }
@@ -1339,6 +1346,42 @@ public final class BillingView extends VBox {
                 showStatus("History reviewed; no matching sale selected. The cart is available for a new attempt.", false);
             }
         });
+    }
+
+    private void showReturnDialog(SaleInfo sale) {
+        if(backendApi==null){showStatus("Returns require an authenticated SmartStock session.",true);return;}
+        ComboBox<SaleInfo.Item> saleLine=new ComboBox<>(FXCollections.observableArrayList(sale.items().stream()
+                .filter(item->item.saleItemId()!=null&&item.saleItemId()>0).toList()));
+        saleLine.setMaxWidth(Double.MAX_VALUE);
+        saleLine.setCellFactory(list->new javafx.scene.control.ListCell<>(){@Override protected void updateItem(SaleInfo.Item item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:item.productName()+" · sold "+item.quantity()+" "+item.unit());}});
+        saleLine.setButtonCell(new javafx.scene.control.ListCell<>(){@Override protected void updateItem(SaleInfo.Item item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?"Choose a sale line":item.productName()+" · "+item.quantity()+" "+item.unit());}});
+        if(!saleLine.getItems().isEmpty())saleLine.getSelectionModel().selectFirst();
+        TextField quantity=new TextField("1"); quantity.setPromptText("Return quantity");
+        TextField reason=new TextField(); reason.setPromptText("Return reason");
+        TextField restock=new TextField("1"); restock.setPromptText("Restock quantity; use 0 for quarantine");
+        ComboBox<String> quarantineReason=new ComboBox<>(FXCollections.observableArrayList("DAMAGED","EXPIRED","NON_SALEABLE"));quarantineReason.getSelectionModel().selectFirst();
+        ComboBox<String> refundMethod=new ComboBox<>(FXCollections.observableArrayList("CASH","UPI","CARD","OTHER"));refundMethod.getSelectionModel().selectFirst();
+        TextField reference=new TextField();reference.setPromptText("Refund payment reference (optional)");
+        ListView<SaleReturnInfo> history=new ListView<>();history.setPrefHeight(130);
+        history.setCellFactory(list->new ListCell<>(){@Override protected void updateItem(SaleReturnInfo item,boolean empty){super.updateItem(item,empty);setText(empty||item==null?null:"Return #"+item.id()+" · "+item.status()+" · "+item.reason()+(item.items()==null?"":item.items().stream().flatMap(line->line.allocations()==null?java.util.stream.Stream.empty():line.allocations().stream()).map(a->" · "+a.quantity()+" "+a.disposition()+" "+(a.unitCost()==null?"unknown cost":"cost "+formatCurrency(a.unitCost()))).reduce("",String::concat))+(item.refund()==null?"":" · refund "+formatCurrency(item.refund().amount())+" "+item.refund().status()));}});
+        Label status=new Label("Loading return history…");status.setWrapText(true);
+        Button request=new Button("Request return");Button approve=new Button("Approve selected");Button reject=new Button("Reject selected");Button settle=new Button("Settle selected refund");Button fail=new Button("Record refund failure");
+        VBox content=new VBox(8,new Label("Sale #"+sale.id()+" — original bill totals and source allocations remain unchanged."),saleLine,quantity,reason,
+                new HBox(8,new Label("Restock eligible quantity"),restock),new HBox(8,new Label("Quarantine reason"),quarantineReason),refundMethod,reference,new HBox(8,request,approve,reject,settle,fail),status,history);
+        Dialog<Void> dialog=new Dialog<>();dialog.setTitle("Returns and refunds · Sale #"+sale.id());dialog.getDialogPane().setContent(content);dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);dialog.getDialogPane().setPrefWidth(650);
+        Runnable refresh=()->backendApi.listSaleReturns(sale.id()).whenComplete((rows,error)->Platform.runLater(()->{if(error!=null){status.setText("Could not load return history. "+apiMessage(error));return;}history.getItems().setAll(rows);status.setText(rows.isEmpty()?"No return requests are recorded for this sale.":"Requests reserve sold quantities. Approval restores only eligible original batches; unknown or expired lots remain quarantined.");}));
+        request.setOnAction(event->{SaleInfo.Item selected=saleLine.getValue();try{if(selected==null||reason.getText().isBlank())throw new IllegalArgumentException();BigDecimal qty=new BigDecimal(quantity.getText());if(qty.signum()<=0||qty.compareTo(selected.quantity())>0)throw new IllegalArgumentException();status.setText("Submitting return request…");backendApi.requestSaleReturn(sale.id(),new com.smartstock.desktop.api.SaleReturnRequest(reason.getText().trim(),List.of(new com.smartstock.desktop.api.SaleReturnRequest.Item(selected.saleItemId(),qty))),java.util.UUID.randomUUID().toString()).whenComplete((saved,error)->Platform.runLater(()->{status.setText(error==null?"Return #"+saved.id()+" recorded and awaiting review.":apiMessage(error));refresh.run();}));}catch(RuntimeException invalid){status.setText("Choose a sale line, enter a positive quantity no greater than sold, and provide a reason.");}});
+        approve.setOnAction(event->{SaleReturnInfo selected=history.getSelectionModel().getSelectedItem();if(selected==null||!"PENDING".equals(selected.status())){status.setText("Choose a pending return request.");return;}try{if(selected.items().size()!=1)throw new IllegalArgumentException();SaleReturnInfo.Item line=selected.items().getFirst();BigDecimal restockQty=new BigDecimal(restock.getText());if(restockQty.signum()<0||restockQty.compareTo(line.requestedQuantity())>0)throw new IllegalArgumentException();var body=new com.smartstock.desktop.api.SaleReturnApproval(refundMethod.getValue(),List.of(new com.smartstock.desktop.api.SaleReturnApproval.Item(line.saleItemId(),line.requestedQuantity(),restockQty,quarantineReason.getValue())));status.setText("Approving return…");backendApi.approveSaleReturn(selected.id(),body,java.util.UUID.randomUUID().toString()).whenComplete((saved,error)->Platform.runLater(()->{status.setText(error==null?"Return approved; refund "+formatCurrency(saved.refund().amount())+" is pending settlement.":apiMessage(error));refresh.run();}));}catch(RuntimeException invalid){status.setText("This action supports one item per request; enter a valid restock quantity (0 quarantines all returned items).");}});
+        reject.setOnAction(event->{SaleReturnInfo selected=history.getSelectionModel().getSelectedItem();if(selected==null||!"PENDING".equals(selected.status())){status.setText("Choose a pending return request.");return;}backendApi.rejectSaleReturn(selected.id(),"Owner rejected after inspection").whenComplete((saved,error)->Platform.runLater(()->{status.setText(error==null?"Return rejected; no stock or refund was posted.":apiMessage(error));refresh.run();}));});
+        settle.setOnAction(event->{SaleReturnInfo selected=history.getSelectionModel().getSelectedItem();if(selected==null||selected.refund()==null||!"PENDING".equals(selected.refund().status())){status.setText("Choose a return with a pending refund.");return;}backendApi.settleSaleRefund(selected.refund().id(),reference.getText().trim(),java.util.UUID.randomUUID().toString()).whenComplete((saved,error)->Platform.runLater(()->{status.setText(error==null?"Refund #"+saved.id()+" marked settled.":apiMessage(error));refresh.run();}));});
+        fail.setOnAction(event->{
+            SaleReturnInfo selected=history.getSelectionModel().getSelectedItem();
+            if(selected==null||selected.refund()==null||!"PENDING".equals(selected.refund().status())){status.setText("Choose a return with a pending refund.");return;}
+            TextInputDialog why=new TextInputDialog();why.setTitle("Record refund failure");why.setHeaderText("Keep the refund transaction auditable");why.setContentText("Reason:");
+            why.showAndWait().filter(value->!value.isBlank()).ifPresent(value->backendApi.failSaleRefund(selected.refund().id(),value.trim())
+                    .whenComplete((saved,error)->Platform.runLater(()->{status.setText(error==null?"Refund #"+saved.id()+" marked failed.":apiMessage(error));refresh.run();})));
+        });
+        refresh.run();dialog.showAndWait();
     }
 
     private static String saleSummary(SaleInfo sale) {

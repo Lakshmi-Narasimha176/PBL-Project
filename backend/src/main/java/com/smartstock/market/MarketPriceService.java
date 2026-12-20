@@ -23,19 +23,28 @@ public class MarketPriceService {
     private final ShopOwnerRepository owners;
     private final String dataGovApiKey;
     private final org.springframework.web.client.RestClient dataGov;
+    private String resourceId;
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
         this.prices = prices;
         this.owners = owners;
         this.dataGovApiKey = dataGovApiKey;
+        this.resourceId = "9ef84268-d588-465a-a308-a864a43d0070";
         this.dataGov = org.springframework.web.client.RestClient.builder()
                 .baseUrl(dataGovBaseUrl)
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
+    public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners, String apiKey, String baseUrl, String resourceId) {
+        this(prices, owners, apiKey, baseUrl);
+        this.resourceId = resourceId == null || resourceId.isBlank() ? "9ef84268-d588-465a-a308-a864a43d0070" : resourceId.trim();
+    }
+
     public boolean isDataGovConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
     @Transactional
+    public boolean agmarknetConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
+
     public int syncAgmarknet(ShopOwnerPrincipal owner, String state, String district, String commodity) {
         if (dataGovApiKey == null || dataGovApiKey.isBlank()) throw new IllegalStateException("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.");
         if (state==null||state.isBlank()||district==null||district.isBlank()||commodity==null||commodity.isBlank())
@@ -94,7 +103,7 @@ public class MarketPriceService {
     private java.util.Map<String, Object> fetchAgmarknetPage(String state, String district, String commodity, int limit, int offset) {
         for (int attempt = 0; ; attempt++) {
             try {
-                return dataGov.get().uri(uri -> uri.path("/resource/9ef84268-d588-465a-a308-a864a43d0070")
+                return dataGov.get().uri(uri -> uri.path("/resource/" + resourceId)
                         .queryParam("api-key", dataGovApiKey).queryParam("format", "json")
                         .queryParam("limit", limit).queryParam("offset", offset)
                         .queryParam("filters[state]", state).queryParam("filters[district]", district)

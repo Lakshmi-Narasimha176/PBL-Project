@@ -11,6 +11,14 @@ describe('AiInsightsPage', () => {
     const product = { id: 5, name: 'Tomato', sku: 'TOM', category: 'Produce', marketCommodity: 'Tomato', unit: 'kg',
       purchasePrice: 20, sellingPrice: 28, lowStockThreshold: 4, active: true, currentStock: 3, lowStock: true };
     const recommendation = { product_id: 5, recommendation_type: 'replenish', current_stock: 3, forecast_demand: 12,
+      opportunity: { status: 'review', confidence: 'low', reported_regions: ['Karnataka'],
+        producing_regions: ['Karnataka'], local_observed_change_percent: null, estimated_transmission_days: null,
+        stock_coverage_days: 5, supplier_lead_days: 2,
+        evidence: ['PIB (2026-12-12): Karnataka tomato supply disrupted'],
+        limitations: ['Recent comparable local observations are insufficient.'] },
+      news_signals: [{ headline: 'Karnataka tomato supply disrupted', url: 'https://example.org/tomato',
+        source: 'PIB', published_at: '2026-12-12T10:00:00Z', retrieved_at: '2026-12-13T10:00:00Z',
+        category: 'supply_disruption', region: 'Karnataka', relevance_score: 0.9, local_match: true }],
       suggested_quantity: 9, reason: 'Stock may not cover forecast demand; local market prices are rising.', confidence: 'medium',
       data_sufficiency: 'sufficient', model_or_rule: 'adaptive forecast', expected_cost: 180, stock_coverage_days: 5,
       capi_objective_value: 10, suggested_market: 'KR Market', suggested_supplier_id: 8, suggested_supplier: 'Fresh Farms',
@@ -42,6 +50,13 @@ describe('AiInsightsPage', () => {
     render(<MemoryRouter><AiInsightsPage /></MemoryRouter>);
 
     expect(await screen.findByText('Stock may not cover forecast demand; local market prices are rising.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Karnataka tomato supply disrupted' })).toHaveAttribute('href', 'https://example.org/tomato');
+    const opportunity = screen.getByText('Purchasing opportunity · review · low confidence');
+    fireEvent.click(opportunity);
+    expect(opportunity.parentElement).toHaveAttribute('open');
+    expect(opportunity.parentElement).toHaveTextContent('Review only. The suggested quantity remains based on the existing purchasing calculation.');
+    expect(opportunity.parentElement).toHaveTextContent('PIB (2026-12-12): Karnataka tomato supply disrupted');
+    expect(opportunity.parentElement).toHaveTextContent('Recent comparable local observations are insufficient.');
     expect(screen.getByText('Suggested supplier').parentElement).toHaveTextContent(/Fresh Farms · ₹20\.00 \/ kg · 2 day lead time/);
     expect(screen.getByText(/Deepavali: 2026-12-20 to 2026-12-21/)).toBeInTheDocument();
     const marketHistory = screen.getByText('Observed market history (not a price forecast):').parentElement;
@@ -58,6 +73,7 @@ describe('AiInsightsPage', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST'
       && String(init.body).includes('"availableBudget":500'))).toBe(true));
     const request = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/ai/procurement-recommendations') && init?.method === 'POST').at(-1);
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe('Bearer token');
     expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ leadTimeDays: 3, horizonDays: 14, availableBudget: 500, marketArea: 'KR Market' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh insights' }));
@@ -82,5 +98,34 @@ describe('AiInsightsPage', () => {
     }));
     render(<MemoryRouter><AiInsightsPage /></MemoryRouter>);
     expect(await screen.findAllByText('AI service is temporarily unavailable.')).toHaveLength(2);
+  });
+
+  it('identifies a forbidden secondary market-history request while procurement succeeds', async () => {
+    sessionStorage.setItem('smartstock.accessToken', 'do-not-log-this-token');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const product = { id: 5, name: 'Tomato', sku: 'TOM', marketCommodity: 'Tomato', unit: 'kg' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/products')) return { ok: true, status: 200, json: async () => [product] } as Response;
+      if (url.endsWith('/shop-profile')) return { ok: true, status: 200, json: async () => ({ city: 'Bengaluru' }) } as Response;
+      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [] } as Response;
+      if (url.endsWith('/ai/inventory-insights')) return { ok: true, status: 200, json: async () => ({ risks: [] }) } as Response;
+      if (url.includes('/ai/procurement-recommendations')) return { ok: true, status: 200, json: async () => ({ recommendations: [{
+        product_id: 5, recommendation_type: 'replenish', current_stock: 1, forecast_demand: 5,
+        suggested_quantity: 4, reason: 'Procurement analysis succeeded.', confidence: 'medium',
+        data_sufficiency: 'sufficient', model_or_rule: 'threshold',
+      }] }) } as Response;
+      if (url.includes('/market-prices?')) return { ok: false, status: 403, json: async () => ({ detail: 'Forbidden' }) } as Response;
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<MemoryRouter><AiInsightsPage /></MemoryRouter>);
+
+    expect(await screen.findByText('Procurement analysis succeeded.')).toBeInTheDocument();
+    expect(await screen.findByText('Some product market histories could not be loaded.')).toBeInTheDocument();
+    expect(warning).toHaveBeenCalledWith('[SmartStock API] request failed', {
+      method: 'GET', path: '/market-prices', status: 403, failureComponent: 'browser-api-response',
+    });
+    expect(JSON.stringify(warning.mock.calls)).not.toContain('do-not-log-this-token');
   });
 });

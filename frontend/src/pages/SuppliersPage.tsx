@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createSupplier, getSupplierPurchases, getSuppliers, setSupplierActive, updateSupplier,
   createSupplierQuote, getProducts, getSupplierQuotes,
   type Product, type Supplier, type SupplierQuote, type SupplierQuoteRequest, type SupplierRequest } from '../api/client';
+import { localDateString } from '../utils/localDate';
 
 const emptyRequest: SupplierRequest = { name: '', contactPerson: '', phoneNumber: '', emailAddress: '',
   fullAddress: '', city: '', state: '', pinCode: '', productsSupplied: '', paymentTerms: '', additionalNotes: '', active: true };
@@ -20,7 +21,7 @@ export function SuppliersPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [quoteSuppliers, setQuoteSuppliers] = useState<Supplier[]>([]);
   const [quotes, setQuotes] = useState<SupplierQuote[]>([]);
-  const [quoteDraft, setQuoteDraft] = useState({ supplierId: '', productId: '', unitPrice: '', availableQuantity: '', leadTimeDays: '', quoteDate: new Date().toISOString().slice(0, 10), validUntil: '' });
+  const [quoteDraft, setQuoteDraft] = useState({ supplierId: '', productId: '', unitPrice: '', availableQuantity: '', leadTimeDays: '', quoteDate: localDateString(), validUntil: '' });
 
   async function load() {
     const controller = new AbortController();
@@ -126,7 +127,7 @@ export function SuppliersPage() {
         <label>Valid until (optional)<input type="date" min={quoteDraft.quoteDate} value={quoteDraft.validUntil} onChange={e=>setQuoteDraft({...quoteDraft,validUntil:e.target.value})}/></label>
         <div className="field-wide"><button className="button button-primary" disabled={!quoteSuppliers.length||!products.length}>Save quote</button></div>
       </form>
-      {!quotes.length?<p className="empty-state">No supplier quotes saved yet.</p>:<div className="table-scroll"><table><thead><tr><th>Product</th><th>Supplier</th><th>Unit price</th><th>Availability</th><th>Lead</th><th>Quote / expiry</th><th>Delivery history</th><th>Status</th></tr></thead><tbody>{quotes.map(q=><tr key={q.id}><td>{q.productName} ({q.unit})</td><td>{q.supplierName}</td><td>{q.unitPrice.toFixed(2)}</td><td>{q.availableQuantity}</td><td>{q.leadTimeDays} days</td><td>{q.quoteDate}<small>{q.validUntil?`Valid to ${q.validUntil}`:'No expiry supplied'}</small></td><td>{q.completeDeliveryRate===null?'Insufficient history':`${q.completeDeliveryRate}% (${q.reliabilitySampleSize} orders)`}</td><td>{q.stale?'Stale':q.supplierActive?'Current':'Inactive supplier'}</td></tr>)}</tbody></table></div>}
+      {!quotes.length?<p className="empty-state">No supplier quotes saved yet.</p>:<div className="table-scroll"><table><thead><tr><th>Product</th><th>Supplier</th><th>Unit price</th><th>Availability</th><th>Quoted lead</th><th>Quote / expiry</th><th>Delivery history</th><th>Status</th></tr></thead><tbody>{quotes.map(q=><tr key={q.id}><td>{q.productName} ({q.unit})</td><td>{q.supplierName}</td><td>{q.unitPrice.toFixed(2)}</td><td>{q.availableQuantity}</td><td>{q.leadTimeDays} days</td><td>{q.quoteDate}<small>{q.validUntil?`Valid to ${q.validUntil}`:'No expiry supplied'}</small></td><td>{q.averageActualDeliveryDays===null?'No tracked completed deliveries':`${q.averageActualDeliveryDays.toFixed(1)} days average (${q.deliveryDurationSampleSize} order(s))`}{q.completeDeliveryRate===null?<small>Completion rate: insufficient history</small>:<small>Complete receipt rate: {q.completeDeliveryRate}% of {q.reliabilitySampleSize} terminal orders; on-time history is not available.</small>}</td><td>{q.stale?'Stale':q.supplierActive?'Current':'Inactive supplier'}</td></tr>)}</tbody></table></div>}
       <p className="field-hint">Reliability is based on complete receipts versus partial/cancelled terminal purchases, only after five outcomes; purchase data cannot verify on-time delivery.</p>
     </section>
     {historyId && history && <section className="panel"><div className="section-heading"><h2>Purchase history</h2><button className="text-button" type="button" onClick={() => setHistoryId(null)}>Close</button></div>

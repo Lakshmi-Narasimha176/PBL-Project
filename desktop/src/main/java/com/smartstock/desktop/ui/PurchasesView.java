@@ -183,12 +183,14 @@ public class PurchasesView extends VBox {
             total.setId("purchase-receive-quantity-" + item.path("id").asLong());
             total.setDisable(!receivable);
             totals.add(total);
-            TextField batchNumber = new TextField();
+            TextField batchNumber = new TextField(item.path("suggestedBatchNumber").asText(""));
             batchNumber.setId("purchase-receive-batch-" + item.path("id").asLong());
             batchNumber.setPromptText("Batch (optional)");
             batchNumber.setDisable(!receivable);
             batchNumbers.add(batchNumber);
             DatePicker expiryDate = new DatePicker();
+            if (!item.path("suggestedExpiryDate").asText("").isBlank())
+                expiryDate.setValue(LocalDate.parse(item.path("suggestedExpiryDate").asText()));
             expiryDate.setId("purchase-receive-expiry-" + item.path("id").asLong());
             expiryDate.setPromptText("Expiry (optional)");
             expiryDate.setDisable(!receivable);

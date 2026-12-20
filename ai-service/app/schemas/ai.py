@@ -14,6 +14,19 @@ class SupplierQuoteContext(BaseModel):
     valid_until: date | None = None
     reliability_score: float | None = Field(default=None, ge=0, le=100)
     reliability_sample_size: int | None = Field(default=None, ge=5)
+    average_actual_delivery_days: float | None = Field(default=None, ge=0)
+    delivery_duration_sample_size: int | None = Field(default=None, ge=1)
+
+
+class MarketPriceObservation(BaseModel):
+    date: date
+    price: float = Field(ge=0)
+
+
+class RegionalMarketObservation(MarketPriceObservation):
+    area: str = Field(min_length=1, max_length=120)
+    market_name: str = Field(min_length=1, max_length=150)
+    source: str = Field(min_length=1, max_length=150)
 
 
 class ProductContext(BaseModel):
@@ -39,6 +52,8 @@ class ProductContext(BaseModel):
     market_area_fallback_reason: str | None = Field(default=None, max_length=500)
     market_name: str | None = Field(default=None, max_length=150)
     market_price_is_stale: bool = False
+    market_price_history: list[MarketPriceObservation] = Field(default_factory=list, max_length=90)
+    regional_market_history: list[RegionalMarketObservation] = Field(default_factory=list, max_length=450)
     supplier_quotes: list[SupplierQuoteContext] = Field(default_factory=list, max_length=100)
     supplier_quote_excluded_count: int = Field(default=0, ge=0)
     expiry_risk_quantity: float = Field(default=0, ge=0)
@@ -127,6 +142,7 @@ class DemandForecastResponse(BaseModel):
 
 
 class ProcurementRecommendationsRequest(BaseModel):
+    news_locality: str | None = Field(default=None, max_length=120)
     products: list[ProductContext] = Field(max_length=500)
     horizon_days: int = Field(default=30, ge=1, le=365)
     available_budget: float | None = Field(default=None, ge=0)
@@ -142,7 +158,34 @@ class FestivalContext(BaseModel):
     product_ids: list[int] = Field(default_factory=list, max_length=100)
 
 
+class NewsSignal(BaseModel):
+    headline: str
+    url: str
+    source: str
+    published_at: str
+    retrieved_at: str
+    category: str
+    region: str
+    relevance_score: float
+    local_match: bool
+
+
+class ProcurementOpportunity(BaseModel):
+    status: Literal["consider_early_purchase", "review", "no_signal"]
+    confidence: Literal["low", "medium"]
+    reported_regions: list[str]
+    producing_regions: list[str] = Field(default_factory=list)
+    local_observed_change_percent: float | None
+    estimated_transmission_days: int | None
+    stock_coverage_days: float | None
+    supplier_lead_days: int | None
+    evidence: list[str]
+    limitations: list[str]
+
+
 class ProcurementRecommendation(BaseModel):
+    opportunity: ProcurementOpportunity | None = None
+    news_signals: list[NewsSignal] = Field(default_factory=list)
     product_id: int
     recommendation_type: Literal[
         "replenish",
@@ -175,6 +218,8 @@ class ProcurementRecommendation(BaseModel):
     forecast_model: str | None = None
     forecast_validation_wape: float | None = None
     forecast_validation_bias: float | None = None
+    supplier_average_actual_delivery_days: float | None = None
+    supplier_delivery_duration_sample_size: int | None = None
 
 
 class ProcurementRecommendationsResponse(BaseModel):
@@ -194,9 +239,9 @@ class MarketPricePoint(BaseModel):
     price_date: date
     source: str = Field(min_length=1, max_length=150)
     source_timestamp: str | None = None
+    price_definition: str = "WHOLESALE_MODAL"
+    currency: str = "INR"
     product_type: Literal["COMMODITY", "PACKAGED"] = "COMMODITY"
-    price_definition: str = Field(default="UNSPECIFIED", max_length=64)
-    currency: str = Field(default="INR", min_length=3, max_length=3)
 
 
 class MarketBulletinInput(BaseModel):
@@ -212,6 +257,7 @@ class MarketIntelligenceRequest(BaseModel):
     observations: list[MarketPricePoint] = Field(max_length=5000)
     bulletins: list[MarketBulletinInput] = Field(default_factory=list, max_length=500)
     festivals: list[FestivalContext] = Field(default_factory=list, max_length=100)
+    horizon_days: int = Field(default=14, ge=3, le=60)
 
 
 class UnusualPriceMovement(BaseModel):

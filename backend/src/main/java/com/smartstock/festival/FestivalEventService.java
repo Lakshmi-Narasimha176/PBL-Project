@@ -54,8 +54,7 @@ public class FestivalEventService {
     public List<FestivalEventResponse> list(ShopOwnerPrincipal owner) {
         requireOwner(owner);
         List<FestivalEvent> result = events.findAllByShop_IdOrderByStartDateAsc(owner.shopId());
-        List<com.smartstock.entities.Product> catalog = products.findAllByShop_IdOrderByNameAsc(owner.shopId());
-        return result.stream().map(event -> response(event, catalog)).toList();
+        return result.stream().map(FestivalEventResponse::from).toList();
     }
 
     @Transactional
@@ -70,7 +69,7 @@ public class FestivalEventService {
                 cleanOptional(request.state()), cleanOptional(request.city()), request.startDate(), request.endDate(),
                 normalizedProductIds(request.productIds())));
         publishDemandNotifications(owner, saved);
-        return response(saved, products.findAllByShop_IdOrderByNameAsc(owner.shopId()));
+        return FestivalEventResponse.from(saved);
     }
 
     @Transactional
@@ -80,9 +79,10 @@ public class FestivalEventService {
         if (notifications != null) notifications.resolveFestivalEvent(owner.shopId(), eventId);
         event.update(clean(request.eventName()), cleanOptional(request.state()), cleanOptional(request.city()),
                 request.startDate(), request.endDate(), normalizedProductIds(request.productIds()));
+        event.markManuallyManaged();
         FestivalEvent saved = events.save(event);
         publishDemandNotifications(owner, saved);
-        return response(saved, products.findAllByShop_IdOrderByNameAsc(owner.shopId()));
+        return FestivalEventResponse.from(saved);
     }
 
     @Transactional
@@ -247,16 +247,6 @@ public class FestivalEventService {
         return events.findByShop_IdAndId(owner.shopId(), id).orElseThrow(FestivalEventNotFoundException::new);
     }
 
-    private FestivalEventResponse response(FestivalEvent event, List<com.smartstock.entities.Product> catalog) {
-        List<Long> suggestions = event.getProductIds().isEmpty() && event.getSourceName() != null
-                ? FestivalProductMatcher.suggestions(event.getEventName(), catalog) : List.of();
-        return new FestivalEventResponse(event.getId(), event.getEventName(), event.getState(), event.getCity(),
-                event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
-                event.getSourceName(), event.getSourceName() != null && event.getProductIds().isEmpty(), suggestions,
-                event.getRegionalName(), event.getSourceRevision(), event.getSourceStartDate(), event.getSourceEndDate(),
-                event.getDateStatus(), event.isDateTentative(), event.getDateScope(), event.getCalendarDateNotes());
-    }
-
     private static void requireOwner(ShopOwnerPrincipal owner) {
         if (owner == null || owner.shopId() == null || owner.ownerId() == null) {
             throw new InvalidFestivalEventException("An authenticated shop is required.");
@@ -277,16 +267,11 @@ public class FestivalEventService {
     public record FestivalEventRequest(String eventName, String state, String city,
             LocalDate startDate, LocalDate endDate, List<Long> productIds) { }
     public record FestivalEventResponse(Long id, String eventName, String state, String city,
-            LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
-            boolean requiresProductReview, List<Long> suggestedProductIds, String regionalName,
-            String sourceRevision, LocalDate sourceStartDate, LocalDate sourceEndDate,
-            String dateStatus, boolean dateTentative, String dateScope, String calendarDateNotes) {
-        public FestivalEventResponse(Long id, String eventName, String state, String city,
-                LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
-                boolean requiresProductReview, List<Long> suggestedProductIds) {
-            this(id, eventName, state, city, startDate, endDate, productIds, sourceName,
-                    requiresProductReview, suggestedProductIds, null, null, null, null,
-                    "OWNER_ENTERED", false, "SHOP_LOCAL", null);
+            LocalDate startDate, LocalDate endDate, List<Long> productIds, boolean automaticallyImported) {
+        static FestivalEventResponse from(FestivalEvent event) {
+            return new FestivalEventResponse(event.getId(), event.getEventName(), event.getState(), event.getCity(),
+                    event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
+                    event.getNotes() != null && event.getNotes().startsWith("AUTO_SOURCE:"));
         }
     }
     public record ProductDemandSignal(Long productId, String productName, BigDecimal normalDailyQuantity,

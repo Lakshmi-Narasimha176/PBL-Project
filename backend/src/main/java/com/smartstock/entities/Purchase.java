@@ -42,6 +42,12 @@ public class Purchase {
     @Column(name = "purchased_at", nullable = false, columnDefinition = "TIMESTAMP(6)")
     private Instant purchasedAt;
 
+    @Column(name = "ordered_at", columnDefinition = "TIMESTAMP(6)")
+    private Instant orderedAt;
+
+    @Column(name = "received_at", columnDefinition = "TIMESTAMP(6)")
+    private Instant receivedAt;
+
     @NotNull
     @DecimalMin("0.0000")
     @Digits(integer = 15, fraction = 4)
@@ -172,6 +178,7 @@ public class Purchase {
             throw new IllegalStateException("Only a draft purchase can be ordered.");
         }
         status = PurchaseStatus.ORDERED;
+        if (orderedAt == null) orderedAt = Instant.now();
     }
 
     public void markReceived(PurchaseStatus newStatus) {
@@ -182,6 +189,7 @@ public class Purchase {
             throw new IllegalArgumentException("Invalid receiving status.");
         }
         status = newStatus;
+        if (newStatus == PurchaseStatus.RECEIVED && receivedAt == null) receivedAt = Instant.now();
     }
 
     public void cancel() {
@@ -214,6 +222,9 @@ public class Purchase {
     public Instant getPurchasedAt() {
         return purchasedAt;
     }
+
+    public Instant getReceivedAt() { return receivedAt; }
+    public Instant getOrderedAt() { return orderedAt; }
 
     public BigDecimal getTotalAmount() {
         return totalAmount;

@@ -1,4 +1,4 @@
-# SmartStock 2.0 — CAPI AI Integration
+# SmartStock
 
 Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procurement Intelligence (CAPI).
 
@@ -29,15 +29,24 @@ $jwtRng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $jwtRng.GetBytes($jwtBytes)
 $env:SMARTSTOCK_JWT_SECRET = [Convert]::ToBase64String($jwtBytes)
 $jwtRng.Dispose()
+$env:SMARTSTOCK_ACCESS_TOKEN_LIFETIME = 'PT8H'
 
 # AI Service Configuration for Java Backend
 $env:AI_SERVICE_URL = 'http://127.0.0.1:8000'
 $env:AI_REQUEST_TIMEOUT = '8s'
-# Set this same randomly generated value in both service terminals.
-$env:AI_SERVICE_TOKEN = '<shared-random-token>'
+# Set the same randomly generated secret in both the backend and AI service environments.
+$env:AI_SERVICE_TOKEN = '<shared-random-secret>'
 ```
 
-The shared token is optional for local development only when it is unset in both services. If FastAPI has a token configured, Spring Boot must send the identical `AI_SERVICE_TOKEN`; a missing or mismatched token is rejected by FastAPI and appears to AI Insights as HTTP 503. The FastAPI health endpoint is public, while `/api/v1/ai/status` requires the shared token when configured.
+In local development, the AI service permits calls without `AI_SERVICE_TOKEN`. When configured, it requires matching `Authorization: Bearer` credentials on `/api/v1/ai/*`. Use a unique secret in deployed environments and set the same value for Spring Boot and FastAPI.
+
+### Automatic festival and procurement refresh
+
+The backend refreshes the shop-scoped India festival calendar daily at 02:20 IST and CAPI procurement recommendations daily at 06:00 IST. Imported festival dates come from the configurable `smartstock.festivals.calendar-url` source (default: `https://api.dharun.dev`); this source documents state filtering, but calculates panchang-based dates at New Delhi and identifies Islamic dates as expected. The app cannot validate a city-specific observance, so imported dates are visibly marked as suggestions for owner review. Product links use source names/tags plus a small explicit association list. Imported events use a neutral 1.0x uplift: CAPI applies an event demand factor only when the shop's own prior event sales support it. See the [provider's festival method and date limitations](https://api.dharun.dev/docs/festivals).
+
+When `DATA_GOV_IN_API_KEY` is configured, the backend attempts to refresh mapped commodities from Data.gov.in's [daily mandi price resource](https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi) at 04:35 IST. The official API key is available to registered portal users; the resource's API access may need to be enabled by Data.gov.in. Set each product's market commodity and each shop's state and city/district for the refresh to run. Without the key, the scheduled importer skips cleanly. `smartstock.market.agmarknet-refresh-cron`, `smartstock.ai.procurement-refresh-cron`, and `smartstock.festivals.refresh-cron` can override these schedules.
+
+CAPI refreshes use the same backend and AI service path as the owner-triggered analysis. Actionable results create tenant-scoped, once-per-day notifications. A delay warning is included when forecast stock coverage is shorter than the selected supplier's lead time; otherwise the notification says that delay impact could not be estimated from available data.
 
 ## Running the Services
 
@@ -106,11 +115,9 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies migrations through V26, including festival event date provenance and owner resolutions, locality market prices and unit/provenance fields, encrypted invoice metadata, shop market-profile fields, supplier quotes, market intelligence evidence and validation tables, lot cost snapshots, sale cost-allocation evidence, and exact COGS. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies all migrations V1–V26, including festival events, locality market prices, encrypted invoice metadata, shop market-profile fields, product-linked festivals, commodity mappings, supplier quotes, market intelligence tables, completed purchase receipt timestamps, and purchase line lot suggestions. Integration tests add uniquely named synthetic records for multiple shops.
 
 The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
-
-Festival calendars refresh daily from Nager.Date (national public holidays and provider-tagged subdivisions matched to the shop state); the Festival workspace also provides a manual refresh. Dates from that provider are public-calendar inputs, not a complete Indian festival directory. Imported events do not affect procurement until products are linked; candidate matches are suggestions for owner review. CAPI procurement recommendations refresh every six hours and create or update deduplicated owner notifications for actionable quantities. These alerts link to recommendations only; purchase drafts still require owner approval, and inventory changes only on recorded receipt.
 
 ## AI Model Capabilities & Limitations
 
@@ -122,7 +129,7 @@ The live FastAPI endpoints currently implement:
 - **Adaptive demand forecast**: aggregates daily observations and compares a trailing-7-day mean, weekly seasonal naive, and linear trend using up to three chronological 7-day validation folds. Stockout-constrained dates inferred from the shop-scoped stock ledger are excluded from fitting and validation. WAPE and signed bias are reported per product. An advanced candidate is selected only with at least a 5% and 0.01 absolute WAPE improvement and no worse absolute bias than the baseline; otherwise the trailing mean is retained.
 - **Procurement recommendations**: uses the threshold gap when uncensored history is insufficient. With sufficient data it estimates lead-time demand and adds a buffer based on selected-model cross-validated RMSE. Recommendations include forecast model identity, confidence, WAPE, and signed bias. Festival-specific uplift is applied after the base forecast and its confidence is preserved. When supplied, budget and purchase price cap the suggested quantity.
 
-Procurement evaluates a weighted cost objective over candidate quantities using lead-time demand, open purchase quantities, configured budget, festival event multipliers, comparable recent market prices, expiry exposure, and confidence. A current supplier-product quote is preferred when available and usable, including price, quantity, lead time, and reliability context; otherwise the system can use a comparable market observation or catalog purchase cost. The adaptive selector has been backtested against FreshRetailNet-50K and improved aggregate WAPE over the trailing-mean baseline in a seeded sample, while per-product results remain mixed. Local Indian small-shop and festival-specific accuracy validation remains pending. See `docs/FINAL_VALIDATION_REPORT.md` and `ai-service/README.md` for the backtest, model-selection rules, and limitations. Purchase receipts create costed lots even when the owner does not enter an expiry date. Dated lots are consumed FEFO; undated lots follow them, and expired lots cannot be sold. Inventory unit cost deducts line discounts and allocates shared charges by net line value; tax is excluded. Sale lines preserve exact lot quantities and costs for COGS. Pre-migration lots without a saved cost and unbatched legacy stock use the catalogue cost at sale time and retain an explicit legacy allocation source. Market-data availability depends on external OGD credentials or manual imports.
+Procurement evaluates a weighted cost objective over candidate quantities using lead-time demand, open purchase quantities, configured budget, festival event multipliers, comparable recent market prices, expiry exposure, and confidence. A current supplier-product quote is preferred when available and usable, including price, quantity, lead time, and reliability context; otherwise the system can use a comparable market observation or catalog purchase cost. The adaptive selector has been backtested against FreshRetailNet-50K and improved aggregate WAPE over the trailing-mean baseline in a seeded sample, while per-product results remain mixed. Local Indian small-shop and festival-specific accuracy validation remains pending. See `docs/FINAL_VALIDATION_REPORT.md` and `ai-service/README.md` for the backtest, model-selection rules, and limitations. Sales consume non-expired tracked batches in FEFO order; expired tracked stock cannot be sold, while quantities without batch records remain legacy unbatched stock. COGS snapshots still use the product's current purchase price rather than lot-specific costs. Market-data availability depends on external OGD credentials or manual imports.
 
 ## Security and Data Isolation
 

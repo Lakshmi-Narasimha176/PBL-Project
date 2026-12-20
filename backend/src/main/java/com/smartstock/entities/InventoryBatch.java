@@ -37,6 +37,7 @@ public class InventoryBatch {
         this.unitCost = unitCost;
     }
     public void addQuantity(java.math.BigDecimal receivedQuantity) { quantity = quantity.add(receivedQuantity); }
+    public void setUnitCost(BigDecimal cost) { this.unitCost = cost; }
     public void removeQuantity(BigDecimal soldQuantity) {
         if (soldQuantity == null || soldQuantity.signum() <= 0 || soldQuantity.compareTo(quantity) > 0) {
             throw new IllegalArgumentException("Batch deduction must be positive and cannot exceed the batch quantity.");
@@ -44,12 +45,10 @@ public class InventoryBatch {
         quantity = quantity.subtract(soldQuantity);
     }
     public Long getId() { return id; }
-    public Long getPurchaseItemId() { return purchaseItemId; }
     public Shop getShop() { return shop; }
     public Product getProduct() { return product; }
     public String getBatchNumber() { return batchNumber; }
     public LocalDate getExpiryDate() { return expiryDate; }
     public BigDecimal getQuantity() { return quantity; }
     public BigDecimal getUnitCost() { return unitCost; }
-    public void setUnitCostIfMissing(BigDecimal cost) { if (unitCost == null) unitCost = cost; }
 }
