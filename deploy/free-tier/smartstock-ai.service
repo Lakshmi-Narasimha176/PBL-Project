@@ -9,7 +9,10 @@ User=smartstock
 Group=smartstock
 WorkingDirectory=/opt/smartstock/ai-service
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/smartstock/ai-service/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Environment=WEB_CONCURRENCY=1
+Environment=AI_MAX_CONCURRENCY=8
+Environment=AI_KEEP_ALIVE_SECONDS=5
+ExecStart=/opt/smartstock/ai-service/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers ${WEB_CONCURRENCY} --limit-concurrency ${AI_MAX_CONCURRENCY} --timeout-keep-alive ${AI_KEEP_ALIVE_SECONDS}
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
