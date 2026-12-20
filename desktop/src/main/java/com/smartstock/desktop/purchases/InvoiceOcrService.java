@@ -52,6 +52,9 @@ public final class InvoiceOcrService {
             try (PDDocument document = Loader.loadPDF(file.toFile())) {
                 if (document.isEncrypted()) throw new IOException("Password-protected PDFs are not supported.");
                 if (document.getNumberOfPages() == 0) throw new IOException("The PDF has no pages.");
+                if (document.getNumberOfPages() > MAX_PDF_PAGES) {
+                    throw new IOException("Invoice PDFs support up to " + MAX_PDF_PAGES + " pages.");
+                }
                 PDFRenderer renderer = new PDFRenderer(document);
                 for (int i = 0; i < Math.min(document.getNumberOfPages(), MAX_PDF_PAGES); i++) {
                     PDRectangle bounds = document.getPage(i).getMediaBox();

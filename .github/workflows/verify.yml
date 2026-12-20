@@ -2,7 +2,7 @@ name: Verify
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, 'integration/**', 'release/**']
   pull_request:
 
 permissions:
@@ -29,6 +29,16 @@ jobs:
       SMARTSTOCK_TEST_DB_USERNAME: ci_test
       SMARTSTOCK_TEST_DB_PASSWORD: ci-test-only
       SPRING_PROFILES_ACTIVE: mysql-test
+      SMARTSTOCK_MYSQL_INTEGRATION: 'true'
+      SMARTSTOCK_MYSQL_MIGRATION_UPGRADE: 'true'
+      SMARTSTOCK_V24_MIGRATION_TESTS: 'true'
+      SMARTSTOCK_RESILIENCE_CONTAINERS: 'true'
+      SMARTSTOCK_AI_LIVE_INTEGRATION: 'true'
+      SMARTSTOCK_TEST_AI_URL: http://127.0.0.1:8010
+      SMARTSTOCK_MIGRATION_TEST_HOST: 127.0.0.1
+      SMARTSTOCK_MIGRATION_TEST_PORT: 3306
+      SMARTSTOCK_MIGRATION_TEST_USERNAME: ci_test
+      SMARTSTOCK_MIGRATION_TEST_PASSWORD: ci-test-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -36,11 +46,23 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - name: Start isolated FastAPI service for backend integration tests
+        run: |
+          python -m pip install -r ai-service/requirements.txt
+          (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service.log 2>&1 &
+          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
       - name: Generate test-only signing key
         shell: bash
         run: |
           echo "SMARTSTOCK_JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
           echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Grant disposable integration user schema privileges
+        run: mysql -h 127.0.0.1 -uroot -pci-root-only -e "GRANT ALL PRIVILEGES ON *.* TO 'ci_test'@'%'; FLUSH PRIVILEGES;"
       - run: mvn -f backend/pom.xml test
 
   ai:

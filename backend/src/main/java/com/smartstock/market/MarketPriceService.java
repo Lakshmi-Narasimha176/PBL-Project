@@ -24,6 +24,7 @@ public class MarketPriceService {
     private final String dataGovApiKey;
     private final org.springframework.web.client.RestClient dataGov;
     private String resourceId;
+    @org.springframework.beans.factory.annotation.Autowired
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
@@ -87,7 +88,8 @@ public class MarketPriceService {
             return stored;
         } catch (org.springframework.web.client.RestClientResponseException error) {
             if (error.getStatusCode().value() == 401 || error.getStatusCode().value() == 403) {
-                throw new IllegalStateException("AGMARKNET rejected access. Verify the API key and confirm that this resource's API is activated.");
+                throw new IllegalStateException("AGMARKNET request failed (HTTP " + error.getStatusCode().value()
+                        + "). Check the Data.gov.in API key and whether this resource API has been activated.");
             }
             if (error.getStatusCode().value() == 404) {
                 throw new IllegalStateException("AGMARKNET resource endpoint was not found; verify DATA_GOV_IN_BASE_URL and resource API activation.");
@@ -95,9 +97,10 @@ public class MarketPriceService {
             if (error.getStatusCode().value() == 429) {
                 throw new IllegalStateException("AGMARKNET rate limit reached. Retry during the next scheduled synchronization.");
             }
-            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
+            throw new IllegalStateException("AGMARKNET request failed (HTTP " + error.getStatusCode().value()
+                    + "). Check the provider status and configured resource ID.");
         } catch(org.springframework.web.client.RestClientException error) {
-            throw new IllegalStateException("AGMARKNET is temporarily unavailable. Manual entry and CSV import remain available.");
+            throw new IllegalStateException("AGMARKNET request failed. Check the provider status and configured resource ID.");
         }
     }
     private java.util.Map<String, Object> fetchAgmarknetPage(String state, String district, String commodity, int limit, int offset) {
