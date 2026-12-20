@@ -212,7 +212,6 @@ class MarketIntelligenceRequest(BaseModel):
     observations: list[MarketPricePoint] = Field(max_length=5000)
     bulletins: list[MarketBulletinInput] = Field(default_factory=list, max_length=500)
     festivals: list[FestivalContext] = Field(default_factory=list, max_length=100)
-    horizon_days: int = Field(default=14, ge=3, le=60)
 
 
 class UnusualPriceMovement(BaseModel):
@@ -230,36 +229,11 @@ class UnusualPriceMovement(BaseModel):
     reason: str
 
 
-class MarketPricePredictionResult(BaseModel):
-    commodity: str
-    market_area: str
-    market_name: str | None = None
-    unit: str
-    current_price: float
-    predicted_price: float
-    predicted_direction: Literal["INCREASE", "DECREASE", "STABLE"]
-    predicted_change_percent: float
-    estimated_days_to_increase: int | None = None
-    expected_increase_date: date | None = None
-    increase_window_summary: str
-    confidence: Literal["high", "medium", "low"]
-    data_sufficiency: Literal["sufficient", "limited", "insufficient"]
-    freshness_hours: int
-    stale: bool
-    latest_price_date: date
-    sources: list[str]
-    evidence: list[str]
-    backtest_directional_accuracy: float | None = None
-    backtest_mae_percent: float | None = None
-    backtest_windows: int = 0
-    accuracy_status: Literal["evaluated_on_history", "unvalidated_insufficient_history"]
-
 
 class MarketIntelligenceResponse(BaseModel):
     analyzed_at: str
     series_analyzed: int
     anomalies: list[UnusualPriceMovement]
-    predictions: list[MarketPricePredictionResult]
 
 
 ProcurementRecommendationsRequest.model_rebuild()

@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Periodically refreshes market prices, commodity matching, supply bulletins, and prediction validations. */
+/** Periodically refreshes market prices, commodity matching, supply bulletins, and anomaly detection. */
 @Component
 public class MarketIntelligenceScheduler {
     private static final Logger log = LoggerFactory.getLogger(MarketIntelligenceScheduler.class);

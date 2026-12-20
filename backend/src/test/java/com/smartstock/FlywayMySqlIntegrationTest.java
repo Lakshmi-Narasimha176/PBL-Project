@@ -39,7 +39,6 @@ class FlywayMySqlIntegrationTest {
             "invoice_documents",
             "supplier_product_quotes",
             "market_bulletins",
-            "market_price_predictions",
             "market_sync_logs",
             "sale_item_cost_allocations",
             "sale_returns",
@@ -58,8 +57,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("28", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 28).mapToObj(String::valueOf).toList(),
+        assertEquals("29", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 29).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -71,7 +70,7 @@ class FlywayMySqlIntegrationTest {
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
                         + "'market_prices', 'invoice_documents', 'supplier_product_quotes', 'market_bulletins', "
-                        + "'market_price_predictions', 'market_sync_logs', 'sale_item_cost_allocations', 'sale_returns', "
+                        + "'market_sync_logs', 'sale_item_cost_allocations', 'sale_returns', "
                         + "'sale_return_items', 'sale_return_batch_allocations', 'refund_transactions', 'quarantined_inventory')",
                 String.class);
 

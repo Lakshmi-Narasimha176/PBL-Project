@@ -15,13 +15,11 @@ import com.smartstock.ai.AiIntegrationException;
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.entities.MarketBulletin;
 import com.smartstock.entities.MarketPrice;
-import com.smartstock.entities.MarketPricePrediction;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.repositories.FestivalEventRepository;
 import com.smartstock.repositories.MarketBulletinRepository;
-import com.smartstock.repositories.MarketPricePredictionRepository;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.MarketSyncLogRepository;
 import com.smartstock.repositories.NotificationRepository;
@@ -54,7 +52,6 @@ class MarketIntelligenceServiceTest {
 
     @Mock private MarketPriceRepository prices;
     @Mock private MarketBulletinRepository bulletins;
-    @Mock private MarketPricePredictionRepository predictions;
     @Mock private MarketSyncLogRepository syncLogs;
     @Mock private ProductRepository products;
     @Mock private ShopOwnerRepository owners;
@@ -134,13 +131,12 @@ class MarketIntelligenceServiceTest {
         when(owners.findAll()).thenReturn(List.of(owner));
         when(prices.save(any(MarketPrice.class))).thenAnswer(inv -> inv.getArgument(0));
         when(bulletins.save(any(MarketBulletin.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(predictions.save(any(MarketPricePrediction.class))).thenAnswer(inv -> inv.getArgument(0));
         when(syncLogs.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(notifications.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         marketPriceService = new MarketPriceService(prices, owners, "test-gov-key", baseUrl);
         intelligenceService = new MarketIntelligenceService(
-                prices, bulletins, predictions, syncLogs, products, owners, festivals, notifications,
+                prices, bulletins, syncLogs, products, owners, festivals, notifications,
                 marketPriceService, aiClient,
                 baseUrl + "/secondary",
                 baseUrl + "/packaged",
@@ -197,40 +193,6 @@ class MarketIntelligenceServiceTest {
         assertEquals("CONFIGURED_NOT_TESTED", statuses.getFirst().status());
         assertEquals("METADATA_ONLY_NOT_A_PRICE_FEED", statuses.getLast().status());
         assertTrue(statuses.getLast().lastDiagnostic().contains("no price observations"));
-    }
-
-    @Test
-    void validatesPendingPredictionsAgainstActualSubsequentMarketPrices() {
-        LocalDate baseDate = LocalDate.now().minusDays(4);
-        MarketPricePrediction pending = new MarketPricePrediction(
-                shop, "Tomato", "Bengaluru", "KR Market", "kg",
-                "INCREASE", new BigDecimal("15.00"),
-                new BigDecimal("30.0000"), new BigDecimal("34.5000"),
-                3, LocalDate.now().minusDays(1), LocalDate.now().plusDays(10),
-                "medium", 2, "data.gov.in AGMARKNET", "Rising trend");
-        ReflectionTestUtils.setField(pending, "createdAt", Instant.now().minusSeconds(4 * 86400L));
-
-        when(predictions.findAllByShop_IdAndValidationStatus(100L, "PENDING")).thenReturn(List.of(pending));
-        when(predictions.findTop50ByShop_IdOrderByCreatedAtDesc(100L)).thenReturn(List.of(pending));
-        MarketPrice observedActual = new MarketPrice(
-                shop, "Tomato", "Bengaluru", "KR Market", new BigDecimal("36.0000"),
-                "kg", LocalDate.now(), "data.gov.in AGMARKNET", Instant.now());
-        when(prices.findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
-                100L, "Tomato", "Bengaluru")).thenReturn(List.of(observedActual));
-        when(prices.findAllByShop_IdOrderByPriceDateDesc(100L)).thenReturn(List.of(observedActual));
-        when(aiClient.post(eq("/api/v1/ai/market-intelligence"), any(), any()))
-                .thenThrow(new AiIntegrationException("AI service down"));
-
-        // Overview must STILL succeed gracefully even while AI service is unavailable, AND validate the outcome!
-        MarketIntelligenceDtos.MarketIntelligenceOverviewResponse overview = intelligenceService.overview(PRINCIPAL);
-
-        assertFalse(overview.aiAnalysisAvailable());
-        assertEquals("VALIDATED_HIT", pending.getValidationStatus());
-        assertEquals(Boolean.TRUE, pending.getDirectionAccurate());
-        assertEquals(new BigDecimal("36.0000"), pending.getActualPrice());
-        assertEquals(1, overview.validationScorecard().validatedCount());
-        assertEquals(1, overview.validationScorecard().hitsCount());
-        assertEquals(new BigDecimal("100.00"), overview.validationScorecard().directionalAccuracyPercent());
     }
 
     @Test
