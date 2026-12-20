@@ -16,7 +16,6 @@ from app.schemas.ai import (
     FestivalContext,
 )
 from app.services.capi import evaluate_capi_objective
-from app.services.market_price import forecast_market_price
 from app.services.news import relevant_news
 from app.services.opportunity import assess_opportunity
 
@@ -586,25 +585,6 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
         if historical_festival_applied and product.festival_confidence == "low":
             confidence = "low"
 
-        market_forecast = forecast_market_price(
-            product.market_price_history,
-            effective_supplier_lead_days if chosen_supplier is not None
-            else product.lead_time_days or request.horizon_days,
-        )
-        if market_forecast["market_price_forecast"] is not None:
-            change = market_forecast["market_price_change_percent"]
-            reason += (f" Directional market-price projection for the next "
-                       f"{effective_supplier_lead_days if chosen_supplier is not None else product.lead_time_days or request.horizon_days} "
-                       f"days is ₹{market_forecast['market_price_forecast']:.4f} per {product.unit} "
-                       f"({change:+.1f}% from the latest observation; {market_forecast['market_price_forecast_confidence']} confidence). "
-                       "This robust trend extrapolation is not accuracy-validated and is not a guaranteed future price.")
-            if market_forecast["market_price_timing"] == "consider_purchase_before_projected_increase":
-                reason += " Compare available supplier quotes and consider earlier purchasing if stock and budget allow."
-            elif market_forecast["market_price_timing"] == "monitor_for_projected_decline":
-                reason += " A downward trend is projected; consider monitoring prices if stock coverage permits."
-        elif product.market_price_history:
-            reason += " Market-price projection is unavailable because the recent history is insufficient or stale."
-
         capi_result = evaluate_capi_objective(
             quantity=float(suggested or 0.0), current_stock=available_stock,
             forecast_demand=forecast["predicted_total_quantity"], purchase_price=(
@@ -665,7 +645,6 @@ def procurement_recommendations(request, observations: dict[str, list[DemandObse
             forecast_model=forecast["model_or_rule"],
             forecast_validation_wape=forecast["evaluation_metrics"].get("wape"),
             forecast_validation_bias=forecast["evaluation_metrics"].get("bias"),
-            **market_forecast,
         ))
         if remaining_budget is not None and recommendations[-1].expected_cost is not None:
             remaining_budget = max(remaining_budget - recommendations[-1].expected_cost, 0.0)

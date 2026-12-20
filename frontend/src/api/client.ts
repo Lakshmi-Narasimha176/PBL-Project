@@ -99,10 +99,6 @@ export interface AiProcurementRecommendation {
   supplier_reliability_sample_size: number | null; supplier_average_actual_delivery_days?: number | null;
   supplier_delivery_duration_sample_size?: number | null; forecast_model: string | null;
   forecast_validation_wape: number | null; forecast_validation_bias: number | null;
-  market_price_forecast: number | null; market_price_change_percent: number | null;
-  market_price_forecast_confidence: 'low' | 'medium' | null;
-  market_price_timing: 'consider_purchase_before_projected_increase' | 'monitor_for_projected_decline'
-    | 'no_significant_projected_change' | 'insufficient_recent_market_history';
 }
 export interface AiProcurementInsights {
   analyzed_at: string; recommendations: AiProcurementRecommendation[];

@@ -33,10 +33,8 @@ def test_procurement_uses_recent_market_trend_to_explain_timing_without_claiming
         {},
     )
     recommendation = response["recommendations"][0]
-    assert recommendation.market_price_forecast > 100
-    assert recommendation.market_price_change_percent > 0
-    assert recommendation.market_price_timing == "consider_purchase_before_projected_increase"
-    assert "not a guaranteed future price" in recommendation.reason
+    assert not hasattr(recommendation, "market_price_forecast")
+    assert "not a guaranteed future price" not in recommendation.reason
 
 
 def test_supplier_quote_is_selected_and_quantity_is_capped_to_availability() -> None:

@@ -218,13 +218,6 @@ class ProcurementRecommendation(BaseModel):
     forecast_model: str | None = None
     forecast_validation_wape: float | None = None
     forecast_validation_bias: float | None = None
-    market_price_forecast: float | None = None
-    market_price_change_percent: float | None = None
-    market_price_forecast_confidence: Literal["low", "medium"] | None = None
-    market_price_timing: Literal[
-        "consider_purchase_before_projected_increase", "monitor_for_projected_decline", "no_significant_projected_change",
-        "insufficient_recent_market_history",
-    ] = "insufficient_recent_market_history"
     supplier_average_actual_delivery_days: float | None = None
     supplier_delivery_duration_sample_size: int | None = None
 
