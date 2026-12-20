@@ -58,6 +58,55 @@ class ReturnsMySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
 
     @Test
+    void concurrentDuplicateSubmissionWithSameIdempotencyKeyReplaysOneTransaction() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Shop shop = shops.save(new Shop("Idempotent " + suffix, "Main"));
+        ShopOwner owner = owners.saveAndFlush(new ShopOwner(shop, "Owner " + suffix,
+                "idem-" + suffix + "@example.test", "hash"));
+        ShopOwnerPrincipal principal = new ShopOwnerPrincipal(owner.getId(), shop.getId());
+        Product product = products.save(new Product(shop, "Rice " + suffix, "RICE-" + suffix, "Staples", "kg",
+                new BigDecimal("20.0000"), new BigDecimal("30.0000"), new BigDecimal("1.0000")));
+        movements.save(new StockMovement(shop, product, StockMovementType.OPENING,
+                new BigDecimal("3.0000"), "kg", null, null, "Opening stock"));
+        InventoryBatch batch = batches.save(new InventoryBatch(shop, product, null, "ID-" + suffix,
+                LocalDate.now().plusDays(60), new BigDecimal("3.0000"), new BigDecimal("20.0000")));
+        SaleResponse sale = salesService.create(principal, new SaleRequest(
+                List.of(new SaleRequest.Item(product.getId(), new BigDecimal("1.0000"), new BigDecimal("30.0000"))),
+                BigDecimal.ZERO, BigDecimal.ZERO, "CASH"));
+        SaleItem line = saleItems.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(shop.getId(), sale.id()).getFirst();
+        var request = new ReturnDtos.CreateReturnRequest(false, null, "Duplicate tap", null, "CASH", null, null, true,
+                List.of(new ReturnDtos.CreateReturnRequest.ItemRequest(line.getId(), new BigDecimal("1.0000"),
+                        SaleReturnItem.ReturnCondition.SALEABLE)));
+        String key = "retry-" + suffix;
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<ReturnDtos.SaleReturnResponse> first = pool.submit(() -> {
+                ready.countDown(); start.await();
+                return returnService.createReturn(principal, sale.id(), request, key);
+            });
+            Future<ReturnDtos.SaleReturnResponse> second = pool.submit(() -> {
+                ready.countDown(); start.await();
+                return returnService.createReturn(principal, sale.id(), request, key);
+            });
+            ready.await();
+            start.countDown();
+            var firstResponse = first.get();
+            var secondResponse = second.get();
+
+            assertEquals(firstResponse.id(), secondResponse.id());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sale_returns WHERE shop_id = ? AND idempotency_key = ?",
+                    Integer.class, shop.getId(), key));
+            assertEquals(1, refundTransactions.findAllByShop_IdAndSale_IdOrderByRecordedAtDescIdDesc(shop.getId(), sale.id()).size());
+            assertEquals(0, batches.findByShop_IdAndId(shop.getId(), batch.getId()).orElseThrow().getQuantity()
+                    .compareTo(new BigDecimal("3.0000")));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void concurrentReturnRequestsSerializeUnderLockWithoutOverRefunding() throws Exception {
         String s = UUID.randomUUID().toString().substring(0, 8);
         Shop shop = shops.save(new Shop("Returns MySQL " + s, "Main"));

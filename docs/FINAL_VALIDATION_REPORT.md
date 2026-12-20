@@ -6,6 +6,8 @@ OWASP Dependency-Check is now a required backend CI job (HTML/JSON report, CVSS 
 
 Focused validation: `mvn --batch-mode '-Dtest=ProcurementRecommendationSchedulerTest,MarketPriceServiceTest' test` passed **4 tests, 0 failures**. `git diff --check` passed. A local OWASP Dependency-Check 13.1.0 run fetched the NVD record set but did not finish report generation in this pass; no scan result is claimed.
 
+The follow-up resilience coverage adds AI client recovery after a 503, interrupted-request handling with interruption preservation, a fresh scheduler-instance recovery test, an opt-in Testcontainers MySQL stop/restart test, and an opt-in concurrent return idempotency test. The affected unit suites show **12 tests, 0 failures** (8 AI client, 2 scheduler, 2 market provider). The container and MySQL integration tests require Docker or the dedicated isolated MySQL configuration and were not run in this workspace.
+
 Still pending are comprehensive cross-shop route coverage, database/backend/AI failure and recovery, interrupted-request and duplicate-submission concurrency scenarios, transaction idempotency across deployment retries, scheduler recovery across process restart, and live-provider outage handling. CEDA credential rotation/configuration, production secret-management/rotation verification, and recovery against deployed services require external access and are not completed here. See [`SECURITY_RESILIENCE_MILESTONE.md`](SECURITY_RESILIENCE_MILESTONE.md). V24 and the previously passing MySQL 8.0.46 procurement validation are not part of this work.
 
 ## Returns and refunds validation update (2026-12-15)

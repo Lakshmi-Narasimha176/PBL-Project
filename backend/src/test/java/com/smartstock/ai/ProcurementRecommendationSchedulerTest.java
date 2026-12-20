@@ -39,7 +39,11 @@ class ProcurementRecommendationSchedulerTest {
 
         scheduler.refreshRecommendations();
         verifyNoInteractions(notifications);
-        scheduler.refreshRecommendations();
+
+        // Reconstruct the component as a fresh application instance would after a restart.
+        ProcurementRecommendationScheduler recoveredScheduler = new ProcurementRecommendationScheduler(
+                owners, products, ai, notifications, true);
+        recoveredScheduler.refreshRecommendations();
 
         verify(notifications).procurementRecommendation(shop, 5L, "Rice", BigDecimal.valueOf(4), "kg",
                 null, null, null, "Recovered");

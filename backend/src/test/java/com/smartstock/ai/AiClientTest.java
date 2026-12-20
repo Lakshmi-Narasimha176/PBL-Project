@@ -15,6 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +34,11 @@ class AiClientTest {
     void setUp() throws IOException {
         objectMapper = new ObjectMapper();
         testServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        testServer.setExecutor(Executors.newCachedThreadPool(task -> {
+            Thread worker = new Thread(task, "ai-client-fixture");
+            worker.setDaemon(true);
+            return worker;
+        }));
         testServer.start();
         port = testServer.getAddress().getPort();
     }
@@ -79,6 +89,67 @@ class AiClientTest {
                 AiIntegrationException.class,
                 () -> client.get("/api/v1/ai/fail", Map.class));
         assertTrue(thrown.getMessage().contains("unavailable"));
+    }
+
+    @Test
+    void aiEndpointRecoversAfterProviderOutageWithoutRecreatingClient() {
+        AtomicBoolean unavailable = new AtomicBoolean(true);
+        testServer.createContext("/api/v1/ai/status", exchange -> {
+            int status = unavailable.get() ? 503 : 200;
+            byte[] bytes = unavailable.get()
+                    ? "unavailable".getBytes(StandardCharsets.UTF_8)
+                    : "{\"status\":\"ok\",\"supported_capabilities\":[\"inventory-insights\"]}"
+                            .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(bytes); }
+        });
+        AiClient client = new AiClient(objectMapper, "http://127.0.0.1:" + port, Duration.ofSeconds(2));
+
+        assertThrows(AiIntegrationException.class,
+                () -> client.get("/api/v1/ai/status", AiDtos.StatusResponse.class));
+        unavailable.set(false);
+        assertEquals("ok", client.get("/api/v1/ai/status", AiDtos.StatusResponse.class).status());
+    }
+
+    @Test
+    void interruptedRequestPropagatesInterruptionAndRestoresThreadFlag() throws Exception {
+        var requestReceived = new java.util.concurrent.CountDownLatch(1);
+        var releaseProvider = new java.util.concurrent.CountDownLatch(1);
+        testServer.createContext("/api/v1/ai/slow", exchange -> {
+            requestReceived.countDown();
+            try {
+                releaseProvider.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                byte[] bytes = "{}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) { os.write(bytes); }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        AiClient client = new AiClient(objectMapper, "http://127.0.0.1:" + port, Duration.ofSeconds(10));
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var interruptPreserved = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread requestThread = new Thread(() -> {
+            try {
+                client.get("/api/v1/ai/slow", Map.class);
+            } catch (Throwable thrown) {
+                failure.set(thrown);
+                interruptPreserved.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        requestThread.start();
+        assertTrue(requestReceived.await(2, java.util.concurrent.TimeUnit.SECONDS));
+        requestThread.interrupt();
+        requestThread.join(2_000);
+        releaseProvider.countDown();
+
+        assertTrue(!requestThread.isAlive(), "interrupted client request should stop promptly");
+        assertTrue(failure.get() instanceof AiIntegrationException);
+        assertTrue(failure.get().getMessage().contains("interrupted"));
+        assertTrue(interruptPreserved.get(), "client must restore the interrupted flag");
     }
 
     @Test
