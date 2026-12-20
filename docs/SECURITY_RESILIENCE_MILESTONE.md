@@ -2,8 +2,8 @@
 
 ## Automated work in this checkout
 
-- OWASP Dependency-Check is a required CI job for the resolved backend Maven dependency graph. It emits HTML and JSON reports and fails the job at CVSS 7 or higher. Configure the GitHub Actions `NVD_API_KEY` secret to keep NVD requests reliable. This scan does not replace npm/pip auditing.
-- A local run of Dependency-Check 13.1.0 fetched the NVD record set but did not finish report generation during this pass. No vulnerability count or clean-scan result is claimed.
+- OWASP Dependency-Check is a required CI matrix job for the resolved `backend` and `desktop` Maven dependency graphs. It emits HTML, JSON, and SARIF reports as workflow artifacts and fails each matrix job at CVSS 7 or higher. The job requires the repository GitHub Actions secret `NVD_API_KEY` and passes it through `nvdApiKeyEnvironmentVariable` so the key is not placed on the Maven command line. This scan does not replace npm/pip auditing.
+- To configure the secret: open the repository's Settings → Secrets and variables → Actions, choose **New repository secret**, set the name to `NVD_API_KEY`, and paste the NVD API key as the value. The workflow fails early with an actionable message if it is missing.
 - Cross-shop coverage already spans authenticated product endpoints and opt-in MySQL integration suites for sales, returns, purchases, suppliers, reports, profiles, notifications, market/festival data, product queries, and invoice storage. It is representative route coverage, not every endpoint/input pair.
 - Existing automated tests cover transaction rollback, return idempotency/replay and conflicting payloads, duplicate invoice prevention, AI HTTP errors, and provider HTTP 503 fallback.
 - Added a scheduler regression test that runs after a transient AI failure and verifies the next invocation processes recommendations. This checks callback recovery in-process; it does not simulate a process restart or prove scheduler recovery in a deployed service.
