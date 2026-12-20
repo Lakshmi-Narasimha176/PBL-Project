@@ -6,6 +6,12 @@ spring:
     username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:30000}
+      idle-timeout: ${DB_IDLE_TIMEOUT_MS:600000}
+      max-lifetime: ${DB_MAX_LIFETIME_MS:1800000}
   servlet:
     multipart:
       max-file-size: 20MB
@@ -24,6 +30,10 @@ spring:
 server:
   address: ${SERVER_ADDRESS:0.0.0.0}
   port: ${PORT:${SERVER_PORT:8080}}
+  compression:
+    enabled: ${SERVER_COMPRESSION_ENABLED:true}
+    min-response-size: ${SERVER_COMPRESSION_MIN_RESPONSE_SIZE:1024}
+    mime-types: application/json,application/xml,text/html,text/plain,text/css,text/javascript,application/javascript
   error:
     include-message: never
     include-binding-errors: never

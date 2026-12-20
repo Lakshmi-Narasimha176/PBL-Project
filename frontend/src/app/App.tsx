@@ -1,17 +1,18 @@
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AuthPage } from '../pages/AuthPage';
 import { HomePage } from '../pages/HomePage';
-import { PurchasesPage } from '../pages/PurchasesPage';
-import { SuppliersPage } from '../pages/SuppliersPage';
-import { NotificationsPage } from '../pages/NotificationsPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { ReportsPage } from '../pages/ReportsPage';
-import { FestivalsPage } from '../pages/FestivalsPage';
-import { MarketPricesPage } from '../pages/MarketPricesPage';
-import { ProductsPage } from '../pages/ProductsPage';
-import { SalesPage } from '../pages/SalesPage';
-import { AiInsightsPage } from '../pages/AiInsightsPage';
+
+const PurchasesPage = lazy(() => import('../pages/PurchasesPage').then(({ PurchasesPage }) => ({ default: PurchasesPage })));
+const SuppliersPage = lazy(() => import('../pages/SuppliersPage').then(({ SuppliersPage }) => ({ default: SuppliersPage })));
+const NotificationsPage = lazy(() => import('../pages/NotificationsPage').then(({ NotificationsPage }) => ({ default: NotificationsPage })));
+const SettingsPage = lazy(() => import('../pages/SettingsPage').then(({ SettingsPage }) => ({ default: SettingsPage })));
+const ReportsPage = lazy(() => import('../pages/ReportsPage').then(({ ReportsPage }) => ({ default: ReportsPage })));
+const FestivalsPage = lazy(() => import('../pages/FestivalsPage').then(({ FestivalsPage }) => ({ default: FestivalsPage })));
+const MarketPricesPage = lazy(() => import('../pages/MarketPricesPage').then(({ MarketPricesPage }) => ({ default: MarketPricesPage })));
+const ProductsPage = lazy(() => import('../pages/ProductsPage').then(({ ProductsPage }) => ({ default: ProductsPage })));
+const SalesPage = lazy(() => import('../pages/SalesPage').then(({ SalesPage }) => ({ default: SalesPage })));
+const AiInsightsPage = lazy(() => import('../pages/AiInsightsPage').then(({ AiInsightsPage }) => ({ default: AiInsightsPage })));
 
 export function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('smartstock.accessToken'));
@@ -78,21 +79,23 @@ export function App() {
       </header>
       <main className={token ? 'main-content' : 'auth-content'}>
         {token ? (
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/products" element={<ProductsPage />} />
-            <Route path="/sales" element={<SalesPage />} />
-            <Route path="/ai-insights" element={<AiInsightsPage />} />
-            <Route path="/purchases" element={<PurchasesPage />} />
-            <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
-            <Route path="/suppliers" element={<SuppliersPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/festivals" element={<FestivalsPage />} />
-            <Route path="/market-prices" element={<MarketPricesPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<HomePage />} />
-          </Routes>
+          <Suspense fallback={<div className="loading-panel">Loading workspace…</div>}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/products" element={<ProductsPage />} />
+              <Route path="/sales" element={<SalesPage />} />
+              <Route path="/ai-insights" element={<AiInsightsPage />} />
+              <Route path="/purchases" element={<PurchasesPage />} />
+              <Route path="/purchases/:purchaseId" element={<PurchasesPage />} />
+              <Route path="/suppliers" element={<SuppliersPage />} />
+              <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/festivals" element={<FestivalsPage />} />
+              <Route path="/market-prices" element={<MarketPricesPage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="*" element={<HomePage />} />
+            </Routes>
+          </Suspense>
         ) : <AuthPage onAuthenticated={onAuthenticated} />}
       </main>
       <footer>Shop operations stay private and shop-scoped.</footer>

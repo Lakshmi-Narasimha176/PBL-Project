@@ -1,8 +1,19 @@
-import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { createWorker } from 'tesseract.js';
+let pdfJsPromise: Promise<typeof import('pdfjs-dist')> | undefined;
+let pdfWorkerUrlPromise: Promise<{ default: string }> | undefined;
+let tesseractPromise: Promise<typeof import('tesseract.js')> | undefined;
 
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+async function loadPdfJs() {
+  pdfJsPromise ??= import('pdfjs-dist');
+  pdfWorkerUrlPromise ??= import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+  const [pdfJs, worker] = await Promise.all([pdfJsPromise, pdfWorkerUrlPromise]);
+  pdfJs.GlobalWorkerOptions.workerSrc = worker.default;
+  return pdfJs;
+}
+
+async function loadTesseract() {
+  tesseractPromise ??= import('tesseract.js');
+  return tesseractPromise;
+}
 
 export interface ExtractedInvoiceLine {
   productName: string;
@@ -30,6 +41,7 @@ export interface InvoiceOcrProvider {
 }
 
 async function readPdf(file: File, signal: AbortSignal): Promise<HTMLCanvasElement[]> {
+  const { getDocument } = await loadPdfJs();
   const loadingTask = getDocument({ data: await file.arrayBuffer() });
   try {
     const pdf = await loadingTask.promise;
@@ -141,6 +153,7 @@ export const invoiceOcrProvider: InvoiceOcrProvider = {
     const sources: (File | HTMLCanvasElement)[] = file.type === 'application/pdf'
       ? await readPdf(file, signal)
       : [file];
+    const { createWorker } = await loadTesseract();
     const worker = await createWorker('eng');
     try {
       let text = '';

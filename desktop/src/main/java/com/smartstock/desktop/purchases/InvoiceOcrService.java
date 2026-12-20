@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.awt.Graphics2D;
 import java.awt.image.RescaleOp;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.DateTimeException;
@@ -40,6 +41,12 @@ public final class InvoiceOcrService {
     private static final Pattern ITEM = Pattern.compile(
             "^(.{2,}?)\\s+(\\d+(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s+(?:₹|rs\\.?\\s*)?(\\d+(?:,\\d{3})*(?:\\.\\d{1,4})?)\\s*$",
             Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern LABELED_ITEM = Pattern.compile(
+            "^(.+?)\\s+(\\d+(?:\\.\\d+)?)\\s*(kg|g|litres?|liters?|l|pcs?|packs?|quintals?)\\s+(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:discount|disc\\.?)\\s*[:=-]?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:gst|tax)\\s*[:=-]?\\s*(\\d+(?:\\.\\d+)?)\\s*%?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BATCH = Pattern.compile("\\b(?:batch|lot)(?:\\s*(?:no\\.?|number|#))?\\s*[:#=-]\\s*([\\p{L}\\p{N}/_-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXPIRY = Pattern.compile("\\b(?:expiry|exp|expires)(?:\\s*date)?\\s*[:#=-]\\s*(\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4})", Pattern.CASE_INSENSITIVE);
 
     public InvoiceOcrExtraction extract(Path file) throws IOException {
         long size = Files.size(file);
@@ -187,7 +194,7 @@ public final class InvoiceOcrService {
     }
 
     public static InvoiceOcrExtraction parse(String text) {
-        List<String> lines = text.lines().map(String::trim).filter(line -> !line.isBlank()).toList();
+        List<String> lines = normalizeDigits(text).lines().map(String::trim).filter(line -> !line.isBlank()).toList();
         String invoice = firstMatch(INVOICE, text);
         String dateText = firstMatch(DATE, text);
         LocalDate date = dateText == null ? null : parseDate(dateText);
@@ -195,14 +202,33 @@ public final class InvoiceOcrService {
                 .filter(line -> !line.matches("(?i)^(invoice|tax invoice|bill to|ship to|date|gstin|phone|www\\.).*"))
                 .findFirst().orElse(null);
         List<InvoiceOcrExtraction.Line> items = new ArrayList<>();
-        for (String line : lines) {
+        for (String sourceLine : lines) {
+            String batch = firstMatch(BATCH, sourceLine);
+            String expiryText = firstMatch(EXPIRY, sourceLine);
+            LocalDate expiry = expiryText == null ? null : parseDate(expiryText);
+            String line = sourceLine.replaceFirst("(?i)\\s+\\b(?:batch|lot|expiry|exp|expires)(?:\\s+(?:no\\.?|number|date|#))?\\s*[:#=-].*$", "").trim();
+            Matcher labeled = LABELED_ITEM.matcher(line);
+            if (labeled.matches()) {
+                try {
+                    var quantity = new java.math.BigDecimal(labeled.group(2));
+                    var unitCost = new java.math.BigDecimal(labeled.group(4).replace(",", ""));
+                    var discount = new java.math.BigDecimal(labeled.group(5).replace(",", ""));
+                    var tax = new java.math.BigDecimal(labeled.group(6));
+                    if (quantity.signum() > 0 && unitCost.signum() >= 0) {
+                        items.add(new InvoiceOcrExtraction.Line(labeled.group(1).trim(), quantity, unitCost,
+                                discount, tax, labeled.group(3), batch, expiry));
+                    }
+                } catch (NumberFormatException ignored) { }
+                continue;
+            }
             Matcher match = ITEM.matcher(line);
             if (!match.matches() || match.group(1).trim().matches("(?i)^(subtotal|total|tax|discount|grand total).*")) continue;
             try {
                 var quantity = new java.math.BigDecimal(match.group(2));
                 var unitCost = new java.math.BigDecimal(match.group(3).replace(",", ""));
                 if (quantity.signum() > 0 && unitCost.signum() >= 0) {
-                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost));
+                    items.add(new InvoiceOcrExtraction.Line(match.group(1).trim(), quantity, unitCost,
+                            BigDecimal.ZERO, BigDecimal.ZERO, null, batch, expiry));
                 }
             } catch (NumberFormatException ignored) {
                 // OCR can produce malformed numeric text; omit it and require manual entry.
@@ -210,6 +236,15 @@ public final class InvoiceOcrService {
         }
         List<String> warnings = items.isEmpty() ? List.of("No table-like item lines were recognized.") : List.of();
         return new InvoiceOcrExtraction(supplier, invoice, date, items, 0, warnings);
+    }
+
+    private static String normalizeDigits(String text) {
+        StringBuilder normalized = new StringBuilder(text.length());
+        text.codePoints().forEach(codePoint -> {
+            if (codePoint >= 0x0966 && codePoint <= 0x096F) normalized.append(codePoint - 0x0966);
+            else normalized.appendCodePoint(codePoint);
+        });
+        return normalized.toString();
     }
 
     private static BufferedImage enhanceForOcr(BufferedImage source) {
