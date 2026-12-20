@@ -122,6 +122,11 @@ public class FestivalEvent {
     public void markOwnerDateOverride() {
         if (sourceName != null) dateStatus = "OWNER_OVERRIDE";
     }
+    public void markManuallyManaged() {
+        if (notes != null && notes.startsWith("AUTO_SOURCE:")) {
+            notes = "Owner reviewed and maintained this imported festival event.";
+        }
+    }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
     public String getName() { return name; }

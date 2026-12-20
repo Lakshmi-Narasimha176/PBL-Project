@@ -45,6 +45,8 @@ class ReportsServiceTest {
         when(items.topSelling(anyLong(), any(), any(), any(Pageable.class))).thenReturn(List.of());
         when(items.costSummary(anyLong(), any(), any())).thenReturn(java.util.Collections.singletonList(
                 new Object[] { BigDecimal.ZERO, 0L, 0L }));
+        when(items.restockedReturnCostSummary(anyLong(), any(), any())).thenReturn(java.util.Collections.singletonList(new Object[] { BigDecimal.ZERO, 0L, 0L }));
+        when(items.returnsByProduct(anyLong(), any(), any())).thenReturn(List.of());
         when(items.profitabilityByProduct(anyLong(), any(), any(), any(Pageable.class))).thenReturn(List.of());
         when(purchases.sumAmount(anyLong(), any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(purchases.dailyTotals(anyLong(), any(), any(), any())).thenReturn(List.of());
@@ -115,5 +117,28 @@ class ReportsServiceTest {
         assertNull(report.profitAndLoss().byProduct().getFirst().grossProfitBeforeInvoiceDiscount());
         assertTrue(report.profitUnavailableReason().contains("pre-date cost snapshots")
                 || report.profitUnavailableReason().contains("predate cost snapshots"));
+    }
+
+    @Test void reversesRestockedKnownCostAndKeepsUnknownReturnCostUnavailable() {
+        when(sales.summary(82L,from,to)).thenReturn(List.<Object[]>of(new Object[]{new BigDecimal("100"),BigDecimal.ZERO,BigDecimal.ZERO,new BigDecimal("100"),1L}));
+        when(items.costSummary(82L,from,to)).thenReturn(java.util.Collections.singletonList(new Object[]{new BigDecimal("18"),1L,1L}));
+        when(items.restockedReturnCostSummary(82L,from,to)).thenReturn(java.util.Collections.singletonList(new Object[]{new BigDecimal("5"),1L,1L}));
+        when(items.returnsByProduct(82L,from,to)).thenReturn(List.<Object[]>of(new Object[]{3L,BigDecimal.ONE,new BigDecimal("10"),new BigDecimal("5"),1L,1L}));
+        when(items.profitabilityByProduct(eq(82L),eq(from),eq(to),any(Pageable.class)))
+                .thenReturn(List.<Object[]>of(new Object[]{3L,"Rice","R-1",new BigDecimal("2"),new BigDecimal("50"),new BigDecimal("18"),1L,1L}));
+
+        var known=service.get(new ShopOwnerPrincipal(7L,82L),from,to);
+        assertTrue(known.costOfGoodsSoldAvailable());
+        assertEquals(new BigDecimal("13"),known.profitAndLoss().costOfGoodsSold());
+        assertEquals(new BigDecimal("1"),known.profitAndLoss().byProduct().getFirst().quantity());
+        assertEquals(new BigDecimal("40"),known.profitAndLoss().byProduct().getFirst().lineRevenueBeforeInvoiceDiscount());
+        assertEquals(new BigDecimal("13"),known.profitAndLoss().byProduct().getFirst().costOfGoodsSold());
+
+        when(items.restockedReturnCostSummary(82L,from,to)).thenReturn(java.util.Collections.singletonList(new Object[]{BigDecimal.ZERO,1L,0L}));
+        when(items.returnsByProduct(82L,from,to)).thenReturn(List.<Object[]>of(new Object[]{3L,BigDecimal.ONE,new BigDecimal("10"),BigDecimal.ZERO,1L,0L}));
+        var unknown=service.get(new ShopOwnerPrincipal(7L,82L),from,to);
+        assertFalse(unknown.costOfGoodsSoldAvailable());
+        assertNull(unknown.profitAndLoss().costOfGoodsSold());
+        assertNull(unknown.profitAndLoss().byProduct().getFirst().costOfGoodsSold());
     }
 }

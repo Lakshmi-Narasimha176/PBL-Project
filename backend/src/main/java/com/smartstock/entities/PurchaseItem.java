@@ -23,6 +23,17 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Table(name = "purchase_items")
 public class PurchaseItem {
+    @Column(name = "suggested_batch_number", length = 100)
+    private String suggestedBatchNumber;
+    @Column(name = "suggested_expiry_date")
+    private java.time.LocalDate suggestedExpiryDate;
+
+    public void setLotSuggestion(String batch, java.time.LocalDate expiry) {
+        suggestedBatchNumber = batch == null || batch.isBlank() ? null : batch.trim();
+        suggestedExpiryDate = expiry;
+    }
+    public String getSuggestedBatchNumber() { return suggestedBatchNumber; }
+    public java.time.LocalDate getSuggestedExpiryDate() { return suggestedExpiryDate; }
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

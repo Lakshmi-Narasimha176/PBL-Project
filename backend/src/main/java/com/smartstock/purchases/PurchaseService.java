@@ -239,15 +239,20 @@ public class PurchaseService {
                         item,
                         null,
                         "Purchase #" + purchaseId + " receipt"));
-                if (batches != null) {
-                    BigDecimal batchCost = receivedUnitCost(purchase, item, purchaseItems);
-                    InventoryBatch batch = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId())
-                            .orElseGet(() -> new InventoryBatch(purchase.getShop(), product, item.getId(),
-                                    requestItem == null ? null : requestItem.batchNumber(),
-                                    requestItem == null ? null : requestItem.expiryDate(), BigDecimal.ZERO, batchCost));
-                    batch.setUnitCostIfMissing(batchCost);
-                    batch.addQuantity(delta);
-                    batches.save(batch);
+                if (requestItem != null && batches != null) {
+                    InventoryBatch existing = batches.findByShop_IdAndPurchaseItemId(owner.shopId(), item.getId()).orElse(null);
+                    String lot = requestItem.batchNumber() == null || requestItem.batchNumber().isBlank()
+                            ? null : requestItem.batchNumber().trim();
+                    if (existing != null && (lot != null && !lot.equals(existing.getBatchNumber())
+                            || requestItem.expiryDate() != null && !requestItem.expiryDate().equals(existing.getExpiryDate()))) {
+                        throw new InvalidPurchaseException("A partial receipt must use the original lot and expiry.");
+                    }
+                    if (existing != null || lot != null || requestItem.expiryDate() != null) {
+                        InventoryBatch batch = existing != null ? existing : new InventoryBatch(purchase.getShop(), product,
+                                item.getId(), lot, requestItem.expiryDate(), BigDecimal.ZERO, receivedUnitCost(item));
+                        batch.addQuantity(delta);
+                        batches.save(batch);
+                    }
                 }
                 if (notifications != null) notifications.stockChanged(product,
                         movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId()));
@@ -381,7 +386,7 @@ public class PurchaseService {
                         item.getTaxRate(),
                         item.getTaxAmount(),
                         item.getLineTotal(),
-                        refs.getOrDefault(item.getId(), List.of())))
+                        refs.getOrDefault(item.getId(), List.of()), item.getSuggestedBatchNumber(), item.getSuggestedExpiryDate()))
                 .toList();
         return new PurchaseResponse(
                 purchase.getId(),
@@ -417,7 +422,7 @@ public class PurchaseService {
             BigDecimal tax = round(base.subtract(input.discountAmount())
                     .multiply(input.taxRate()).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
             BigDecimal lineTotal = round(base.subtract(input.discountAmount()).add(tax));
-            items.save(new PurchaseItem(
+            PurchaseItem saved = new PurchaseItem(
                     shop,
                     purchase,
                     product,
@@ -428,7 +433,9 @@ public class PurchaseService {
                     input.discountAmount(),
                     input.taxRate(),
                     tax,
-                    lineTotal));
+                    lineTotal);
+            saved.setLotSuggestion(input.suggestedBatchNumber(), input.suggestedExpiryDate());
+            items.save(saved);
         }
     }
 
@@ -520,23 +527,9 @@ public class PurchaseService {
         return value.setScale(4, RoundingMode.HALF_UP);
     }
 
-    /** Inventory cost excludes tax, deducts line discounts, and allocates shared charges by net line value. */
-    private static BigDecimal receivedUnitCost(com.smartstock.entities.Purchase purchase, PurchaseItem item,
-            List<PurchaseItem> purchaseItems) {
-        BigDecimal netValue = item.getUnitCost().multiply(item.getQuantity()).subtract(item.getDiscountAmount());
-        BigDecimal allNet = purchaseItems.stream().map(line -> line.getUnitCost().multiply(line.getQuantity())
-                .subtract(line.getDiscountAmount())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        // If the lines are fully discounted but shared freight/handling exists, allocate it
-        // using gross line value so received stock still carries its attributable cost.
-        BigDecimal allocationBasis = allNet.signum() == 0
-                ? purchaseItems.stream().map(line -> line.getUnitCost().multiply(line.getQuantity()))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add)
-                : allNet;
-        BigDecimal allocationValue = allNet.signum() == 0
-                ? item.getUnitCost().multiply(item.getQuantity()) : netValue;
-        BigDecimal share = allocationBasis.signum() == 0 ? BigDecimal.ZERO
-                : purchase.getAdditionalCharges().multiply(allocationValue).divide(allocationBasis, 8, RoundingMode.HALF_UP);
-        return round(netValue.add(share).divide(item.getQuantity(), 8, RoundingMode.HALF_UP));
+    private static BigDecimal receivedUnitCost(PurchaseItem item) {
+        BigDecimal net = item.getUnitCost().multiply(item.getQuantity()).subtract(item.getDiscountAmount());
+        return net.divide(item.getQuantity(), 4, RoundingMode.HALF_UP);
     }
 
     private record PurchaseTotals(BigDecimal subtotal, BigDecimal discount, BigDecimal tax, BigDecimal total) {

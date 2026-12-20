@@ -44,7 +44,7 @@ import org.springframework.web.client.RestClientException;
 /**
  * Orchestrates automatic market price collection (AGMARKNET, wholesale feeds, and packaged
  * grocery sources), nearby market discovery, product-to-commodity matching, supply/arrival
- * monitoring, observed-price anomaly detection, and market-source synchronization.
+ * monitoring, AI anomaly/prediction evaluation, and validation against subsequent prices.
  */
 @Service
 public class MarketIntelligenceService {
@@ -82,6 +82,7 @@ public class MarketIntelligenceService {
     private final FestivalEventRepository festivals;
     private final NotificationRepository notifications;
     private final MarketPriceService marketPriceService;
+    private final CedaMarketPriceService cedaMarketPriceService;
     private final AiClient aiClient;
     private final String secondaryFeedUrl;
     private final String packagedFeedUrl;
@@ -89,19 +90,6 @@ public class MarketIntelligenceService {
     private final RestClient packagedClient;
     private final RestClient openFoodFactsClient;
     private final RestClient geocoderClient;
-    private final boolean openFoodFactsConfigured;
-    private final long marketSyncIntervalMs;
-
-    public MarketIntelligenceService(MarketPriceRepository prices, MarketBulletinRepository bulletins,
-            MarketSyncLogRepository syncLogs,
-            ProductRepository products, ShopOwnerRepository owners, FestivalEventRepository festivals,
-            NotificationRepository notifications, MarketPriceService marketPriceService, AiClient aiClient,
-            String secondaryFeedUrl, String packagedFeedUrl, String openFoodFactsUrl,
-            String geocodingUrl, String geocodingAgent) {
-        this(prices, bulletins, syncLogs, products, owners, festivals, notifications,
-                marketPriceService, aiClient, secondaryFeedUrl, packagedFeedUrl, openFoodFactsUrl,
-                geocodingUrl, geocodingAgent, 21_600_000L);
-    }
 
     @Autowired
     public MarketIntelligenceService(
@@ -113,13 +101,13 @@ public class MarketIntelligenceService {
             FestivalEventRepository festivals,
             NotificationRepository notifications,
             MarketPriceService marketPriceService,
+            CedaMarketPriceService cedaMarketPriceService,
             @Autowired(required = false) AiClient aiClient,
             @Value("${smartstock.market.secondary-feed-url:}") String secondaryFeedUrl,
             @Value("${smartstock.market.packaged-feed-url:}") String packagedFeedUrl,
             @Value("${smartstock.market.open-food-facts-url:https://world.openfoodfacts.org}") String openFoodFactsUrl,
             @Value("${smartstock.geocoding.base-url:https://nominatim.openstreetmap.org}") String geocodingUrl,
-            @Value("${smartstock.geocoding.user-agent:SmartStock/1.0 locality lookup}") String geocodingAgent,
-            @Value("${smartstock.market.sync-interval-ms:21600000}") long marketSyncIntervalMs) {
+            @Value("${smartstock.geocoding.user-agent:SmartStock/1.0 locality lookup}") String geocodingAgent) {
         this.prices = prices;
         this.bulletins = bulletins;
         this.syncLogs = syncLogs;
@@ -128,11 +116,10 @@ public class MarketIntelligenceService {
         this.festivals = festivals;
         this.notifications = notifications;
         this.marketPriceService = marketPriceService;
+        this.cedaMarketPriceService = cedaMarketPriceService;
         this.aiClient = aiClient;
         this.secondaryFeedUrl = secondaryFeedUrl == null ? "" : secondaryFeedUrl.trim();
         this.packagedFeedUrl = packagedFeedUrl == null ? "" : packagedFeedUrl.trim();
-        this.openFoodFactsConfigured = openFoodFactsUrl != null && !openFoodFactsUrl.isBlank();
-        this.marketSyncIntervalMs = Math.max(60_000, marketSyncIntervalMs);
         this.secondaryClient = buildClient(this.secondaryFeedUrl);
         this.packagedClient = buildClient(this.packagedFeedUrl);
         this.openFoodFactsClient = buildClient(openFoodFactsUrl);
@@ -145,42 +132,14 @@ public class MarketIntelligenceService {
                 .build();
     }
 
-    @Transactional(readOnly = true)
-    public List<MarketIntelligenceDtos.MarketProviderStatusResponse> providerStatuses(ShopOwnerPrincipal owner) {
-        List<MarketSyncLog> logs = syncLogs.findTop20ByShop_IdOrderBySyncedAtDesc(owner.shopId());
-        List<MarketPrice> observations = prices.findAllByShop_IdOrderByPriceDateDesc(owner.shopId());
-        return List.of(
-                providerStatus("data.gov.in AGMARKNET", marketPriceService.isDataGovConfigured(), logs, observations),
-                providerStatus("Secondary Wholesale Feed", !secondaryFeedUrl.isBlank(), logs, observations),
-                providerStatus("Packaged Grocery Feed", !packagedFeedUrl.isBlank(), logs, observations),
-                new MarketIntelligenceDtos.MarketProviderStatusResponse("Open Food Facts Metadata",
-                        "METADATA_ONLY_NOT_A_PRICE_FEED", openFoodFactsConfigured, null, null, null, null,
-                        "Product catalogue enrichment only; no price observations are imported from this source."));
-    }
-
-    private MarketIntelligenceDtos.MarketProviderStatusResponse providerStatus(String provider, boolean configured,
-            List<MarketSyncLog> logs, List<MarketPrice> observations) {
-        MarketSyncLog latest = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider))
-                .findFirst().orElse(null);
-        MarketSyncLog success = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider))
-                .filter(log -> "SUCCESS".equalsIgnoreCase(log.getStatus()) || "PARTIAL".equalsIgnoreCase(log.getStatus()))
-                .findFirst().orElse(null);
-        String status;
-        if (!configured) status = provider.contains("AGMARKNET") ? "MISSING_CREDENTIALS" : "NOT_CONFIGURED";
-        else if (latest == null) status = "CONFIGURED_NOT_TESTED";
-        else if (latest.getDetailMessage() != null && (latest.getDetailMessage().contains("resource's API is activated")
-                || provider.contains("AGMARKNET") && latest.getDetailMessage().contains("invalid response"))) status = "AWAITING_RESOURCE_ACTIVATION";
-        else if (latest.getDetailMessage() != null && latest.getDetailMessage().contains("endpoint was not found")) status = "MISCONFIGURED";
-        else if ("FAILED".equalsIgnoreCase(latest.getStatus())) status = "TEMPORARILY_UNAVAILABLE";
-        else if (success != null && success.getRecordsImported() > 0) status = "SUCCESSFULLY_IMPORTING";
-        else status = "READY_NO_MATCHING_OBSERVATIONS";
-        LocalDate latestDate = observations.stream().filter(row -> row.getSource().equalsIgnoreCase(provider))
-                .map(MarketPrice::getPriceDate).max(LocalDate::compareTo).orElse(null);
-        Instant next = latest == null ? Instant.now().plusMillis(marketSyncIntervalMs)
-                : latest.getSyncedAt().plusMillis(marketSyncIntervalMs);
-        return new MarketIntelligenceDtos.MarketProviderStatusResponse(provider, status, configured,
-                latest == null ? null : latest.getSyncedAt(), success == null ? null : success.getSyncedAt(),
-                next, latestDate, latest == null ? null : latest.getDetailMessage());
+    public MarketIntelligenceService(MarketPriceRepository prices, MarketBulletinRepository bulletins,
+            MarketSyncLogRepository syncLogs, ProductRepository products, ShopOwnerRepository owners,
+            FestivalEventRepository festivals, NotificationRepository notifications, MarketPriceService marketPriceService,
+            AiClient aiClient, String secondaryFeedUrl, String packagedFeedUrl, String openFoodFactsUrl,
+            String geocodingUrl, String geocodingAgent) {
+        this(prices, bulletins, syncLogs, products, owners, festivals, notifications, marketPriceService,
+                new CedaMarketPriceService(prices, "", "https://api.ceda.ashoka.edu.in/v1", 30), aiClient,
+                secondaryFeedUrl, packagedFeedUrl, openFoodFactsUrl, geocodingUrl, geocodingAgent);
     }
 
     private static RestClient buildClient(String baseUrl) {
@@ -238,8 +197,7 @@ public class MarketIntelligenceService {
     /** Discovers nearby markets from shop observations, shop locality metadata, and geocoding lookup. */
     @Transactional(readOnly = true)
     public List<MarketLocationResponse> discoverNearbyMarkets(ShopOwnerPrincipal owner, String commodity) {
-        ShopOwner account = owners.lockByIdAndShopId(owner.ownerId(), owner.shopId())
-                .or(() -> owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId())).orElseThrow();
+        ShopOwner account = owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId()).orElseThrow();
         Shop shop = account.getShop();
         List<MarketPrice> rows = (commodity != null && !commodity.isBlank())
                 ? prices.findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(owner.shopId(), commodity.trim())
@@ -317,11 +275,16 @@ public class MarketIntelligenceService {
                 .toList();
 
         int agmarknetImported = 0;
+        boolean anySourceSucceeded = false;
+        boolean anySourceFailed = false;
         if (shop.getState() != null && !shop.getState().isBlank()
                 && (shop.getCity() != null && !shop.getCity().isBlank())) {
+            int successfulQueries = 0;
+            int notesBefore = notes.size();
             for (String commodity : targetCommodities) {
                 try {
                     agmarknetImported += marketPriceService.syncAgmarknet(owner, shop.getState(), shop.getCity(), commodity);
+                    successfulQueries++;
                 } catch (RuntimeException ex) {
                     notes.add("AGMARKNET (" + commodity + "): " + ex.getMessage());
                     if (ex.getMessage() != null && ex.getMessage().contains("DATA_GOV_IN_API_KEY")) {
@@ -329,30 +292,65 @@ public class MarketIntelligenceService {
                     }
                 }
             }
+            boolean agmarknetHadErrors = notes.size() > notesBefore;
+            anySourceSucceeded |= successfulQueries > 0;
+            anySourceFailed |= agmarknetHadErrors && marketPriceService.agmarknetConfigured();
             recordSyncLog(shop, "data.gov.in AGMARKNET", mode,
-                    notes.isEmpty() ? "SUCCESS" : (agmarknetImported > 0 ? "PARTIAL"
-                            : notes.getFirst().contains("DATA_GOV_IN_API_KEY") ? "SKIPPED" : "FAILED"),
+                    !agmarknetHadErrors ? "SUCCESS" : successfulQueries > 0 ? "PARTIAL"
+                            : marketPriceService.agmarknetConfigured() ? "FAILED" : "SKIPPED",
                     agmarknetImported, 0, matchedCount,
-                    notes.isEmpty() ? "Synchronized AGMARKNET commodities for " + shop.getCity() : notes.getFirst());
+                    !agmarknetHadErrors ? "Synchronized AGMARKNET commodities for " + shop.getCity() : notes.get(notesBefore));
         } else {
             notes.add("AGMARKNET skipped: configure Shop City and State in Settings.");
+            recordSyncLog(shop, "data.gov.in AGMARKNET", mode, "SKIPPED", 0, 0, 0, notes.getLast());
         }
 
+        int cedaImported = 0;
+        try {
+            CedaMarketPriceService.SyncResult ceda = cedaMarketPriceService.sync(shop, targetCommodities);
+            cedaImported = ceda.imported();
+            String cedaStatus = !ceda.configured() || !ceda.complete() ? "SKIPPED"
+                    : ceda.rejected() > 0 ? (cedaImported > 0 ? "PARTIAL" : "FAILED")
+                    : "SUCCESS";
+            anySourceSucceeded |= cedaStatus.equals("SUCCESS") || cedaStatus.equals("PARTIAL");
+            anySourceFailed |= cedaStatus.equals("FAILED") || cedaStatus.equals("PARTIAL");
+            recordSyncLog(shop, "CEDA Agri Market Data", mode, cedaStatus, cedaImported, 0, 0,
+                    ceda.detail() + (ceda.latestSourceDate() == null ? "" : " Latest provider observation date=" + ceda.latestSourceDate() + "."));
+            if (cedaStatus.equals("SKIPPED") || cedaStatus.equals("FAILED") || cedaStatus.equals("PARTIAL")) {
+                notes.add("CEDA: " + ceda.detail());
+            }
+        } catch (RuntimeException ex) {
+            anySourceFailed = true;
+            String detail = ex.getMessage() == null ? "CEDA request failed." : ex.getMessage();
+            notes.add("CEDA: " + detail);
+            recordSyncLog(shop, "CEDA Agri Market Data", mode, "FAILED", 0, 0, 0, detail);
+        }
+
+        int notesBeforeSecondary = notes.size();
         int secondaryImported = syncExternalJsonFeed(shop, secondaryClient, secondaryFeedUrl, "Secondary Wholesale Feed", "COMMODITY", mode, notes);
+        anySourceSucceeded |= secondaryClient != null && notes.size() == notesBeforeSecondary;
+        anySourceFailed |= secondaryClient != null && notes.size() > notesBeforeSecondary;
+        int notesBeforePackaged = notes.size();
         int packagedImported = syncExternalJsonFeed(shop, packagedClient, packagedFeedUrl, "Packaged Grocery Feed", "PACKAGED", mode, notes);
+        anySourceSucceeded |= packagedClient != null && notes.size() == notesBeforePackaged;
+        anySourceFailed |= packagedClient != null && notes.size() > notesBeforePackaged;
         int packagedEnriched = enrichPackagedFromOpenFoodFacts(shop, notes);
 
         generateArrivalBulletins(shop);
         int discovered = discoverNearbyMarkets(owner, null).size();
 
-        if (!notes.isEmpty() || secondaryImported > 0 || packagedImported > 0 || packagedEnriched > 0) {
-            recordSyncLog(shop, "Multi-Source Market Pipeline", mode, "SUCCESS",
-                    secondaryImported + packagedImported, discovered, matchedCount,
-                    "Packaged feeds imported=" + packagedImported + ", OpenFoodFacts enriched=" + packagedEnriched);
-        }
+        int importedTotal = agmarknetImported + cedaImported + secondaryImported + packagedImported;
+        String pipelineStatus = notes.isEmpty() ? "SUCCESS" : anySourceSucceeded || importedTotal > 0 ? "PARTIAL"
+                : anySourceFailed ? "FAILED" : "SKIPPED";
+        recordSyncLog(shop, "Multi-Source Market Pipeline", mode, pipelineStatus,
+                importedTotal, discovered, matchedCount,
+                "AGMARKNET imported=" + agmarknetImported + ", CEDA imported=" + cedaImported + ", secondary imported=" + secondaryImported
+                        + ", packaged imported=" + packagedImported + ", OpenFoodFacts enriched="
+                        + packagedEnriched 
+                        + (notes.isEmpty() ? "" : "; " + String.join(" | ", notes)));
 
         return new MarketIntelligenceDtos.MarketSyncSummaryResponse(
-                agmarknetImported, secondaryImported, packagedImported, packagedEnriched,
+                agmarknetImported, cedaImported + secondaryImported, packagedImported, packagedEnriched,
                 discovered, matchedCount, notes);
     }
 
@@ -366,26 +364,26 @@ public class MarketIntelligenceService {
             List<String> notes) {
         if (client == null || url.isBlank()) {
             notes.add(defaultSource + " not configured.");
+            recordSyncLog(shop, defaultSource, mode, "SKIPPED", 0, 0, 0, "Feed URL is not configured.");
             return 0;
         }
         int imported = 0;
-        int skipped = 0;
-        int rejected = 0;
-        int fetched = 0;
+        int invalid = 0;
+        LocalDate latestSourceDate = null;
         try {
             Map<String, Object> body = client.get()
                     .retrieve()
                     .body(new ParameterizedTypeReference<>() { });
             if (body == null || !(body.get("records") instanceof List<?> rows)) {
-                notes.add(defaultSource + " returned an unsupported payload; expected an object with a records array.");
-                recordSyncLog(shop, defaultSource, mode, "FAILED", 0, 0, 0, "Unsupported feed schema; expected records array.");
+                String msg = "Provider response did not contain a records array.";
+                notes.add(defaultSource + ": " + msg);
+                recordSyncLog(shop, defaultSource, mode, "FAILED", 0, 0, 0, msg);
                 return 0;
             }
-            fetched = rows.size();
             {
                 for (Object item : rows) {
                     if (!(item instanceof Map<?, ?> row)) {
-                        rejected++;
+                        invalid++;
                         continue;
                     }
                     try {
@@ -393,35 +391,47 @@ public class MarketIntelligenceService {
                         String marketArea = str(row.get("market_area"));
                         String marketName = str(row.get("market_name"));
                         String unit = str(row.get("unit"));
-                        String source = firstNonBlank(str(row.get("source")), defaultSource);
+                        String source = str(row.get("source"));
                         BigDecimal price = dec(row.get("price"));
                         String rawDate = str(row.get("price_date"));
-                        LocalDate date = rawDate == null ? null : MarketPriceService.parseFlexibleDate(rawDate);
-                        if (commodity == null || marketArea == null || marketName == null || unit == null || price == null || date == null) {
-                            rejected++;
+                        if (rawDate == null || rawDate.isBlank()) {
+                            invalid++;
                             continue;
                         }
-                        String definition = firstNonBlank(str(row.get("price_definition")), "WHOLESALE_MARKET_PRICE");
-                        String currency = firstNonBlank(str(row.get("currency")), "INR");
-                        if (prices.existsEquivalentObservation(shop.getId(), commodity, marketArea, marketName,
-                                date, source, unit, currency, definition)) {
-                            skipped++;
+                        LocalDate date = MarketPriceService.parseFlexibleDate(rawDate);
+                        if (date.isAfter(LocalDate.now(java.time.ZoneId.of(shop.getTimezone())))) {
+                            invalid++;
                             continue;
                         }
-                        MarketPrice entry = new MarketObservation(source, str(row.get("source_record_id")),
-                                definition, currency,
-                                commodity, firstNonBlank(str(row.get("state")), shop.getState()), marketArea, marketName,
-                                price, unit, date, Instant.now(), dec(row.get("min_price")), dec(row.get("max_price")),
-                                dec(row.get("arrival_quantity")), str(row.get("arrival_unit")), productType,
-                                str(row.get("brand")), str(row.get("pack_size"))).toEntity(shop);
+                        if (latestSourceDate == null || date.isAfter(latestSourceDate)) latestSourceDate = date;
+                        if (commodity == null || marketArea == null || marketName == null || unit == null || source == null
+                                || price == null || price.signum() <= 0) {
+                            invalid++;
+                            continue;
+                        }
+                        if (prices.existsByShop_IdAndCommodityIgnoreCaseAndMarketNameIgnoreCaseAndPriceDateAndSourceIgnoreCase(
+                                shop.getId(), commodity, marketName, date, source)) {
+                            continue;
+                        }
+                        MarketPrice entry = new MarketPrice(
+                                shop, commodity, marketArea, marketName, price, unit, date, source, Instant.now());
+                        entry.enrichDetails(
+                                dec(row.get("min_price")),
+                                dec(row.get("max_price")),
+                                dec(row.get("arrival_quantity")),
+                                str(row.get("arrival_unit")),
+                                productType,
+                                str(row.get("brand")),
+                                str(row.get("pack_size")));
                         prices.save(entry);
                         imported++;
-                    } catch (RuntimeException invalidRow) { rejected++; }
+                    } catch (RuntimeException ignored) { invalid++; }
                 }
             }
-            String detail = "Fetched " + fetched + "; imported " + imported + "; duplicate/skipped " + skipped + "; rejected " + rejected + ".";
-            String status = rejected > 0 ? imported > 0 ? "PARTIAL" : "FAILED" : "SUCCESS";
-            if (rejected > 0) notes.add(defaultSource + " rejected " + rejected + " malformed or unsupported record(s).");
+            String status = invalid > 0 ? (imported > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
+            String detail = "Imported " + imported + " rows; rejected " + invalid + " invalid rows from " + rows.size()
+                    + (latestSourceDate == null ? "." : "; latest provider observation date=" + latestSourceDate + ".");
+            if (invalid > 0) notes.add(defaultSource + " rejected " + invalid + " malformed or undated rows.");
             recordSyncLog(shop, defaultSource, mode, status, imported, 0, 0, detail);
         } catch (RestClientException ex) {
             String msg = defaultSource + " temporarily unavailable.";
@@ -553,6 +563,23 @@ public class MarketIntelligenceService {
         return toBulletinResponse(saved);
     }
 
+    @Transactional(readOnly = true)
+    public List<MarketIntelligenceDtos.MarketProviderStatusResponse> providerStatuses(ShopOwnerPrincipal owner) {
+        List<MarketSyncLog> logs = syncLogs.findTop20ByShop_IdOrderBySyncedAtDesc(owner.shopId());
+        List<MarketPrice> observations = prices.findAllByShop_IdOrderByPriceDateDesc(owner.shopId());
+        return List.of(providerStatus("data.gov.in AGMARKNET", marketPriceService.isDataGovConfigured(), logs, observations),
+                providerStatus("CEDA", cedaMarketPriceService.isConfigured(), logs, observations),
+                providerStatus("Secondary Wholesale Feed", !secondaryFeedUrl.isBlank(), logs, observations),
+                providerStatus("Packaged Grocery Feed", !packagedFeedUrl.isBlank(), logs, observations));
+    }
+    private MarketIntelligenceDtos.MarketProviderStatusResponse providerStatus(String provider, boolean configured, List<MarketSyncLog> logs, List<MarketPrice> observations) {
+        MarketSyncLog latest = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider)).findFirst().orElse(null);
+        MarketSyncLog success = logs.stream().filter(log -> log.getSourceName().equalsIgnoreCase(provider)).filter(log -> "SUCCESS".equalsIgnoreCase(log.getStatus()) || "PARTIAL".equalsIgnoreCase(log.getStatus())).findFirst().orElse(null);
+        String status = !configured ? "NOT_CONFIGURED" : latest == null ? "CONFIGURED_NOT_TESTED" : "FAILED".equalsIgnoreCase(latest.getStatus()) ? "TEMPORARILY_UNAVAILABLE" : "SUCCESSFULLY_IMPORTING";
+        LocalDate latestDate = observations.stream().map(MarketPrice::getPriceDate).max(LocalDate::compareTo).orElse(null);
+        return new MarketIntelligenceDtos.MarketProviderStatusResponse(provider, status, configured, latest == null ? null : latest.getSyncedAt(), success == null ? null : success.getSyncedAt(), null, latestDate, latest == null ? null : latest.getDetailMessage());
+    }
+
     /** Market intelligence overview containing observed-price anomalies and market context. */
     @Transactional
     public MarketIntelligenceDtos.MarketIntelligenceOverviewResponse overview(ShopOwnerPrincipal owner) {
@@ -602,24 +629,17 @@ public class MarketIntelligenceService {
             Shop shop, List<MarketPrice> allPrices, List<MarketBulletin> shopBulletins) {
         List<Map<String, Object>> obs = new ArrayList<>();
         for (MarketPrice row : allPrices) {
-            if (!"INR".equalsIgnoreCase(row.getCurrency())) continue;
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("commodity", row.getCommodity());
             item.put("market_area", row.getMarketArea());
             item.put("market_name", row.getMarketName());
-            BigDecimal aiPrice = row.getNormalizedPrice() == null ? row.getPrice() : row.getNormalizedPrice();
-            item.put("price", aiPrice.toPlainString());
-            BigDecimal factor = row.getNormalizationFactor();
-            if (row.getMinPrice() != null) item.put("min_price", factor == null ? row.getMinPrice().toPlainString()
-                    : row.getMinPrice().multiply(factor).setScale(4, RoundingMode.HALF_UP).toPlainString());
-            if (row.getMaxPrice() != null) item.put("max_price", factor == null ? row.getMaxPrice().toPlainString()
-                    : row.getMaxPrice().multiply(factor).setScale(4, RoundingMode.HALF_UP).toPlainString());
+            item.put("price", row.getPrice().toPlainString());
+            if (row.getMinPrice() != null) item.put("min_price", row.getMinPrice().toPlainString());
+            if (row.getMaxPrice() != null) item.put("max_price", row.getMaxPrice().toPlainString());
             if (row.getArrivalQuantity() != null) item.put("arrival_quantity", row.getArrivalQuantity().toPlainString());
-            item.put("unit", row.getNormalizedUnit() == null ? row.getUnit() : row.getNormalizedUnit());
+            item.put("unit", row.getUnit());
             item.put("price_date", row.getPriceDate().toString());
             item.put("source", row.getSource());
-            item.put("price_definition", firstNonBlank(row.getPriceDefinition(), row.getSource()));
-            item.put("currency", row.getCurrency());
             item.put("source_timestamp", row.getSourceTimestamp().toString());
             item.put("product_type", row.getProductType() == null ? "COMMODITY" : row.getProductType());
             obs.add(item);
@@ -658,14 +678,11 @@ public class MarketIntelligenceService {
         return payload;
     }
 
-    private void persistAnomalyAlerts(
-            Shop shop, List<MarketIntelligenceDtos.UnusualMovementDto> anomalies) {
+    private void persistAnomalyAlerts(Shop shop, List<MarketIntelligenceDtos.UnusualMovementDto> anomalies) {
         for (MarketIntelligenceDtos.UnusualMovementDto anomaly : anomalies) {
             if ("CRITICAL".equalsIgnoreCase(anomaly.severity())) {
                 String dedup = "ANOMALY|" + anomaly.commodity() + "|" + anomaly.priceDate();
-                createAlertNotification(shop,
-                        "Unusual price " + anomaly.direction().toLowerCase(Locale.ROOT) + ": " + anomaly.commodity(),
-                        anomaly.reason(), "CRITICAL", dedup);
+                createAlertNotification(shop, "Unusual price " + anomaly.direction().toLowerCase(Locale.ROOT) + ": " + anomaly.commodity(), anomaly.reason(), "CRITICAL", dedup);
             }
         }
     }

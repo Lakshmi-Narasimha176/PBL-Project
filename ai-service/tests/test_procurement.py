@@ -6,6 +6,7 @@ from app.schemas.ai import (
     DemandForecastRequest,
     DemandObservation,
     FestivalContext,
+    MarketPriceObservation,
     ProcurementRecommendationsRequest,
     ProductContext,
     SupplierQuoteContext,
@@ -17,6 +18,21 @@ from app.services.capi import (
 )
 
 client = TestClient(app)
+
+
+def test_procurement_uses_recent_market_trend_to_explain_timing_without_claiming_certainty() -> None:
+    today = date.today()
+    history = [MarketPriceObservation(date=today - timedelta(days=offset), price=100 - offset)
+               for offset in range(14, -1, -1)]
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[ProductContext(
+            product_id=1, product_name="Rice", unit="kg", current_stock=4, low_stock_threshold=5,
+            purchase_price=12, lead_time_days=7, market_price=100,
+            market_price_history=history,
+        )]),
+        {},
+    )
+    recommendation = response["recommendations"][0]
 
 
 def test_supplier_quote_is_selected_and_quantity_is_capped_to_availability() -> None:
@@ -457,3 +473,36 @@ def test_insufficient_history_recommendation_responds_to_stock_and_open_orders()
     assert higher_stock.suggested_quantity == 1
     assert incoming_stock.suggested_quantity == 0
     assert incoming_stock.recommendation_type == "insufficient_data"
+
+
+def test_actual_supplier_delivery_duration_increases_lead_time_need() -> None:
+    today = date.today()
+    observations = {"913": [
+        DemandObservation(date=today - timedelta(days=offset), quantity=5.0)
+        for offset in range(59, -1, -1)
+    ]}
+    product = ProductContext(
+        product_id=913, product_name="Delivery duration staple", unit="kg",
+        current_stock=0, low_stock_threshold=1, purchase_price=10,
+        supplier_quotes=[SupplierQuoteContext(
+            supplier_id=914, supplier_name="Measured supplier", unit_price=10,
+            available_quantity=1000, lead_time_days=2, quote_date=today,
+            average_actual_delivery_days=12, delivery_duration_sample_size=6,
+        )],
+    )
+    response = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product], horizon_days=14), observations,
+    )["recommendations"][0]
+    no_delivery_history = procurement_recommendations(
+        ProcurementRecommendationsRequest(products=[product.model_copy(update={
+            "supplier_quotes": [product.supplier_quotes[0].model_copy(update={
+                "average_actual_delivery_days": None, "delivery_duration_sample_size": None,
+            })],
+        })], horizon_days=14), observations,
+    )["recommendations"][0]
+
+    assert response.suggested_quantity > no_delivery_history.suggested_quantity
+    assert response.supplier_average_actual_delivery_days == 12
+    assert response.supplier_delivery_duration_sample_size == 6
+    assert response.suggested_quantity > 0
+    assert "historical average is used as a conservative lead-time floor" in response.reason

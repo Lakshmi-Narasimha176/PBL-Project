@@ -136,6 +136,21 @@ public final class AiDtos {
         }
     }
 
+    public record NewsSignal(String headline, String url, String source,
+            @JsonProperty("published_at") String publishedAt,
+            @JsonProperty("retrieved_at") String retrievedAt, String category, String region,
+            @JsonProperty("relevance_score") BigDecimal relevanceScore,
+            @JsonProperty("local_match") Boolean localMatch) {}
+
+    public record ProcurementOpportunity(String status, String confidence,
+            @JsonProperty("reported_regions") List<String> reportedRegions,
+            @JsonProperty("producing_regions") List<String> producingRegions,
+            @JsonProperty("local_observed_change_percent") BigDecimal localObservedChangePercent,
+            @JsonProperty("estimated_transmission_days") Integer estimatedTransmissionDays,
+            @JsonProperty("stock_coverage_days") BigDecimal stockCoverageDays,
+            @JsonProperty("supplier_lead_days") Integer supplierLeadDays,
+            List<String> evidence, List<String> limitations) {}
+
     public record ProcurementRecommendation(
             @JsonProperty("product_id")
             Long productId,
@@ -168,13 +183,17 @@ public final class AiDtos {
             @JsonProperty("supplier_reliability_sample_size") Integer supplierReliabilitySampleSize,
             @JsonProperty("forecast_model") String forecastModel,
             @JsonProperty("forecast_validation_wape") BigDecimal forecastValidationWape,
-            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias) {
+            @JsonProperty("forecast_validation_bias") BigDecimal forecastValidationBias,
+            @JsonProperty("supplier_average_actual_delivery_days") BigDecimal supplierAverageActualDeliveryDays,
+            @JsonProperty("supplier_delivery_duration_sample_size") Integer supplierDeliveryDurationSampleSize,
+            @JsonProperty("news_signals") List<NewsSignal> newsSignals,
+            ProcurementOpportunity opportunity) {
         public ProcurementRecommendation(Long productId, String recommendationType, BigDecimal currentStock,
                 BigDecimal forecastDemand, BigDecimal suggestedQuantity, String reason, String confidence,
                 String dataSufficiency, String modelOrRule) {
             this(productId, recommendationType, currentStock, forecastDemand, suggestedQuantity, reason,
                     confidence, dataSufficiency, modelOrRule, null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, List.of(), null);
         }
     }
 

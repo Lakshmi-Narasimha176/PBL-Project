@@ -14,10 +14,6 @@ export interface AuthResponse {
   shopName: string;
 }
 
-export function loginWithGoogle(idToken: string): Promise<AuthResponse> {
-  return request('/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) });
-}
-
 export interface Product {
   id: number;
   name: string;
@@ -52,7 +48,7 @@ export interface Sale {
   taxAmount: number;
   totalAmount: number;
   paymentMethod: string | null;
-  items: { productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
+  items: { saleItemId?: number; productId: number; productName: string; lineNumber: number; quantity: number; unit: string; unitPrice: number; lineTotal: number }[];
 }
 
 export interface SaleRequest {
@@ -60,6 +56,16 @@ export interface SaleRequest {
   discountAmount: number;
   taxRate: number;
   paymentMethod: string;
+}
+
+export interface SaleReturn {
+  id: number; saleId: number; status: 'PENDING' | 'APPROVED' | 'REJECTED'; reason: string; createdAt: string;
+  items: { saleItemId: number; productName: string; requestedQuantity: number; approvedQuantity: number | null;
+    subtotalRefunded: number | null; discountReversed: number | null; taxReversed: number | null; refundAmount: number | null;
+    allocations: { sourceAllocationId: number; inventoryBatchId: number | null; quantity: number; unitCost: number | null;
+      disposition: 'RESTOCKED' | 'QUARANTINED'; quarantineReason: string | null }[] }[];
+  refund: { id: number; amount: number; paymentMethod: string; status: 'PENDING' | 'SETTLED' | 'FAILED'; reason: string; failureReason: string | null;
+    externalReference: string | null; createdAt: string; settledAt: string | null } | null;
 }
 
 export interface AiInventoryRisk {
@@ -74,6 +80,11 @@ export interface AiInventoryInsights {
   analyzed_at: string; product_count: number; low_stock_count: number; out_of_stock_count: number; risks: AiInventoryRisk[];
 }
 export interface AiProcurementRecommendation {
+  opportunity?: { status: 'consider_early_purchase' | 'review' | 'no_signal'; confidence: 'low' | 'medium';
+    reported_regions: string[]; producing_regions: string[]; local_observed_change_percent: number | null; estimated_transmission_days: number | null;
+    stock_coverage_days: number | null; supplier_lead_days: number | null; evidence: string[]; limitations: string[] } | null;
+  news_signals?: { headline: string; url: string; source: string; published_at: string; retrieved_at: string;
+    category: string; region: string; relevance_score: number; local_match: boolean }[];
   product_id: number; recommendation_type: string; current_stock: number; forecast_demand: number | null;
   suggested_quantity: number | null; reason: string; confidence: string; data_sufficiency: string;
   model_or_rule: string; expected_cost: number | null; stock_coverage_days: number | null;
@@ -81,7 +92,8 @@ export interface AiProcurementRecommendation {
     market_area_fallback_reason: string | null; suggested_supplier_id: number | null;
   suggested_supplier: string | null; supplier_quote_price: number | null; supplier_lead_time_days: number | null;
   supplier_quote_valid_until: string | null; supplier_reliability_score: number | null;
-  supplier_reliability_sample_size: number | null; forecast_model: string | null;
+  supplier_reliability_sample_size: number | null; supplier_average_actual_delivery_days?: number | null;
+  supplier_delivery_duration_sample_size?: number | null; forecast_model: string | null;
   forecast_validation_wape: number | null; forecast_validation_bias: number | null;
 }
 export interface AiProcurementInsights {
@@ -96,6 +108,7 @@ export interface ProductFestivalEvent {
   startDate: string;
   endDate: string;
   productIds: number[];
+  automaticallyImported?: boolean;
   sourceName?: string | null;
   requiresProductReview?: boolean;
   suggestedProductIds?: number[];
@@ -171,6 +184,7 @@ export interface SupplierQuote {
   productId: number; productName: string; unit: string; unitPrice: number;
   availableQuantity: number; leadTimeDays: number; quoteDate: string; validUntil: string | null;
   stale: boolean; completeDeliveryRate: number | null; reliabilitySampleSize: number | null; reliabilityBasis: string | null;
+  averageActualDeliveryDays: number | null; deliveryDurationSampleSize: number | null;
 }
 export interface SupplierQuoteRequest {
   supplierId: number; productId: number; unitPrice: number; availableQuantity: number;
@@ -227,12 +241,6 @@ export interface MarketLocation {
   localityMatch: 'SAME_LOCALITY' | 'SAME_CITY' | 'SAME_STATE' | 'OTHER_AREA' | 'UNKNOWN';
 }
 
-export interface MarketProviderStatus {
-  provider: string; status: string; configured: boolean; lastAttemptAt: string | null;
-  lastSuccessAt: string | null; nextScheduledAttemptAt: string | null;
-  latestObservationDate: string | null; lastDiagnostic: string | null;
-}
-
 export interface Notification {
   id: number;
   type: string;
@@ -262,6 +270,8 @@ export interface PurchaseSummary {
 }
 
 export interface PurchaseItem {
+  suggestedBatchNumber?: string | null;
+  suggestedExpiryDate?: string | null;
   id: number;
   productId: number;
   productName: string;
@@ -403,7 +413,7 @@ export interface PurchaseRequest {
   paymentMethod: string | null;
   notes: string | null;
   additionalCharges: number;
-  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number }[];
+  items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number; suggestedBatchNumber?: string; suggestedExpiryDate?: string }[];
 }
 
 function authHeaders(): HeadersInit {
@@ -417,16 +427,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(`${appConfig.apiBaseUrl}${path}`, { ...init, headers });
   if (!response.ok) {
+    // Keep diagnostics useful for identifying secondary page requests without ever logging headers or bodies.
+    console.warn('[SmartStock API] request failed', {
+      method: (init?.method ?? 'GET').toUpperCase(),
+      path: path.split('?')[0],
+      status: response.status,
+      failureComponent: 'browser-api-response',
+    });
     if (response.status === 401 && hadToken) {
       sessionStorage.removeItem('smartstock.accessToken');
       sessionStorage.removeItem('smartstock.shopName');
       window.dispatchEvent(new Event('smartstock:unauthorized'));
     }
     const body = await response.json().catch(() => null) as { detail?: string } | null;
-    if (!body?.detail && response.status === 503) {
-      throw new Error('AI/analytics service is not reachable (503). Start the Python AI service (uvicorn on port 8000) and the Spring Boot backend, then retry.');
+    const detail = body?.detail;
+    if (detail) throw new Error(detail);
+    if (response.status === 503) {
+      throw new Error('AI/analytics is temporarily unavailable. Check that Spring Boot and connected services (including FastAPI) are running, then retry.');
     }
-    throw new Error(body?.detail ?? `Request failed (${response.status})`);
+    throw new Error(`Request failed (${response.status})`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -440,6 +459,8 @@ export async function getBackendHealth(signal?: AbortSignal): Promise<ServiceHea
   if (!response.ok) throw new Error('Backend health check failed');
   return response.json() as Promise<ServiceHealth>;
 }
+
+export function loginWithGoogle(idToken: string): Promise<AuthResponse> { return request('/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) }); }
 
 export function login(email: string, password: string): Promise<AuthResponse> {
   return request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
@@ -476,9 +497,6 @@ export function getMarketPrices(commodity: string, marketArea: string, from?: st
 }
 export function getMarketLocations(commodity: string, signal?: AbortSignal): Promise<MarketLocation[]> {
   return request(`/market-prices/locations?${new URLSearchParams({ commodity })}`, { signal });
-}
-export function getMarketProviderStatuses(signal?: AbortSignal): Promise<MarketProviderStatus[]> {
-  return request('/market-prices/providers', { signal });
 }
 export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'>): Promise<MarketPrice> {
   return request('/market-prices', { method: 'POST', body: JSON.stringify(input) });
@@ -535,6 +553,25 @@ export function getSales(page = 0, size = 20, signal?: AbortSignal): Promise<Pag
   return request(`/sales?page=${page}&size=${size}`, { signal });
 }
 
+export function getSaleReturns(saleId: number, signal?: AbortSignal): Promise<SaleReturn[]> {
+  return request(`/sales/${saleId}/returns`, { signal });
+}
+export function requestSaleReturn(saleId: number, input: { reason: string; items: { saleItemId: number; quantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/${saleId}/returns`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function approveSaleReturn(returnId: number, input: { paymentMethod: string; items: { saleItemId: number; approvedQuantity: number; restockQuantity: number }[] }): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/approve`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(input) });
+}
+export function rejectSaleReturn(returnId: number, reason: string): Promise<SaleReturn> {
+  return request(`/sales/returns/${returnId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function settleSaleRefund(refundId: number, externalReference: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/settle`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ externalReference: externalReference || null }) });
+}
+export function failSaleRefund(refundId: number, reason: string): Promise<SaleReturn['refund']> {
+  return request(`/sales/refunds/${refundId}/fail`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+
 export function getAiInventoryInsights(signal?: AbortSignal): Promise<AiInventoryInsights> {
   return request('/ai/inventory-insights', { signal });
 }
@@ -549,12 +586,10 @@ export function mapProductMarketCommodity(productId: number, commodity: string):
   return request(`/products/${productId}/market-commodity`, { method: 'PUT', body: JSON.stringify({ commodity: commodity.trim() || null }) });
 }
 
+export function syncProductFestivalEvents(): Promise<{ importedCount: number }> { return request('/festivals/sync', { method: 'POST' }); }
+
 export function getProductFestivalEvents(signal?: AbortSignal): Promise<ProductFestivalEvent[]> {
   return request('/festival-events', { signal });
-}
-
-export function syncProductFestivalEvents(): Promise<{ importedCount: number }> {
-  return request('/festival-events/sync', { method: 'POST' });
 }
 
 export function saveProductFestivalEvent(input: ProductFestivalEventRequest, id?: number): Promise<ProductFestivalEvent> {

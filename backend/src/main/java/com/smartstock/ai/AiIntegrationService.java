@@ -133,6 +133,7 @@ public class AiIntegrationService {
         Map<String, Object> batches = new LinkedHashMap<>();
         for (InventoryBatch batch : inventoryBatchRepository == null ? List.<InventoryBatch>of()
                 : inventoryBatchRepository.findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO)) {
+            if (batch.getExpiryDate() == null) continue;
             String key = batch.getProduct().getId().toString();
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> productBatches = (List<Map<String, Object>>) batches.computeIfAbsent(key, ignored -> new ArrayList<Map<String, Object>>());
@@ -247,24 +248,64 @@ public class AiIntegrationService {
                             .findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(principal.shopId(), commodity);
                     String city = ownerAccount == null ? null : ownerAccount.getShop().getCity();
                     String state = ownerAccount == null ? null : ownerAccount.getShop().getState();
-                    localPrices = available.stream().min(java.util.Comparator
+                    String bestArea = available.stream().min(java.util.Comparator
                             .comparingInt((com.smartstock.entities.MarketPrice price) -> localityRank(
-                                    price.getMarketArea(), marketArea, city, state))).stream().toList();
+                                    price.getMarketArea(), marketArea, city, state)))
+                            .map(com.smartstock.entities.MarketPrice::getMarketArea).orElse(null);
+                    localPrices = bestArea == null ? List.of() : available.stream()
+                            .filter(price -> price.getMarketArea().equalsIgnoreCase(bestArea)).toList();
                 }
                 if (!localPrices.isEmpty()) {
                     var latest = localPrices.getFirst();
-                    boolean supportedCurrency = "INR".equalsIgnoreCase(latest.getCurrency());
-                    BigDecimal comparablePrice = supportedCurrency
-                            ? comparableUnitPrice(latest.getPrice(), latest.getUnit(), product.unit()) : null;
+                    BigDecimal comparablePrice = MarketPriceUnitConverter.convert(
+                            latest.getPrice(), latest.getUnit(), latest.getPackSize(), product.unit(), product.name());
                     boolean stalePrice = latest.getPriceDate().isBefore(java.time.LocalDate.now().minusDays(7));
                     if (comparablePrice != null && !stalePrice) map.put("market_price", decimalText(comparablePrice));
-                    map.put("market_price_is_stale", stalePrice || comparablePrice == null || !supportedCurrency);
+                    map.put("market_price_is_stale", stalePrice || comparablePrice == null);
                     map.put("market_price_date", latest.getPriceDate().toString());
                     map.put("market_price_source", latest.getSource());
                     map.put("market_area", latest.getMarketArea());
                     map.put("market_name", latest.getMarketName());
                     map.put("market_commodity", commodity);
                     map.put("market_area_fallback", localityFallback);
+                    java.time.LocalDate historyCutoff = java.time.LocalDate.now(timezone).minusDays(89);
+                    java.util.Map<LocalDate, BigDecimal> dailyMarketPrices = new java.util.TreeMap<>();
+                    for (var observation : localPrices) {
+                        if (!observation.getMarketName().equalsIgnoreCase(latest.getMarketName())
+                                || !observation.getSource().equalsIgnoreCase(latest.getSource())
+                                || observation.getPriceDate().isBefore(historyCutoff)
+                                || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))) continue;
+                        BigDecimal converted = MarketPriceUnitConverter.convert(
+                                observation.getPrice(), observation.getUnit(), observation.getPackSize(), product.unit(), product.name());
+                        if (converted != null) dailyMarketPrices.put(observation.getPriceDate(), converted);
+                    }
+                    map.put("market_price_history", dailyMarketPrices.entrySet().stream().map(entry -> Map.of(
+                            "date", entry.getKey().toString(), "price", entry.getValue())).toList());
+                    if (!localityFallback) {
+                        List<Map<String, Object>> regionalHistory = new ArrayList<>();
+                        java.util.Set<String> areas = new java.util.LinkedHashSet<>();
+                        java.util.Set<String> datesByArea = new java.util.HashSet<>();
+                        for (var observation : marketPriceRepository
+                                .findTop1000ByShop_IdAndCommodityIgnoreCaseAndPriceDateGreaterThanEqualOrderByPriceDateDesc(
+                                        principal.shopId(), commodity, historyCutoff)) {
+                            String area = observation.getMarketArea().trim();
+                            String key = area.toLowerCase(Locale.ROOT) + "|" + observation.getMarketName().toLowerCase(Locale.ROOT);
+                            if (area.equalsIgnoreCase(latest.getMarketArea())
+                                    || !observation.getSource().equalsIgnoreCase(latest.getSource())
+                                    || observation.getPriceDate().isBefore(historyCutoff)
+                                    || observation.getPriceDate().isAfter(java.time.LocalDate.now(timezone))
+                                    || (!areas.contains(key) && areas.size() >= 5)
+                                    || !datesByArea.add(key + ":" + observation.getPriceDate())) continue;
+                            BigDecimal price = MarketPriceUnitConverter.convert(observation.getPrice(),
+                                    observation.getUnit(), observation.getPackSize(), product.unit(), product.name());
+                            if (price == null || price.signum() <= 0) continue;
+                            areas.add(key);
+                            regionalHistory.add(Map.of("area", area, "source", observation.getSource(),
+                                    "market_name", observation.getMarketName(),
+                                    "date", observation.getPriceDate().toString(), "price", price));
+                        }
+                        map.put("regional_market_history", regionalHistory);
+                    }
                     if (localityFallback) map.put("market_area_fallback_reason", "No observation was available for "
                             + (marketArea == null || marketArea.isBlank() ? "a configured shop locality" : marketArea)
                             + "; using the best available shop-recorded locality match (" + localityLabel(
@@ -278,8 +319,7 @@ public class AiIntegrationService {
                 map.put("expiry_risk_quantity", decimalText(inventoryBatchRepository
                         .findAllByShop_IdAndQuantityGreaterThan(principal.shopId(), BigDecimal.ZERO).stream()
                         .filter(batch -> batch.getProduct().getId().equals(product.id()))
-                        .filter(batch -> batch.getExpiryDate() != null
-                                && !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
+                        .filter(batch -> batch.getExpiryDate() != null && !batch.getExpiryDate().isAfter(java.time.LocalDate.now().plusDays(30)))
                         .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add)));
             }
             contexts.add(map);
@@ -300,6 +340,10 @@ public class AiIntegrationService {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("products", contexts);
         payload.put("horizon_days", horizonDays);
+        String newsLocality = ownerAccount == null ? marketArea : java.util.stream.Stream.of(
+                ownerAccount.getShop().getCity(), ownerAccount.getShop().getState())
+                .filter(value -> value != null && !value.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+        payload.put("news_locality", newsLocality == null || newsLocality.isBlank() ? null : newsLocality);
         if (request != null && request.availableBudget() != null) {
             payload.put("available_budget", request.availableBudget().toPlainString());
         }
@@ -346,6 +390,8 @@ public class AiIntegrationService {
         context.put("valid_until", quote.validUntil() == null ? null : quote.validUntil().toString());
         context.put("reliability_score", decimalText(quote.completeDeliveryRate()));
         context.put("reliability_sample_size", quote.reliabilitySampleSize());
+        context.put("average_actual_delivery_days", decimalText(quote.averageActualDeliveryDays()));
+        context.put("delivery_duration_sample_size", quote.deliveryDurationSampleSize());
         return context;
     }
 
@@ -477,14 +523,4 @@ public class AiIntegrationService {
         return left != null && right != null && left.trim().equalsIgnoreCase(right.trim());
     }
 
-    private static BigDecimal comparableUnitPrice(BigDecimal price,String sourceUnit,String productUnit) {
-        String source=sourceUnit.toLowerCase(Locale.ROOT).replace(" ","");
-        String target=productUnit.toLowerCase(Locale.ROOT).replace(" ","");
-        if(source.equals(target)) return price;
-        if((source.equals("quintal")||source.equals("qtl"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.divide(BigDecimal.valueOf(100),8,RoundingMode.HALF_UP);
-        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("quintal")||target.equals("qtl"))) return price.multiply(BigDecimal.valueOf(100));
-        if((source.equals("g")||source.equals("gram")||source.equals("grams"))&&(target.equals("kg")||target.equals("kilogram")||target.equals("kilograms"))) return price.multiply(BigDecimal.valueOf(1000));
-        if((source.equals("kg")||source.equals("kilogram")||source.equals("kilograms"))&&(target.equals("g")||target.equals("gram")||target.equals("grams"))) return price.divide(BigDecimal.valueOf(1000),8,RoundingMode.HALF_UP);
-        return null;
-    }
 }
