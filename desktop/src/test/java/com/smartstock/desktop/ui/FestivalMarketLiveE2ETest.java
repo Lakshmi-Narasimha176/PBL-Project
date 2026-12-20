@@ -60,7 +60,7 @@ class FestivalMarketLiveE2ETest {
                 "Produce", "kg", new BigDecimal("12.00"), new BigDecimal("20.00"),
                 new BigDecimal("1.0000"), new BigDecimal("0.0000"))).get(20, TimeUnit.SECONDS);
         LocalDate eventDate = LocalDate.now().plusDays(3);
-        api.festivalEvents("POST", "", Map.of("eventName", "UI test festival " + suffix, "state", "Karnataka",
+        JsonNode event = api.festivalEvents("POST", "", Map.of("eventName", "UI test festival " + suffix, "state", "Karnataka",
                 "city", "Bengaluru", "startDate", eventDate.toString(), "endDate", eventDate.toString(),
                 "productIds", List.of(product.id()))).get(20, TimeUnit.SECONDS);
 
@@ -92,6 +92,30 @@ class FestivalMarketLiveE2ETest {
             await(() -> onFxValue(() -> textArea(viewRef.get(), "#festival-analysis").getText()
                     .contains("comparable occurrences: 0")));
             assertTrue(onFxValue(() -> label(viewRef.get(), "#festival-status").getText().contains("Historical comparison loaded")));
+
+            BackendApiClient otherApi = new BackendApiClient(HttpClient.newHttpClient(),
+                    new ApplicationConfig(URI.create(apiUrl)));
+            otherApi.register(new OwnerRegistrationRequest("Other festival market " + suffix,
+                    "Separate isolated locality", "Synthetic other owner", "other-festival-market-" + suffix + "@example.test",
+                    PASSWORD, PASSWORD)).get(20, TimeUnit.SECONDS);
+            JsonNode otherEvents = otherApi.festivalEvents("GET", "", null).get(20, TimeUnit.SECONDS);
+            JsonNode otherPrices = otherApi.marketPrices("GET", "?commodity=Tomato&marketArea=Bengaluru", null)
+                    .get(20, TimeUnit.SECONDS);
+            assertTrue(otherEvents.isArray() && otherEvents.isEmpty(), "Festival events must stay scoped to their owner shop.");
+            assertTrue(otherPrices.isArray() && otherPrices.isEmpty(), "Market observations must stay scoped to their owner shop.");
+            try {
+                otherApi.festivalEvents("GET", "/" + event.path("id").asLong() + "/analysis", null)
+                        .get(20, TimeUnit.SECONDS);
+                throw new AssertionError("Another shop must not load festival analysis for a foreign event.");
+            } catch (java.util.concurrent.ExecutionException expected) {
+                Throwable cause = expected.getCause();
+                while (cause instanceof java.util.concurrent.CompletionException && cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
+                assertTrue(cause instanceof com.smartstock.desktop.api.ApiException apiError
+                                && apiError.statusCode() == 404,
+                        "Foreign festival analysis should be hidden as not found.");
+            }
         } finally {
             runOnFxThread(() -> stageRef.get().close());
         }

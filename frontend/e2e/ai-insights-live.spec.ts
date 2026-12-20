@@ -77,6 +77,7 @@ test('@live React shows persisted festival analysis and market history', async (
     productIds: [product.id],
   } });
   expect(eventResponse.status()).toBe(201);
+  const event = await eventResponse.json() as { id: number };
   const priceDate = new Date().toISOString().slice(0, 10);
   const priceResponse = await request.post(`${apiUrl}/api/v1/market-prices`, { headers: auth, data: {
     commodity: 'Tomato', marketArea: 'Bengaluru', marketName: `UI Mandi ${suffix}`,
@@ -98,4 +99,23 @@ test('@live React shows persisted festival analysis and market history', async (
   await expect(page.getByRole('cell', { name: `UI Mandi ${suffix}`, exact: true })).toBeVisible();
   await expect(page.getByText('32.5 / kg')).toBeVisible();
   await expect(page.getByRole('table').last().getByRole('row').last()).toContainText('Current');
+
+  const otherRegistration = await request.post(`${apiUrl}/api/v1/auth/register`, { data: {
+    shopName: `React other shop ${suffix}`, shopLocation: 'Separate isolated locality',
+    ownerName: 'Synthetic other owner', email: `react-other-${suffix}@example.test`, password, passwordConfirmation: password,
+  } });
+  expect(otherRegistration.status()).toBe(201);
+  const otherOwner = await otherRegistration.json() as { accessToken: string; shopName: string };
+  const otherAuth = { Authorization: `Bearer ${otherOwner.accessToken}` };
+  const [otherEvents, otherPrices, foreignAnalysis] = await Promise.all([
+    request.get(`${apiUrl}/api/v1/festival-events`, { headers: otherAuth }),
+    request.get(`${apiUrl}/api/v1/market-prices?commodity=Tomato&marketArea=Bengaluru`, { headers: otherAuth }),
+    request.get(`${apiUrl}/api/v1/festival-events/${event.id}/analysis`, { headers: otherAuth }),
+  ]);
+  expect(otherEvents.ok()).toBeTruthy();
+  expect(await otherEvents.json()).toEqual([]);
+  expect(otherPrices.ok()).toBeTruthy();
+  expect(await otherPrices.json()).toEqual([]);
+  expect(foreignAnalysis.status()).toBe(404);
+
 });
