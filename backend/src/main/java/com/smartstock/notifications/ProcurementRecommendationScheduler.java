@@ -15,7 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** Periodically refreshes CAPI using each shop's current persisted stock and business records. */
-@Component
+@Component("notificationProcurementRecommendationScheduler")
 public class ProcurementRecommendationScheduler {
     private static final Logger log = LoggerFactory.getLogger(ProcurementRecommendationScheduler.class);
     private static final int SHOP_PAGE_SIZE = 50;

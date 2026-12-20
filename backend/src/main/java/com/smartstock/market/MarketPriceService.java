@@ -24,6 +24,7 @@ public class MarketPriceService {
     private final String dataGovApiKey;
     private final String dataGovResourceId;
     private final org.springframework.web.client.RestClient dataGov;
+    @org.springframework.beans.factory.annotation.Autowired
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-api-key:}") String dataGovApiKey,
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
