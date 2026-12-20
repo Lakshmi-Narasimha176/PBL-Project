@@ -14,7 +14,7 @@
     <javafx.version>26.0.1</javafx.version>
     <javafx.mainClass>com.smartstock.desktop.SmartStockApplication</javafx.mainClass>
     <junit.version>5.13.4</junit.version>
-    <jackson.version>2.20.1</jackson.version>
+    <jackson.version>2.21.8</jackson.version>
   </properties>
 
   <dependencies>
@@ -41,7 +41,7 @@
     <dependency>
       <groupId>org.apache.pdfbox</groupId>
       <artifactId>pdfbox</artifactId>
-      <version>3.0.7</version>
+      <version>3.0.8</version>
     </dependency>
     <dependency>
       <groupId>com.twelvemonkeys.imageio</groupId>
