@@ -56,3 +56,7 @@ Purchase receipts now create costed lots, including undated lots. Cost is line g
 - **Externally configured and live-provider-tested:** requires real provider access and sanitized evidence from an authenticated run.
 - **Blocked by provider access:** missing credentials, resource API activation, or provider contract.
 - **Blocked by retailer data:** missing authorized local observations or decision/outcome records.
+
+## External operations gate
+
+Use [`EXTERNAL_OPERATIONAL_VALIDATION.md`](EXTERNAL_OPERATIONAL_VALIDATION.md) to record provider activation, commercial-use permission, credential rotation, production secret management, and deployed-service recovery. The repository scan identifies `DATA_GOV_IN_API_KEY` as the Data.gov.in setting and does not identify a CEDA-named setting; the credential that requires rotation must be resolved from the incident or secret-scanning record rather than guessed.

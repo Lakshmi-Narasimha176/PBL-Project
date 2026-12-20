@@ -18,6 +18,8 @@ The fixture-based backend restart and market-provider recovery scenario remains 
 
 ## External operational validation still required
 
+The detailed operator checklist and evidence template is in [`EXTERNAL_OPERATIONAL_VALIDATION.md`](EXTERNAL_OPERATIONAL_VALIDATION.md). It covers Data.gov.in activation, CEDA permission or replacement, identification of the actually exposed credential, production secret rotation, and deployed recovery exercises.
+
 - Identify the intended CEDA credential and rotate it at its issuer. The repo currently documents `DATA_GOV_IN_API_KEY` for Data.gov.in/AGMARKNET and contains no CEDA-named setting. Configure the replacement only in the owning production secret manager, then verify access without printing the value.
 - Inspect production secret storage, service identities/read permissions, rotation procedure, recovery materials for the invoice encryption key, and safe configuration health reporting.
 - Against deployed services, induce and recover from database, backend, and AI-service outages; interrupt requests and retry duplicate submissions; verify transaction idempotency and scheduler recovery across process restarts; induce a live provider outage and observe recovery/stale-data behavior.
