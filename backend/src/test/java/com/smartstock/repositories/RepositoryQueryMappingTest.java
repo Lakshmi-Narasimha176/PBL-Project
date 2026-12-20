@@ -7,7 +7,6 @@ import java.lang.reflect.Method;
 import java.util.List;
 import com.smartstock.entities.MarketBulletin;
 import com.smartstock.entities.MarketPrice;
-import com.smartstock.entities.MarketPricePrediction;
 import com.smartstock.entities.MarketSyncLog;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Purchase;
@@ -41,7 +40,6 @@ class RepositoryQueryMappingTest {
                 new RepositoryEntity(StockMovementRepository.class, StockMovement.class, true),
                 new RepositoryEntity(MarketPriceRepository.class, MarketPrice.class, true),
                 new RepositoryEntity(MarketBulletinRepository.class, MarketBulletin.class, true),
-                new RepositoryEntity(MarketPricePredictionRepository.class, MarketPricePrediction.class, true),
                 new RepositoryEntity(MarketSyncLogRepository.class, MarketSyncLog.class, true),
                 new RepositoryEntity(SaleReturnRepository.class, SaleReturn.class, true),
                 new RepositoryEntity(SaleReturnItemRepository.class, SaleReturnItem.class, true),

@@ -39,7 +39,6 @@ class FlywayMySqlIntegrationTest {
             "invoice_documents",
             "supplier_product_quotes",
             "market_bulletins",
-            "market_price_predictions",
             "market_sync_logs",
             "sale_item_cost_allocations",
             "sale_returns",
@@ -59,8 +58,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("31", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 31).mapToObj(String::valueOf).toList(),
+        assertEquals("32", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 32).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());
@@ -72,8 +71,8 @@ class FlywayMySqlIntegrationTest {
                         + "'shop_owners', 'purchase_items', 'sales', 'sale_items', 'stock_movements', "
                         + "'notifications', 'inventory_batches', 'festival_events', 'festival_event_products', "
                         + "'market_prices', 'invoice_documents', 'supplier_product_quotes', 'market_bulletins', "
-                        + "'market_price_predictions', 'market_sync_logs', 'sale_item_cost_allocations', 'sale_returns', "
-                                + "'sale_return_items', 'sale_return_batch_allocations', 'refund_transactions', 'quarantined_inventory', 'sale_batch_allocations')",
+                        + "'market_sync_logs', 'sale_item_cost_allocations', 'sale_returns', "
+                        + "'sale_return_items', 'sale_return_batch_allocations', 'refund_transactions', 'quarantined_inventory', 'sale_batch_allocations')",
                 String.class);
 
         Set<String> missingTables = new HashSet<>(EXPECTED_TABLES);

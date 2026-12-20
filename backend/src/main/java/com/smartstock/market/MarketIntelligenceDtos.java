@@ -50,42 +50,6 @@ public final class MarketIntelligenceDtos {
             Instant publishedAt) {
     }
 
-    public record MarketPredictionRecordResponse(
-            Long id,
-            String commodity,
-            String marketArea,
-            String marketName,
-            String unit,
-            String predictedDirection,
-            BigDecimal predictedChangePercent,
-            BigDecimal baselinePrice,
-            BigDecimal predictedPrice,
-            Integer estimatedDaysToIncrease,
-            LocalDate expectedIncreaseDate,
-            LocalDate targetHorizonDate,
-            String confidence,
-            Integer freshnessHours,
-            String sourcesSummary,
-            String evidenceSummary,
-            String validationStatus,
-            BigDecimal actualPrice,
-            BigDecimal actualChangePercent,
-            BigDecimal predictionErrorPercent,
-            Boolean directionAccurate,
-            Instant validatedAt,
-            Instant createdAt) {
-    }
-
-    public record PredictionValidationScorecard(
-            int totalPredictions,
-            int pendingCount,
-            int validatedCount,
-            int hitsCount,
-            int missesCount,
-            BigDecimal directionalAccuracyPercent,
-            BigDecimal meanAbsErrorPercent) {
-    }
-
     public record MarketSyncLogResponse(
             Long id,
             String sourceName,
@@ -120,37 +84,10 @@ public final class MarketIntelligenceDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PricePredictionDto(
-            String commodity,
-            @JsonProperty("market_area") String marketArea,
-            @JsonProperty("market_name") String marketName,
-            String unit,
-            @JsonProperty("current_price") BigDecimal currentPrice,
-            @JsonProperty("predicted_price") BigDecimal predictedPrice,
-            @JsonProperty("predicted_direction") String predictedDirection,
-            @JsonProperty("predicted_change_percent") BigDecimal predictedChangePercent,
-            @JsonProperty("estimated_days_to_increase") Integer estimatedDaysToIncrease,
-            @JsonProperty("expected_increase_date") LocalDate expectedIncreaseDate,
-            @JsonProperty("increase_window_summary") String increaseWindowSummary,
-            String confidence,
-            @JsonProperty("data_sufficiency") String dataSufficiency,
-            @JsonProperty("freshness_hours") int freshnessHours,
-            boolean stale,
-            @JsonProperty("latest_price_date") LocalDate latestPriceDate,
-            List<String> sources,
-            List<String> evidence,
-            @JsonProperty("backtest_directional_accuracy") BigDecimal backtestDirectionalAccuracy,
-            @JsonProperty("backtest_mae_percent") BigDecimal backtestMaePercent,
-            @JsonProperty("backtest_windows") int backtestWindows,
-            @JsonProperty("accuracy_status") String accuracyStatus) {
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record AiMarketIntelligenceResponse(
             @JsonProperty("analyzed_at") String analyzedAt,
             @JsonProperty("series_analyzed") int seriesAnalyzed,
-            List<UnusualMovementDto> anomalies,
-            List<PricePredictionDto> predictions) {
+            List<UnusualMovementDto> anomalies) {
     }
 
     public record MarketIntelligenceOverviewResponse(
@@ -158,9 +95,6 @@ public final class MarketIntelligenceDtos {
             String aiNotice,
             int seriesAnalyzed,
             List<UnusualMovementDto> anomalies,
-            List<PricePredictionDto> predictions,
-            List<MarketPredictionRecordResponse> savedPredictions,
-            PredictionValidationScorecard validationScorecard,
             List<MarketBulletinResponse> bulletins,
             List<MarketLocationResponse> discoveredMarkets,
             List<ProductCommodityMatchResponse> productMatches,
@@ -174,7 +108,6 @@ public final class MarketIntelligenceDtos {
             int packagedEnriched,
             int marketsDiscovered,
             int productsMatched,
-            int predictionsValidated,
             List<String> providerNotes) {
     }
 }

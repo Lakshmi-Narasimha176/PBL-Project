@@ -1,5 +1,9 @@
 # Final validation report
 
+## Future market-price prediction removal (2026-12-20)
+
+The future market-price prediction path has been removed from the AI service and backend. Market observations remain available for current-price context, historical change, freshness, and observed anomaly detection. The prediction entity, repository, response fields, linear-regression/momentum calculation, prediction backtesting script/tests, and persistence/validation flow are deleted. Migration V29 drops the legacy `market_price_predictions` table from upgraded databases.
+
 ## Security and resilience milestone setup (2026-12-20)
 
 OWASP Dependency-Check is now a required backend CI job (HTML/JSON report, CVSS 7 threshold); the scan result remains pending the first successful CI execution and should use the repository `NVD_API_KEY` secret. Added regression tests cover scheduler callback success after a transient AI failure and AGMARKNET fixture recovery after HTTP 503. These remain limited, simulated coverage. The previously completed fixture-based backend restart and market-provider recovery are retained as completed limited coverage and do not establish broad outage or deployed-service recovery.
@@ -259,7 +263,7 @@ Production remains blocked: choose/connect the hosting provider and project; pro
 
 AI Insights was implemented and routed before this pass. React `App.tsx` already exposed the authenticated `/ai-insights` route and header link, and JavaFX `DashboardView` already had an “AI Insights” sidebar action. The practical visibility gap was layout: React's 11-link header could overflow narrow windows, JavaFX's 12-item sidebar had no vertical scrolling, and React's dashboard had no direct shortcut. No feature flag or additional role-based hiding was found; the clients show the workspace after owner authentication, and the backend scopes requests to the authenticated shop.
 
-The React header now wraps at tablet and phone widths, and the existing route is linked from the dashboard. JavaFX wraps the sidebar navigation in a vertical `ScrollPane`. Market observations now show a date-bounded observed change when at least two observations exist and say explicitly that this is historical context, not a price forecast. A single observation, stale row, missing locality and insufficient forecast history are clearly presented as limitations. No price-increase prediction is shown as certainty.
+The React header now wraps at tablet and phone widths, and the existing route is linked from the dashboard. JavaFX wraps the sidebar navigation in a vertical `ScrollPane`. Market observations now show a date-bounded observed change when at least two observations exist and say explicitly that this is historical context, not a price forecast. A single observation, stale row, missing locality and insufficient market history are clearly presented as limitations. No future market-price prediction is shown.
 
 The React page requests the real product catalogue, shop profile, festival events, AI inventory insights, AI procurement recommendations and—when product commodity and shop locality are present—local market-price history. Spring's existing integration service assembles persisted sales, stock and stockout history, outstanding purchase quantities, valid supplier quotes/lead times, festival context and locality market observations for FastAPI. The existing AI page displays the service response; no static recommendation was added. The main Refresh action now submits the visible forecast horizon, lead time and optional budget, matching the dedicated recommendation action.
 

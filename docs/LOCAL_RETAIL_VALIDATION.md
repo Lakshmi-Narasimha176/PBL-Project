@@ -33,4 +33,4 @@ The code tests cover quote selection/capacity, lead-time choice, budget limits, 
 
 ## Market-price data is a separate evidence stream
 
-The local retailer demand runner does not validate market-price forecasts. For price evaluation use [`validate_market_prices.py`](../ai-service/scripts/validate_market_prices.py) with authorized, provenance-preserving observations split by commodity, market identity, state, unit, currency, and price definition. The runner compares the production price-trend method with last-observation and trailing median baselines at 7/14/30 days and records missing target origins. See [`REAL_WORLD_VALIDATION_PLAN.md`](REAL_WORLD_VALIDATION_PLAN.md) for required source fields and live-provider gates. No local market or retailer accuracy claim is supported by the checked-in header-only template.
+The local retailer demand runner evaluates demand quantities only. It does not make or validate future market-price predictions. Market observations are used for current-price context and historical/anomaly analysis. No local market or retailer accuracy claim is supported by the checked-in header-only template.

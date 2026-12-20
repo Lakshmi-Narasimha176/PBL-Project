@@ -18,20 +18,9 @@ AGMARKNET requests use the configured resource UUID and bounded pages, timeout, 
 4. Configure actual secondary and packaged providers. Verify their JSON schema, price definition, currency, market scope, pack sizes, and source identity before enabling scheduled sync.
 5. Observe repeated scheduled imports, provider failure, recovery, duplicate suppression, and stale-data warnings over multiple days.
 
-## Price forecasting evaluation
+## Historical market observation analysis
 
-Use `ai-service/scripts/validate_market_prices.py` with an authorized CSV containing `commodity,market_id,market_name,state,observation_date,price,unit,price_definition,currency,source,source_record_id`. Each evaluation series is split by market, unit, definition, currency, commodity, and source. It evaluates the production price-trend method against last-observation and trailing seven-observation median baselines at 7, 14, and 30 calendar-day horizons. The evaluator uses only rows available at the forecast origin; target observations occur at or after the horizon, with an explicit tolerance window. Output retains the input SHA-256, per-series/horizon counts, unmatched origins, MAE, median absolute error, WAPE when defined, signed bias, directional accuracy, and increase precision/recall/false-positive rate at a predeclared threshold.
-
-Example:
-
-```powershell
-cd ai-service
-pytest tests/test_market_price_evaluation.py
-python -m scripts.validate_market_prices C:\path\to\authorized-market-observations.csv `
-  --output C:\path\to\market-evaluation.json --horizons 7 14 30 --threshold-percent 3
-```
-
-Do not report accuracy until future observations are available for matched market identity, price definition, unit, and currency. The threshold and target-matching tolerance must be predeclared with participating retailers.
+Future market-price forecasting is not part of the product contract. Market data is retained for current-price context, dated historical change, freshness, and observed anomaly detection only. Do not run or report a market-price forecast evaluation. The local-retailer demand runner evaluates demand quantities separately and does not imply a future market-price claim.
 
 ## Festival date and locality correctness
 

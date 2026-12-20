@@ -62,7 +62,6 @@ Model selection uses historical rolling validation only; the future request hori
 
 To establish predictive performance, run rolling-origin backtests on representative real historical records across stable, seasonal, volatile, festival, and multiple-horizon cases; report dataset coverage, time range, per-segment and aggregate metrics against the same trailing-mean baseline, and document limitations. Do not use fabricated history to claim accuracy.
 
-Market-price rolling-origin evaluation is available in `scripts/validate_market_prices.py`. It compares the production price-trend forecast with last-observation and trailing-median baselines, reports per-series 7/14/30-day error and increase classification metrics, records the input SHA-256, and keeps forecast origins before all target observations. Synthetic test rows are test fixtures only. No authorized Indian local-retailer market-price dataset is currently checked in.
 
 ## Running Tests
 

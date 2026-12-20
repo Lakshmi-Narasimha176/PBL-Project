@@ -7,7 +7,6 @@ import com.smartstock.config.ExternalServiceHttp;
 import com.smartstock.entities.FestivalEvent;
 import com.smartstock.entities.MarketBulletin;
 import com.smartstock.entities.MarketPrice;
-import com.smartstock.entities.MarketPricePrediction;
 import com.smartstock.entities.MarketSyncLog;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
@@ -15,7 +14,6 @@ import com.smartstock.entities.ShopNotification;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.repositories.FestivalEventRepository;
 import com.smartstock.repositories.MarketBulletinRepository;
-import com.smartstock.repositories.MarketPricePredictionRepository;
 import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.MarketSyncLogRepository;
 import com.smartstock.repositories.NotificationRepository;
@@ -46,7 +44,7 @@ import org.springframework.web.client.RestClientException;
 /**
  * Orchestrates automatic market price collection (AGMARKNET, wholesale feeds, and packaged
  * grocery sources), nearby market discovery, product-to-commodity matching, supply/arrival
- * monitoring, AI anomaly/prediction evaluation, and validation against subsequent prices.
+ * monitoring, observed-price anomaly detection, and market-source synchronization.
  */
 @Service
 public class MarketIntelligenceService {
@@ -78,7 +76,6 @@ public class MarketIntelligenceService {
 
     private final MarketPriceRepository prices;
     private final MarketBulletinRepository bulletins;
-    private final MarketPricePredictionRepository predictions;
     private final MarketSyncLogRepository syncLogs;
     private final ProductRepository products;
     private final ShopOwnerRepository owners;
@@ -96,12 +93,12 @@ public class MarketIntelligenceService {
     private final long marketSyncIntervalMs;
 
     public MarketIntelligenceService(MarketPriceRepository prices, MarketBulletinRepository bulletins,
-            MarketPricePredictionRepository predictions, MarketSyncLogRepository syncLogs,
+            MarketSyncLogRepository syncLogs,
             ProductRepository products, ShopOwnerRepository owners, FestivalEventRepository festivals,
             NotificationRepository notifications, MarketPriceService marketPriceService, AiClient aiClient,
             String secondaryFeedUrl, String packagedFeedUrl, String openFoodFactsUrl,
             String geocodingUrl, String geocodingAgent) {
-        this(prices, bulletins, predictions, syncLogs, products, owners, festivals, notifications,
+        this(prices, bulletins, syncLogs, products, owners, festivals, notifications,
                 marketPriceService, aiClient, secondaryFeedUrl, packagedFeedUrl, openFoodFactsUrl,
                 geocodingUrl, geocodingAgent, 21_600_000L);
     }
@@ -110,7 +107,6 @@ public class MarketIntelligenceService {
     public MarketIntelligenceService(
             MarketPriceRepository prices,
             MarketBulletinRepository bulletins,
-            MarketPricePredictionRepository predictions,
             MarketSyncLogRepository syncLogs,
             ProductRepository products,
             ShopOwnerRepository owners,
@@ -126,7 +122,6 @@ public class MarketIntelligenceService {
             @Value("${smartstock.market.sync-interval-ms:21600000}") long marketSyncIntervalMs) {
         this.prices = prices;
         this.bulletins = bulletins;
-        this.predictions = predictions;
         this.syncLogs = syncLogs;
         this.products = products;
         this.owners = owners;
@@ -348,18 +343,17 @@ public class MarketIntelligenceService {
         int packagedEnriched = enrichPackagedFromOpenFoodFacts(shop, notes);
 
         generateArrivalBulletins(shop);
-        int validated = validatePendingPredictions(shop);
         int discovered = discoverNearbyMarkets(owner, null).size();
 
         if (!notes.isEmpty() || secondaryImported > 0 || packagedImported > 0 || packagedEnriched > 0) {
             recordSyncLog(shop, "Multi-Source Market Pipeline", mode, "SUCCESS",
                     secondaryImported + packagedImported, discovered, matchedCount,
-                    "Packaged feeds imported=" + packagedImported + ", OpenFoodFacts enriched=" + packagedEnriched + ", validated=" + validated);
+                    "Packaged feeds imported=" + packagedImported + ", OpenFoodFacts enriched=" + packagedEnriched);
         }
 
         return new MarketIntelligenceDtos.MarketSyncSummaryResponse(
                 agmarknetImported, secondaryImported, packagedImported, packagedEnriched,
-                discovered, matchedCount, validated, notes);
+                discovered, matchedCount, notes);
     }
 
     private int syncExternalJsonFeed(
@@ -538,39 +532,6 @@ public class MarketIntelligenceService {
         }
     }
 
-    /** Validates PENDING predictions against actual subsequent observed prices in the shop's history. */
-    @Transactional
-    public int validatePendingPredictions(Shop shop) {
-        List<MarketPricePrediction> pending = predictions.findAllByShop_IdAndValidationStatus(shop.getId(), "PENDING");
-        if (pending.isEmpty()) {
-            return 0;
-        }
-        int validated = 0;
-        for (MarketPricePrediction pred : pending) {
-            LocalDate baselineDate = pred.getCreatedAt() != null
-                    ? pred.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate()
-                    : pred.getTargetHorizonDate().minusDays(14);
-            List<MarketPrice> subsequent = prices
-                    .findAllByShop_IdAndCommodityIgnoreCaseAndMarketAreaIgnoreCaseOrderByPriceDateDesc(
-                            shop.getId(), pred.getCommodity(), pred.getMarketArea())
-                    .stream()
-                    .filter(p -> p.getPriceDate().isAfter(baselineDate) && !p.getPriceDate().isAfter(pred.getTargetHorizonDate()))
-                    .sorted(Comparator.comparing(MarketPrice::getPriceDate))
-                    .toList();
-            if (!subsequent.isEmpty()) {
-                MarketPrice observed = subsequent.getLast();
-                // Validate once we reach expected date or target horizon
-                if (!observed.getPriceDate().isBefore(
-                        pred.getExpectedIncreaseDate() != null ? pred.getExpectedIncreaseDate() : pred.getTargetHorizonDate())) {
-                    pred.validateOutcome(observed.getPrice(), Instant.now());
-                    predictions.save(pred);
-                    validated++;
-                }
-            }
-        }
-        return validated;
-    }
-
     @Transactional
     public MarketIntelligenceDtos.MarketBulletinResponse createBulletin(
             ShopOwnerPrincipal owner, MarketIntelligenceDtos.MarketBulletinRequest request) {
@@ -592,21 +553,19 @@ public class MarketIntelligenceService {
         return toBulletinResponse(saved);
     }
 
-    /** Full Market Intelligence overview: anomalies, predictions, evidence/confidence/freshness, and outcome validation. */
+    /** Market intelligence overview containing observed-price anomalies and market context. */
     @Transactional
     public MarketIntelligenceDtos.MarketIntelligenceOverviewResponse overview(ShopOwnerPrincipal owner) {
         ShopOwner account = owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId()).orElseThrow();
         Shop shop = account.getShop();
-        validatePendingPredictions(shop);
 
         List<MarketPrice> allPrices = prices.findAllByShop_IdOrderByPriceDateDesc(owner.shopId());
         List<MarketBulletin> shopBulletins = bulletins.findTop50ByShop_IdOrderByPublishedAtDesc(owner.shopId());
 
         boolean aiAvailable = true;
-        String aiNotice = "AI market trend, anomaly detection, and timing intelligence active.";
+        String aiNotice = "Observed-price anomaly detection active; no future market-price prediction is provided.";
         int seriesAnalyzed = 0;
         List<MarketIntelligenceDtos.UnusualMovementDto> anomalies = List.of();
-        List<MarketIntelligenceDtos.PricePredictionDto> aiPredictions = List.of();
 
         if (aiClient != null && !allPrices.isEmpty()) {
             try {
@@ -617,30 +576,20 @@ public class MarketIntelligenceService {
                         MarketIntelligenceDtos.AiMarketIntelligenceResponse.class);
                 seriesAnalyzed = aiRes.seriesAnalyzed();
                 anomalies = aiRes.anomalies() == null ? List.of() : aiRes.anomalies();
-                aiPredictions = aiRes.predictions() == null ? List.of() : aiRes.predictions();
-                persistNewPredictionsAndAlerts(shop, anomalies, aiPredictions);
+                persistAnomalyAlerts(shop, anomalies);
             } catch (AiIntegrationException ex) {
                 aiAvailable = false;
-                aiNotice = "AI prediction engine temporarily unavailable (" + ex.getMessage() + "). "
-                        + "Showing stored predictions, validation scorecard, and market bulletins.";
+                aiNotice = "AI anomaly analysis temporarily unavailable (" + ex.getMessage() + "). Showing market observations and bulletins.";
             }
         } else if (allPrices.isEmpty()) {
-            aiNotice = "No market price observations recorded yet. Sync AGMARKNET or import prices to generate forecasts.";
+            aiNotice = "No market price observations recorded yet. Sync AGMARKNET or import prices to analyze observed history.";
         }
-
-        List<MarketPricePrediction> savedEntities = predictions.findTop50ByShop_IdOrderByCreatedAtDesc(owner.shopId());
-        List<MarketIntelligenceDtos.MarketPredictionRecordResponse> savedRecords = savedEntities.stream()
-                .map(MarketIntelligenceService::toPredictionRecord)
-                .toList();
 
         return new MarketIntelligenceDtos.MarketIntelligenceOverviewResponse(
                 aiAvailable,
                 aiNotice,
                 seriesAnalyzed,
                 anomalies,
-                aiPredictions,
-                savedRecords,
-                buildScorecard(savedEntities),
                 shopBulletins.stream().map(MarketIntelligenceService::toBulletinResponse).toList(),
                 discoverNearbyMarkets(owner, null),
                 autoMatchProducts(owner, false),
@@ -709,59 +658,14 @@ public class MarketIntelligenceService {
         return payload;
     }
 
-    private void persistNewPredictionsAndAlerts(
-            Shop shop,
-            List<MarketIntelligenceDtos.UnusualMovementDto> anomalies,
-            List<MarketIntelligenceDtos.PricePredictionDto> aiPredictions) {
+    private void persistAnomalyAlerts(
+            Shop shop, List<MarketIntelligenceDtos.UnusualMovementDto> anomalies) {
         for (MarketIntelligenceDtos.UnusualMovementDto anomaly : anomalies) {
             if ("CRITICAL".equalsIgnoreCase(anomaly.severity())) {
                 String dedup = "ANOMALY|" + anomaly.commodity() + "|" + anomaly.priceDate();
                 createAlertNotification(shop,
                         "Unusual price " + anomaly.direction().toLowerCase(Locale.ROOT) + ": " + anomaly.commodity(),
                         anomaly.reason(), "CRITICAL", dedup);
-            }
-        }
-        List<MarketPricePrediction> existingPending = predictions.findAllByShop_IdAndValidationStatus(shop.getId(), "PENDING");
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        for (MarketIntelligenceDtos.PricePredictionDto pred : aiPredictions) {
-            if (!"INCREASE".equalsIgnoreCase(pred.predictedDirection())
-                    && !"DECREASE".equalsIgnoreCase(pred.predictedDirection())) {
-                continue;
-            }
-            boolean alreadyTracked = existingPending.stream().anyMatch(p ->
-                    p.getCommodity().equalsIgnoreCase(pred.commodity())
-                            && p.getMarketArea().equalsIgnoreCase(pred.marketArea())
-                            && p.getCreatedAt() != null
-                            && p.getCreatedAt().atZone(ZoneOffset.UTC).toLocalDate().equals(today));
-            if (!alreadyTracked) {
-                String sources = pred.sources() == null || pred.sources().isEmpty()
-                        ? "Shop Market Records" : String.join(", ", pred.sources());
-                String evidence = pred.evidence() == null || pred.evidence().isEmpty()
-                        ? pred.increaseWindowSummary() : String.join(" | ", pred.evidence());
-                predictions.save(new MarketPricePrediction(
-                        shop,
-                        pred.commodity(),
-                        pred.marketArea(),
-                        pred.marketName(),
-                        pred.unit(),
-                        pred.predictedDirection(),
-                        pred.predictedChangePercent(),
-                        pred.currentPrice(),
-                        pred.predictedPrice(),
-                        pred.estimatedDaysToIncrease(),
-                        pred.expectedIncreaseDate(),
-                        today.plusDays(14),
-                        pred.confidence(),
-                        pred.freshnessHours(),
-                        truncate(sources, 255),
-                        truncate(evidence, 1000)));
-            }
-            if ("INCREASE".equalsIgnoreCase(pred.predictedDirection()) && !"low".equalsIgnoreCase(pred.confidence())) {
-                String dedup = "PRED_INC|" + pred.commodity() + "|" + today;
-                createAlertNotification(shop,
-                        "Upcoming price increase predicted: " + pred.commodity(),
-                        pred.increaseWindowSummary() + " Confidence: " + pred.confidence() + ".",
-                        "WARNING", dedup);
             }
         }
     }
@@ -780,23 +684,6 @@ public class MarketIntelligenceService {
         syncLogs.save(new MarketSyncLog(
                 shop, truncate(source, 100), mode, status, records, markets, matched,
                 truncate(msg, 500), Instant.now()));
-    }
-
-    private static MarketIntelligenceDtos.PredictionValidationScorecard buildScorecard(List<MarketPricePrediction> list) {
-        int pending = (int) list.stream().filter(p -> "PENDING".equals(p.getValidationStatus())).count();
-        List<MarketPricePrediction> validated = list.stream()
-                .filter(p -> "VALIDATED_HIT".equals(p.getValidationStatus()) || "VALIDATED_MISS".equals(p.getValidationStatus()))
-                .toList();
-        int hits = (int) validated.stream().filter(p -> Boolean.TRUE.equals(p.getDirectionAccurate())).count();
-        int misses = validated.size() - hits;
-        BigDecimal dirAcc = validated.isEmpty() ? null : BigDecimal.valueOf(hits * 100.0 / validated.size()).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal mae = validated.isEmpty() ? null : validated.stream()
-                .map(MarketPricePrediction::getPredictionErrorPercent)
-                .filter(java.util.Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .divide(BigDecimal.valueOf(validated.size()), 2, RoundingMode.HALF_UP);
-        return new MarketIntelligenceDtos.PredictionValidationScorecard(
-                list.size(), pending, validated.size(), hits, misses, dirAcc, mae);
     }
 
     private MatchCandidate findBestCommodityMatch(Product product, Set<String> knownCommodities) {
@@ -863,16 +750,6 @@ public class MarketIntelligenceService {
                 b.getId(), b.getCommodity(), b.getMarketArea(), b.getMarketName(),
                 b.getBulletinType(), b.getSeverity(), b.getArrivalQuantity(),
                 b.getArrivalChangePercent(), b.getSummary(), b.getSource(), b.getPublishedAt());
-    }
-
-    private static MarketIntelligenceDtos.MarketPredictionRecordResponse toPredictionRecord(MarketPricePrediction p) {
-        return new MarketIntelligenceDtos.MarketPredictionRecordResponse(
-                p.getId(), p.getCommodity(), p.getMarketArea(), p.getMarketName(), p.getUnit(),
-                p.getPredictedDirection(), p.getPredictedChangePercent(), p.getBaselinePrice(),
-                p.getPredictedPrice(), p.getEstimatedDaysToIncrease(), p.getExpectedIncreaseDate(),
-                p.getTargetHorizonDate(), p.getConfidence(), p.getFreshnessHours(), p.getSourcesSummary(),
-                p.getEvidenceSummary(), p.getValidationStatus(), p.getActualPrice(), p.getActualChangePercent(),
-                p.getPredictionErrorPercent(), p.getDirectionAccurate(), p.getValidatedAt(), p.getCreatedAt());
     }
 
     private static MarketIntelligenceDtos.MarketSyncLogResponse toSyncLogResponse(MarketSyncLog log) {
