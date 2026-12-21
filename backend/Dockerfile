@@ -1,4 +1,4 @@
-FROM maven:3.9.9-eclipse-temurin-25 AS build
+FROM maven:3-eclipse-temurin-25 AS build
 WORKDIR /workspace/backend
 COPY backend/pom.xml ./pom.xml
 COPY backend/src ./src
