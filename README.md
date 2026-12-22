@@ -1,4 +1,4 @@
-# SmartStock 2.0 — CAPI AI Integration
+# SmartStock — CAPI AI Integration
 
 Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procurement Intelligence (CAPI).
 
@@ -7,7 +7,7 @@ Context-Aware AI-Powered Retail Intelligence platform with Context-Aware Procure
 - **Desktop Application**: Java 25 + JavaFX 26 (`desktop/`). Communicates exclusively with the Java backend via HTTP/JSON.
 - **Web Application**: React + TypeScript + Vite (`frontend/`). Provides the shop dashboard and purchase management workspace through the authenticated Java API.
 - **Main Backend**: Java 25 + Spring Boot 4 (`backend/`). Authoritative system of record owning all business logic, MySQL writes, and tenant isolation.
-- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V26; additive changes).
+- **Database**: MySQL 8.x with Flyway versioned migrations (V1–V32; additive changes, including the V32 removal of the obsolete market-price-prediction table).
 - **Analytical AI Service**: Python 3.12 + FastAPI (`ai-service/`). Performs pure in-memory analytical and predictive computation using Pandas, NumPy, and Scikit-learn. Has zero database credentials or write access.
 
 ## Prerequisites
@@ -106,7 +106,7 @@ $env:SMARTSTOCK_JWT_SECRET = '<base64-encoded-test-key-of-at-least-32-bytes>'
 mvn -f backend/pom.xml test
 ```
 
-The suite applies and verifies migrations through V26, including festival event date provenance and owner resolutions, locality market prices and unit/provenance fields, encrypted invoice metadata, shop market-profile fields, supplier quotes, market intelligence evidence and validation tables, lot cost snapshots, sale cost-allocation evidence, and exact COGS. Integration tests add uniquely named synthetic records for multiple shops.
+The suite applies and verifies migrations through V32, including festival event date provenance and owner resolutions, locality market prices and unit/provenance fields, encrypted invoice metadata, shop market-profile fields, supplier quotes, market intelligence evidence and validation tables, lot cost snapshots, sale cost-allocation evidence, and exact COGS. Integration tests add uniquely named synthetic records for multiple shops.
 
 The authenticated Settings workspace in React and JavaFX reads and saves shop name, owner name/email, contact number, category, address, city, state, and PIN code through the shop-scoped backend API. Updating the owner email also changes the sign-in address. JavaFX appearance, regional display, notification-display, and inventory-display choices remain explicitly session-local prototype preferences; they are not persisted.
 
