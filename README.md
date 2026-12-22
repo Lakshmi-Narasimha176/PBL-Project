@@ -37,7 +37,7 @@ $env:AI_REQUEST_TIMEOUT = '8s'
 $env:AI_SERVICE_TOKEN = '<shared-random-token>'
 ```
 
-The shared token is optional for local development only when it is unset in both services. If FastAPI has a token configured, Spring Boot must send the identical `AI_SERVICE_TOKEN`; a missing or mismatched token is rejected by FastAPI and appears to AI Insights as HTTP 503. The FastAPI health endpoint is public, while `/api/v1/ai/status` requires the shared token when configured.
+The shared `AI_SERVICE_TOKEN` is required in production. Spring Boot and FastAPI must receive the identical strong, random value; a missing or mismatched token is rejected by FastAPI and appears to AI Insights as HTTP 503. The production systemd unit requires `/etc/smartstock/ai.env`, while the FastAPI health endpoint remains public and `/api/v1/ai/status` plus other AI routes require the shared token when configured. Never commit the populated environment files.
 
 ## Running the Services
 

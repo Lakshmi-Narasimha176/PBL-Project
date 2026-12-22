@@ -8,6 +8,7 @@ Type=simple
 User=smartstock
 Group=smartstock
 WorkingDirectory=/opt/smartstock/ai-service
+EnvironmentFile=/etc/smartstock/ai.env
 Environment=PYTHONUNBUFFERED=1
 Environment=WEB_CONCURRENCY=1
 Environment=AI_MAX_CONCURRENCY=8

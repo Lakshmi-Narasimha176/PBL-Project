@@ -20,7 +20,7 @@ This is a small, single-machine deployment, not a high-availability or SLA-backe
 | MySQL | MySQL 8 bound only to `127.0.0.1:3306` on the VM | Persistent data directory on the OCI volume; no public database listener. |
 | HTTPS | DuckDNS subdomain plus Caddy automatic ACME certificate | No paid domain or certificate. Keep TCP 80/443 reachable for certificate issuance/renewal. |
 | CORS | Exact `https://<chosen-hostname>` origin | No wildcard; app and API share one origin. |
-| Secrets | Fresh random production JWT, database and invoice keys in a root-owned `/etc/smartstock/backend.env` file with mode `0600` | No values copied from local/test `.env` files, GitHub, or committed examples. Keep a protected offline recovery copy of the invoice key. |
+| Secrets | Fresh random production JWT, database, invoice and AI-service token values in root-owned environment files; keep `/etc/smartstock/backend.env` at mode `0600` and `/etc/smartstock/ai.env` at mode `0640` with group `smartstock` | No values copied from local/test `.env` files, GitHub, or committed examples. The identical non-empty `AI_SERVICE_TOKEN` must be present in backend.env and ai.env. Keep a protected offline recovery copy of the invoice key. |
 | Invoice storage | `/srv/smartstock-data/invoices` on a persistent block volume | Keep application-level AES invoice encryption enabled; restrict directory ownership and permissions. |
 | Backups | Encrypted MySQL + invoice bundle in a private OCI Object Storage bucket | Keep each backup below the Always Free storage quota; configure quota alerts and prune only known old backup objects. |
 
@@ -43,6 +43,7 @@ The exact hostname is not chosen yet. Replace `smartstock.example.duckdns.org` i
 - `deploy/free-tier/smartstock-api.service`: hardened loopback Spring service unit.
 - `deploy/free-tier/smartstock-ai.service`: loopback FastAPI service unit.
 - `deploy/free-tier/backend.env.example`: safe placeholders only.
+- `deploy/free-tier/ai.env.example`: safe placeholder for the FastAPI service token file.
 - Backend configuration accepts `SERVER_ADDRESS` so API traffic can be limited to loopback.
 
 ## Current blockers and completion state
