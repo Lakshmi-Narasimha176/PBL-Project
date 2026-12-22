@@ -22,7 +22,7 @@ describe('AiInsightsPage', () => {
       suggested_quantity: 9, reason: 'Stock may not cover forecast demand; local market prices are rising.', confidence: 'medium',
       data_sufficiency: 'sufficient', model_or_rule: 'adaptive forecast', expected_cost: 180, stock_coverage_days: 5,
       capi_objective_value: 10, suggested_market: 'KR Market', suggested_supplier_id: 8, suggested_supplier: 'Fresh Farms',
-      supplier_quote_price: 20, supplier_lead_time_days: 2, supplier_quote_valid_until: '2026-12-20',
+      supplier_quote_price: 20, supplier_lead_time_days: 2, supplier_quote_valid_until: '2099-12-20',
       supplier_reliability_score: 90, supplier_reliability_sample_size: 10, forecast_model: 'trailing_7_day_mean',
       forecast_validation_wape: 0.2, forecast_validation_bias: 0.05,
       market_area_fallback: false, market_area_fallback_reason: null };
@@ -32,7 +32,7 @@ describe('AiInsightsPage', () => {
       if (url.endsWith('/shop-profile')) return { ok: true, status: 200, json: async () => ({ ownerId: 1, ownerName: 'Owner',
         emailAddress: 'owner@example.com', shopId: 2, shopName: 'Local Shop', phoneNumber: null, shopCategory: 'Grocery',
         fullAddress: 'Address', city: 'Bengaluru', state: 'Karnataka', pinCode: null, marketArea: 'KR Market', timezone: 'Asia/Kolkata' }) } as Response;
-      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [{ id: 3, eventName: 'Deepavali', state: 'Karnataka', city: 'Bengaluru', startDate: '2026-12-20', endDate: '2026-12-21', productIds: [5] }] } as Response;
+      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [{ id: 3, eventName: 'Deepavali', state: 'Karnataka', city: 'Bengaluru', startDate: '2099-12-20', endDate: '2099-12-21', productIds: [5] }] } as Response;
       if (url.endsWith('/ai/inventory-insights')) return { ok: true, status: 200, json: async () => ({ analyzed_at: '2026-12-13T10:00:00Z',
         product_count: 1, low_stock_count: 1, out_of_stock_count: 0, risks: [{ product_id: 5, product_name: 'Tomato', sku: 'TOM',
           unit: 'kg', current_stock: 3, low_stock_threshold: 4, risk_type: 'approaching_threshold', stock_coverage_days: 5,
@@ -58,7 +58,7 @@ describe('AiInsightsPage', () => {
     expect(opportunity.parentElement).toHaveTextContent('PIB (2026-12-12): Karnataka tomato supply disrupted');
     expect(opportunity.parentElement).toHaveTextContent('Recent comparable local observations are insufficient.');
     expect(screen.getByText('Suggested supplier').parentElement).toHaveTextContent(/Fresh Farms · ₹20\.00 \/ kg · 2 day lead time/);
-    expect(screen.getByText(/Deepavali: 2026-12-20 to 2026-12-21/)).toBeInTheDocument();
+    expect(screen.getByText(/Deepavali: 2099-12-20 to 2099-12-21/)).toBeInTheDocument();
     const marketHistory = screen.getByText('Observed market history (not a price forecast):').parentElement;
     expect(marketHistory).not.toBeNull();
     expect(marketHistory).toHaveTextContent(/Tomato at KR Wholesale, KR Market: ₹22.00 \/ kg on 2026-12-12/);
