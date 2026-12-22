@@ -1,6 +1,6 @@
 # SmartStock zero-monthly-cost deployment plan
 
-> **Provider update:** This earlier OCI-only plan is retained as history. The current provider request is Render; use [`RENDER_DEPLOYMENT_READINESS.md`](RENDER_DEPLOYMENT_READINESS.md) for the active service and environment review. Render's free plans do not meet this app's MySQL and persistent invoice-storage requirements.
+ > **Deployment target:** OCI Always Free is the selected target. This runbook is the active deployment plan; do not substitute Render or provision paid resources.
 
 ## Selected hosting
 
@@ -28,7 +28,7 @@ The exact hostname is not chosen yet. Replace `smartstock.example.duckdns.org` i
 
 ## Ordered deployment checklist
 
-1. **Create the account and free resources.** An adult/guardian creates an OCI Free Tier account and selects a home region near the shop. Do not upgrade to Pay As You Go. Create only the Always Free A1 VM (maximum 2 OCPU / 12 GB), its Always Free boot/block volume allocation and a private Always Free object-storage bucket. If the selected region lacks capacity, stop rather than creating paid resources.
+1. **Verify the existing OCI account and free resources.** Sign in through the account owner’s authorized session, confirm the tenancy and home region, and check Always Free A1 capacity before provisioning. Do not upgrade to Pay As You Go. Create only the Always Free A1 VM (maximum 2 OCPU / 12 GB), its Always Free boot/block volume allocation and a private Always Free object-storage bucket. If the selected region lacks capacity, stop rather than creating paid resources.
 2. **Provision MySQL 8.** Install MySQL 8 on the VM; bind it to loopback; create a `smartstock` schema and a unique least-privilege application user. Keep SSH, HTTP and HTTPS as the only public inbound ports. The database and backend must not be internet accessible.
 3. **Configure secrets and HTTPS.** Generate a unique strong DB password, Base64 JWT key (at least 32 random bytes) and Base64 invoice key (exactly 32 random bytes) on the VM. Put them in a root-owned mode-0600 environment file. Do not use test secrets. Register a DuckDNS hostname pointing to the VM and enable Caddy HTTPS.
 4. **Set exact CORS.** Set `SMARTSTOCK_CORS_ALLOWED_ORIGINS` to exactly `https://<chosen DuckDNS hostname>`; use no wildcard, path, or trailing route. `SERVER_ADDRESS=127.0.0.1` keeps the Spring API behind Caddy.
@@ -48,8 +48,7 @@ The exact hostname is not chosen yet. Replace `smartstock.example.duckdns.org` i
 
 ## Current blockers and completion state
 
-- No OCI account exists for this project, so MySQL/VM/storage resources cannot be provisioned or tested yet.
-- An adult/guardian must complete OCI account verification. Oracle may place a temporary card authorization hold; Oracle describes it as not a charge. Do not share payment or login details in chat.
+- The user has an OCI account; the authorized tenancy, home region, Always Free A1 capacity, and target VM still need to be verified during provisioning. No cloud resources have yet been confirmed as deployed.
 - A free DuckDNS hostname has not been selected; therefore Caddy's example hostname and backend CORS origin remain placeholders.
 - Cloud deployment, real production migrations, remote backup/restore, and production smoke tests remain **not executed**. Local integration tests do not count as production evidence.
 - Public cloud free tiers have no operational availability guarantee. If “production” means always-available business-critical service, the entirely-free constraint conflicts with that requirement.
