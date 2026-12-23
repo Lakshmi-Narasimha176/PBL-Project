@@ -9,6 +9,9 @@ umask 077
 : "${INVOICE_RESTORE_DIR:?Set a new temporary invoice restore directory}"
 : "${DB_BACKUP:?Set the .sql.gz.age backup path}"
 : "${INVOICE_BACKUP:?Set the invoices .tar.gz.age backup path}"
+case "$MYSQL_DATABASE" in
+  ''|*[!A-Za-z0-9_]* ) echo 'MYSQL_DATABASE must contain only letters, numbers, and underscores' >&2; exit 1 ;;
+esac
 test ! -e "$INVOICE_RESTORE_DIR" || { echo 'Refusing to overwrite invoice restore directory' >&2; exit 1; }
 mkdir -p "$INVOICE_RESTORE_DIR"
 staging=$(mktemp -d)

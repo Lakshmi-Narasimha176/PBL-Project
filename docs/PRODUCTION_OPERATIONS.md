@@ -20,7 +20,20 @@ MYSQL_PASSWORD='from-secret-manager' \
 ./scripts/backup-production.sh
 ```
 
-The job creates encrypted database and invoice archives, uploads them to the independent remote, and writes a completion marker only after both uploads succeed. Retain multiple generations according to the business policy and monitor the marker/upload logs.
+For a Linux VM, install the supplied systemd units and protected environment template:
+
+```bash
+sudo install -m 0644 ops/backup/smartstock-backup.service /etc/systemd/system/
+sudo install -m 0644 ops/backup/smartstock-backup.timer /etc/systemd/system/
+sudo install -d -m 0750 /etc/smartstock
+sudo install -m 0600 ops/backup/backup.env.example /etc/smartstock/backup.env
+# Replace every placeholder in /etc/smartstock/backup.env using the secret manager.
+sudo systemctl daemon-reload
+sudo systemctl enable --now smartstock-backup.timer
+systemctl list-timers smartstock-backup.timer
+```
+
+The job creates encrypted database and invoice archives, uploads them to the independent remote, and writes a completion marker only after both uploads succeed. Retain multiple generations according to the business policy and monitor the marker/upload logs. The backup worker and remote must not be the production VM's local disk or Docker volume.
 
 ## Restore drill
 
