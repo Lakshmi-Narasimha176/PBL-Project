@@ -2,7 +2,7 @@ name: Verify
 
 on:
   push:
-    branches: [main, 'integration/**', 'release/**']
+    branches: [main, 'integration/**', 'release/**', 'optimization/**']
   pull_request:
 
 permissions:
@@ -121,16 +121,27 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Report blocked scan when NVD_API_KEY is unavailable
-        if: ${{ secrets.NVD_API_KEY == '' }}
-        run: echo 'OWASP Dependency-Check blocked: repository secret NVD_API_KEY is not configured.'
-      - name: Run Dependency-Check
-        if: ${{ secrets.NVD_API_KEY != '' }}
+      - name: Require NVD API key
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: mvn -f backend/pom.xml --batch-mode org.owasp:dependency-check-maven:check -Dnvd.api.key="$NVD_API_KEY" -DfailBuildOnCVSS=7 -Dformats=HTML,JSON,SARIF
+        shell: bash
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "NVD_API_KEY is not configured in the repository Actions secrets."
+            exit 1
+          fi
+      - name: Run Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: >-
+          mvn -f backend/pom.xml --batch-mode
+          org.owasp:dependency-check-maven:13.1.0:check
+          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
+          -DnvdApiDelay=6000
+          -DfailBuildOnCVSS=7
+          -Dformats=HTML,JSON,SARIF
       - name: Upload backend security reports
-        if: ${{ always() && secrets.NVD_API_KEY != '' }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: owasp-backend-reports
@@ -147,16 +158,27 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Report blocked scan when NVD_API_KEY is unavailable
-        if: ${{ secrets.NVD_API_KEY == '' }}
-        run: echo 'OWASP Dependency-Check blocked: repository secret NVD_API_KEY is not configured.'
-      - name: Run Dependency-Check
-        if: ${{ secrets.NVD_API_KEY != '' }}
+      - name: Require NVD API key
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: mvn -f desktop/pom.xml --batch-mode org.owasp:dependency-check-maven:check -Dnvd.api.key="$NVD_API_KEY" -DfailBuildOnCVSS=7 -Dformats=HTML,JSON,SARIF
+        shell: bash
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "NVD_API_KEY is not configured in the repository Actions secrets."
+            exit 1
+          fi
+      - name: Run Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: >-
+          mvn -f desktop/pom.xml --batch-mode
+          org.owasp:dependency-check-maven:13.1.0:check
+          -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
+          -DnvdApiDelay=6000
+          -DfailBuildOnCVSS=7
+          -Dformats=HTML,JSON,SARIF
       - name: Upload desktop security reports
-        if: ${{ always() && secrets.NVD_API_KEY != '' }}
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: owasp-desktop-reports

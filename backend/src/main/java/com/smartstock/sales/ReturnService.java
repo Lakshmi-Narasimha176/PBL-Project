@@ -43,6 +43,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ReturnService {
     private static final BigDecimal ZERO_4 = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+    private static final ConcurrentMap<String, ReentrantLock> IDEMPOTENCY_LOCKS = new ConcurrentHashMap<>();
 
     private final SaleRepository sales;
     private final SaleItemRepository saleItems;
@@ -67,6 +74,24 @@ public class ReturnService {
     private final InventoryBatchRepository batches;
     private final StockMovementRepository movements;
     private final NotificationService notifications;
+    private final EntityManager entityManager;
+
+    public ReturnService(
+            SaleRepository sales,
+            SaleItemRepository saleItems,
+            SaleItemCostAllocationRepository saleCostAllocations,
+            SaleReturnRepository saleReturns,
+            SaleReturnItemRepository saleReturnItems,
+            SaleReturnBatchAllocationRepository returnBatchAllocations,
+            QuarantinedInventoryRepository quarantinedInventory,
+            RefundTransactionRepository refundTransactions,
+            ProductRepository products,
+            InventoryBatchRepository batches,
+            StockMovementRepository movements,
+            NotificationService notifications) {
+        this(sales, saleItems, saleCostAllocations, saleReturns, saleReturnItems, returnBatchAllocations,
+                quarantinedInventory, refundTransactions, products, batches, movements, notifications, null);
+    }
 
     @Autowired
     public ReturnService(
@@ -81,7 +106,8 @@ public class ReturnService {
             ProductRepository products,
             InventoryBatchRepository batches,
             StockMovementRepository movements,
-            @Autowired(required = false) NotificationService notifications) {
+            @Autowired(required = false) NotificationService notifications,
+            EntityManager entityManager) {
         this.sales = sales;
         this.saleItems = saleItems;
         this.saleCostAllocations = saleCostAllocations;
@@ -94,10 +120,43 @@ public class ReturnService {
         this.batches = batches;
         this.movements = movements;
         this.notifications = notifications;
+        this.entityManager = entityManager;
     }
 
     @Transactional
     public ReturnDtos.SaleReturnResponse createReturn(
+            ShopOwnerPrincipal owner,
+            Long saleId,
+            ReturnDtos.CreateReturnRequest request,
+            String headerIdempotencyKey) {
+        if (request == null) return createReturnInternal(owner, saleId, null, headerIdempotencyKey);
+        String key = resolveIdempotencyKey(headerIdempotencyKey, request.idempotencyKey());
+        if (key == null) return createReturnInternal(owner, saleId, request, headerIdempotencyKey);
+        String lockKey = owner.shopId() + ":" + key;
+        ReentrantLock lock = IDEMPOTENCY_LOCKS.computeIfAbsent(lockKey, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            ReturnDtos.SaleReturnResponse response = createReturnInternal(owner, saleId, request, headerIdempotencyKey);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        IDEMPOTENCY_LOCKS.remove(lockKey, lock);
+                        lock.unlock();
+                    }
+                });
+            } else {
+                IDEMPOTENCY_LOCKS.remove(lockKey, lock);
+                lock.unlock();
+            }
+            return response;
+        } catch (RuntimeException | Error failure) {
+            IDEMPOTENCY_LOCKS.remove(lockKey, lock);
+            lock.unlock();
+            throw failure;
+        }
+    }
+
+    private ReturnDtos.SaleReturnResponse createReturnInternal(
             ShopOwnerPrincipal owner,
             Long saleId,
             ReturnDtos.CreateReturnRequest request,
@@ -201,6 +260,9 @@ public class ReturnService {
                 true,
                 effectiveIdempotencyKey,
                 requestFingerprint));
+        // Make the idempotency row visible before releasing the pessimistic sale lock.
+        // Concurrent retries must observe it instead of racing into a unique-key failure.
+        if (entityManager != null) entityManager.flush();
 
         RefundTransaction refundTx = refundTransactions.save(new RefundTransaction(
                 sale.getShop(),

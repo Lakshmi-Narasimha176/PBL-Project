@@ -43,6 +43,7 @@ import org.springframework.test.context.ActiveProfiles;
 @Import(SalesMySqlIntegrationTest.MovementFailureHookConfig.class)
 class SalesMySqlIntegrationTest {
     @Autowired ShopRepository shops;
+    @Autowired ShopOwnerRepository shopOwners;
     @Autowired ProductRepository products;
     @Autowired StockMovementRepository movements;
     @Autowired SaleRepository sales;
@@ -133,7 +134,8 @@ class SalesMySqlIntegrationTest {
         opening(rice, "10");
         opening(tea, "6");
         opening(foreignProduct, "8");
-        owner = new ShopOwnerPrincipal(100L, shop.getId());
+        ShopOwner savedOwner = shopOwners.save(new ShopOwner(shop, "Integration owner", "owner-" + suffix + "@example.test", "test-only-hash"));
+        owner = new ShopOwnerPrincipal(savedOwner.getId(), shop.getId());
     }
 
     @Test

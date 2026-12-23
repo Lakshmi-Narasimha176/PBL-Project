@@ -25,24 +25,30 @@ public class SalesService {
     private final NotificationService notifications;
     private final InventoryBatchRepository batches;
     private final SaleItemCostAllocationRepository costAllocations;
+    private final SaleBatchAllocationRepository batchAllocations;
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements) {
-        this(products, sales, items, movements, null, null, null);
+        this(products, sales, items, movements, null, null, null, null);
     }
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications) {
-        this(products, sales, items, movements, notifications, null, null);
+        this(products, sales, items, movements, notifications, null, null, null);
     }
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches) {
-        this(products, sales, items, movements, notifications, batches, null);
+        this(products, sales, items, movements, notifications, batches, null, null);
+    }
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches,
+            SaleItemCostAllocationRepository costAllocations) {
+        this(products, sales, items, movements, notifications, batches, costAllocations, null);
     }
     @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches,
-            SaleItemCostAllocationRepository costAllocations) {
+            SaleItemCostAllocationRepository costAllocations, SaleBatchAllocationRepository batchAllocations) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
-        this.notifications=notifications; this.batches=batches; this.costAllocations=costAllocations;
+        this.notifications=notifications; this.batches=batches; this.costAllocations=costAllocations; this.batchAllocations=batchAllocations;
     }
 
     @Transactional
@@ -107,6 +113,9 @@ public class SalesService {
             item=items.save(item);
             if (costAllocations != null) for (CostPart part : costParts) costAllocations.save(
                     new SaleItemCostAllocation(owner.shopId(), item.getId(), part.batchId(), part.quantity(), part.unitCost(), part.source()));
+            if (batchAllocations != null) for (CostPart part : costParts) batchAllocations.save(
+                    new SaleBatchAllocation(shop, item, part.batchId() == null ? null : batches.findByShop_IdAndId(shop.getId(), part.batchId()).orElseThrow(),
+                            part.quantity(), part.unitCost(), part.batchId() == null ? "LEGACY" : "BATCH"));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
             responseItems.add(new SaleResponse.Item(item.getId(),product.getId(),product.getName(),line,input.quantity(),item.getReturnedQuantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }

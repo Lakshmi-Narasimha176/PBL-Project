@@ -53,9 +53,12 @@ public class ReturnService {
             if (alreadyReserved.add(input.quantity()).compareTo(sold) > 0)
                 throw new ReturnRuleException("Return quantity exceeds the unreturned quantity originally sold.");
         }
+        BigDecimal requestedTotal = request.items().stream().map(RequestedLine::quantity).reduce(ZERO, BigDecimal::add);
+        BigDecimal soldTotal = saleLines.stream().map(line -> decimal(line.get("quantity"))).reduce(ZERO, BigDecimal::add);
+        String returnType = requestedTotal.compareTo(soldTotal) == 0 ? "FULL" : "PARTIAL";
         try {
-            jdbc.update("INSERT INTO sale_returns(shop_id,sale_id,owner_id,idempotency_key,request_hash,status,reason) VALUES(?,?,?,?,?, 'PENDING',?)",
-                    owner.shopId(), saleId, owner.ownerId(), key, requestHash, request.reason().trim());
+            jdbc.update("INSERT INTO sale_returns(shop_id,sale_id,owner_id,return_type,status,reason,notes,subtotal_amount,discount_amount,tax_amount,total_refund_amount,cost_complete,idempotency_key,request_hash) VALUES(?,?,?,?,? ,?,NULL,0,0,0,0,TRUE,?,?)",
+                    owner.shopId(), saleId, owner.ownerId(), returnType, "PENDING", request.reason().trim(), key, requestHash);
         } catch (DuplicateKeyException duplicate) {
             List<Long> existing = jdbc.query("SELECT id FROM sale_returns WHERE shop_id=? AND idempotency_key=? AND request_hash=?",
                     (rs,n)->rs.getLong(1), owner.shopId(), key, requestHash);
@@ -63,9 +66,12 @@ public class ReturnService {
             throw new ReturnRuleException("This return idempotency key was already used for a different request.");
         }
         long returnId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        for (RequestedLine input : request.items()) jdbc.update(
-                "INSERT INTO sale_return_items(shop_id,sale_return_id,sale_item_id,requested_quantity) VALUES(?,?,?,?)",
-                owner.shopId(), returnId, input.saleItemId(), input.quantity());
+        for (RequestedLine input : request.items()) {
+            Map<String,Object> line = byId.get(input.saleItemId());
+            BigDecimal gross = decimal(line.get("unit_price")).multiply(input.quantity()).setScale(4, RoundingMode.HALF_UP);
+            jdbc.update("INSERT INTO sale_return_items(shop_id,sale_return_id,sale_item_id,product_id,quantity,unit,unit_price,gross_amount,discount_amount,tax_amount,refund_amount,item_condition,disposition,requested_quantity) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    owner.shopId(), returnId, input.saleItemId(), number(line.get("product_id")), input.quantity(), line.get("unit"), line.get("unit_price"), gross, ZERO, ZERO, gross, "SALEABLE", "PENDING", input.quantity());
+        }
         return load(owner.shopId(), returnId);
     }
 
@@ -115,18 +121,23 @@ public class ReturnService {
             BigDecimal discountPart = proportionalCumulative(lineAmounts.discount(), cumulativeQty, soldQty).subtract(before.discount());
             BigDecimal taxPart = proportionalCumulative(lineAmounts.tax(), cumulativeQty, soldQty).subtract(before.tax());
             long returnItemId = number(requestedLine.get("id"));
-            jdbc.update("UPDATE sale_return_items SET approved_quantity=?,subtotal_refunded=?,discount_reversed=?,tax_reversed=? WHERE shop_id=? AND id=?",
-                    decision.approvedQuantity(), subtotalPart, discountPart, taxPart, owner.shopId(), returnItemId);
+            BigDecimal refundAmount = subtotalPart.subtract(discountPart).add(taxPart);
+            String disposition = decision.restockQuantity().signum() == 0 ? "QUARANTINED" :
+                    decision.restockQuantity().compareTo(decision.approvedQuantity()) == 0 ? "RESTOCKED" : "MIXED";
+            jdbc.update("UPDATE sale_return_items SET approved_quantity=?,quantity=?,subtotal_refunded=?,discount_reversed=?,tax_reversed=?,disposition=?,restocked_quantity=?,quarantined_quantity=? WHERE shop_id=? AND id=?",
+                    decision.approvedQuantity(), decision.approvedQuantity(), subtotalPart, discountPart, taxPart, disposition,
+                    decision.restockQuantity(), decision.approvedQuantity().subtract(decision.restockQuantity()), owner.shopId(), returnItemId);
             refundTotal = refundTotal.add(subtotalPart).subtract(discountPart).add(taxPart);
             allocateAndRestock(owner.shopId(), returnItemId, itemId, decision.approvedQuantity(), decision.restockQuantity(),
                     decision.quarantineReason(), saleLine, LocalDate.now());
         }
         if (approvedTotal.signum() <= 0) throw new ReturnRuleException("At least one positive return quantity must be approved.");
-        jdbc.update("UPDATE sale_returns SET status='APPROVED', reviewed_by_owner_id=?, reviewed_at=CURRENT_TIMESTAMP(6) WHERE shop_id=? AND id=? AND status='PENDING'", owner.ownerId(), owner.shopId(), returnId);
+        jdbc.update("UPDATE sale_returns SET status='APPROVED', reviewed_by_owner_id=?, reviewed_at=CURRENT_TIMESTAMP(6), subtotal_amount=(SELECT COALESCE(SUM(subtotal_refunded),0) FROM sale_return_items WHERE shop_id=? AND sale_return_id=?), discount_amount=(SELECT COALESCE(SUM(discount_reversed),0) FROM sale_return_items WHERE shop_id=? AND sale_return_id=?), tax_amount=(SELECT COALESCE(SUM(tax_reversed),0) FROM sale_return_items WHERE shop_id=? AND sale_return_id=?), total_refund_amount=? WHERE shop_id=? AND id=? AND status='PENDING'",
+                owner.ownerId(), owner.shopId(), returnId, owner.shopId(), returnId, owner.shopId(), returnId, refundTotal, owner.shopId(), returnId);
         try {
-            jdbc.update("INSERT INTO refund_transactions(shop_id,sale_return_id,owner_id,amount,payment_method,status,reason,idempotency_key,approval_hash) VALUES(?,?,?,?,?,'PENDING',?,?,?)",
-                    owner.shopId(), returnId, owner.ownerId(), refundTotal, approval.paymentMethod().trim(),
-                    "Refund for return #" + returnId, key, approvalHash);
+            jdbc.update("INSERT INTO refund_transactions(shop_id,sale_id,sale_return_id,owner_id,refund_amount,payment_method,status,reason,recorded_at,idempotency_key,amount,approval_hash) VALUES(?,?,?,?,?,?, 'PENDING',?,CURRENT_TIMESTAMP(6),?,?,?)",
+                    owner.shopId(), saleId, returnId, owner.ownerId(), refundTotal, approval.paymentMethod().trim(),
+                    "Refund for return #" + returnId, key, refundTotal, approvalHash);
         } catch (DuplicateKeyException duplicate) {
             throw new ReturnRuleException("This refund idempotency key has already been used.");
         }
