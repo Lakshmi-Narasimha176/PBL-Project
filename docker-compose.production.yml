@@ -1,0 +1,57 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: smartstock
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD outside Git}
+      MYSQL_USER: smartstock_app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD outside Git}
+      SMARTSTOCK_APP_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD outside Git}
+      SMARTSTOCK_MIGRATOR_PASSWORD: ${FLYWAY_DB_PASSWORD:?Set FLYWAY_DB_PASSWORD outside Git}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./ops/mysql:/docker-entrypoint-initdb.d:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+  ai-service:
+    image: smartstock-ai:production
+    restart: unless-stopped
+    expose: ["8000"]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+  backend:
+    image: smartstock-backend:production
+    restart: unless-stopped
+    env_file: [ops/secrets/.env.production]
+    depends_on:
+      mysql: {condition: service_healthy}
+      ai-service: {condition: service_healthy}
+    expose: ["8080"]
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - invoice-data:/var/lib/smartstock/invoices
+    networks: [internal, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/api/v1/health >/dev/null"]
+      interval: 15s
+      timeout: 15s
+      start_period: 5m
+      retries: 3
+networks:
+  internal:
+    internal: true
+  edge: {}
+volumes:
+  mysql-data:
+  invoice-data:

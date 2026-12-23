@@ -41,3 +41,9 @@ Thumbs.db
 *.sqlite*
 *.log
 logs/
+
+# Production secrets and backup artifacts
+ops/secrets/
+ops/backups/
+*.sql.gz
+*.sql.gz.age
