@@ -94,6 +94,8 @@ textarea { resize: vertical; }
 .button-danger { color: #8d302b; border-color: #efc4c0; background: #fff5f4; }
 .text-button, .text-link { padding: 4px; border: 0; color: #26714c; background: none; font: inherit; font-size: .84rem; font-weight: 700; cursor: pointer; }
 .auth-card > .text-button { margin-top: 18px; }
+.google-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.google-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #4285f4; background: #fff; font-weight: 800; font-family: Arial, sans-serif; }
 .form-actions, .action-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; }
 .action-buttons { margin-top: 16px; justify-content: flex-start; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
