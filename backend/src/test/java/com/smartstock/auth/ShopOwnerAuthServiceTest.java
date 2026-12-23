@@ -134,6 +134,87 @@ class ShopOwnerAuthServiceTest {
                 () -> authService.login(new LoginRequest("missing@example.com", "StrongPassword1!")));
     }
 
+    @Test
+    void googleLoginLinksVerifiedSubjectToExistingEmailAccount() {
+        ShopOwner owner = new ShopOwner(new Shop("Corner Shop", "Main Street"),
+                "Owner Name", "owner@example.com", "stored-hash");
+        when(shopOwnerRepository.findByGoogleSubject("google-subject")).thenReturn(Optional.empty());
+        when(shopOwnerRepository.findByEmail("owner@example.com")).thenReturn(Optional.of(owner));
+        when(shopOwnerRepository.saveAndFlush(owner)).thenReturn(owner);
+        when(jwtTokenService.issue(owner)).thenReturn(
+                new IssuedAccessToken("google-token", Instant.parse("2026-01-01T00:15:00Z")));
+
+        AuthResponse response = authService.loginWithGoogle(
+                new GoogleIdentity("google-subject", "OWNER@example.com", "Owner Name"));
+
+        assertEquals("google-subject", owner.getGoogleSubject());
+        assertEquals("google-token", response.accessToken());
+        verify(shopOwnerRepository).saveAndFlush(owner);
+    }
+
+    @Test
+    void googleLoginUsesExistingSubjectWithoutTrustingEmailFromTheClient() {
+        ShopOwner owner = new ShopOwner(new Shop("Corner Shop", "Main Street"),
+                "Owner Name", "owner@example.com", "stored-hash");
+        owner.linkGoogleSubject("google-subject");
+        when(shopOwnerRepository.findByGoogleSubject("google-subject")).thenReturn(Optional.of(owner));
+        when(jwtTokenService.issue(owner)).thenReturn(
+                new IssuedAccessToken("google-token", Instant.parse("2026-01-01T00:15:00Z")));
+
+        AuthResponse response = authService.loginWithGoogle(
+                new GoogleIdentity("google-subject", "owner@example.com", "Owner Name"));
+
+        assertEquals("google-token", response.accessToken());
+    }
+
+    @Test
+    void googleLoginRejectsAnIdentityAlreadyLinkedToAnotherEmail() {
+        ShopOwner owner = new ShopOwner(new Shop("Corner Shop", "Main Street"),
+                "Owner Name", "owner@example.com", "stored-hash");
+        owner.linkGoogleSubject("google-subject");
+        when(shopOwnerRepository.findByGoogleSubject("google-subject")).thenReturn(Optional.of(owner));
+
+        assertThrows(InvalidCredentialsException.class, () -> authService.loginWithGoogle(
+                new GoogleIdentity("google-subject", "attacker@example.com", "Attacker")));
+    }
+
+    @Test
+    void googleLoginRejectsUnknownAccountInsteadOfCreatingAnUnscopedShop() {
+        when(shopOwnerRepository.findByGoogleSubject("new-subject")).thenReturn(Optional.empty());
+        when(shopOwnerRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+
+        assertThrows(InvalidCredentialsException.class, () -> authService.loginWithGoogle(
+                new GoogleIdentity("new-subject", "new@example.com", "New User")));
+    }
+
+    @Test
+    void authenticatedOwnerCanExplicitlyLinkMatchingGoogleIdentity() {
+        ShopOwner owner = new ShopOwner(new Shop("Corner Shop", "Main Street"),
+                "Owner Name", "owner@example.com", "stored-hash");
+        when(shopOwnerRepository.findByIdAndShop_Id(10L, 20L)).thenReturn(Optional.of(owner));
+        when(shopOwnerRepository.findByGoogleSubject("google-subject")).thenReturn(Optional.empty());
+        when(shopOwnerRepository.saveAndFlush(owner)).thenReturn(owner);
+        when(jwtTokenService.issue(owner)).thenReturn(
+                new IssuedAccessToken("linked-token", Instant.parse("2026-01-01T00:15:00Z")));
+
+        AuthResponse response = authService.linkGoogle(new ShopOwnerPrincipal(10L, 20L),
+                new GoogleIdentity("google-subject", "OWNER@example.com", "Owner Name"));
+
+        assertEquals("google-subject", owner.getGoogleSubject());
+        assertEquals("linked-token", response.accessToken());
+    }
+
+    @Test
+    void explicitGoogleLinkRejectsDifferentVerifiedEmail() {
+        ShopOwner owner = new ShopOwner(new Shop("Corner Shop", "Main Street"),
+                "Owner Name", "owner@example.com", "stored-hash");
+        when(shopOwnerRepository.findByIdAndShop_Id(10L, 20L)).thenReturn(Optional.of(owner));
+
+        assertThrows(InvalidCredentialsException.class, () -> authService.linkGoogle(
+                new ShopOwnerPrincipal(10L, 20L),
+                new GoogleIdentity("google-subject", "other@example.com", "Other")));
+    }
+
     private static RegisterOwnerRequest validRegistration() {
         return new RegisterOwnerRequest(
                 " Corner Shop ",

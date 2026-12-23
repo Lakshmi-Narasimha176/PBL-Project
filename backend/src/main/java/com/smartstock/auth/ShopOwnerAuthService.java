@@ -77,11 +77,39 @@ public class ShopOwnerAuthService {
         return createResponse(owner.orElseThrow());
     }
 
-    @Transactional(readOnly = true)
-    public AuthResponse loginWithGoogle(String verifiedEmail) {
-        ShopOwner owner = shopOwnerRepository.findByEmail(normalizeEmail(verifiedEmail))
-                .orElseThrow(InvalidCredentialsException::new);
+    @Transactional
+    public AuthResponse loginWithGoogle(GoogleIdentity identity) {
+        String email = normalizeEmail(identity.email());
+        ShopOwner owner = shopOwnerRepository.findByGoogleSubject(identity.subject()).orElse(null);
+        if (owner != null && !owner.getEmail().equalsIgnoreCase(email)) {
+            throw new InvalidCredentialsException();
+        }
+        if (owner == null) {
+            owner = shopOwnerRepository.findByEmail(email).orElseThrow(InvalidCredentialsException::new);
+            if (owner.getGoogleSubject() != null && !owner.getGoogleSubject().equals(identity.subject())) {
+                throw new InvalidCredentialsException();
+            }
+            if (owner.getGoogleSubject() == null) {
+                owner.linkGoogleSubject(identity.subject());
+                owner = shopOwnerRepository.saveAndFlush(owner);
+            }
+        }
         return createResponse(owner);
+    }
+
+    @Transactional
+    public AuthResponse linkGoogle(ShopOwnerPrincipal principal, GoogleIdentity identity) {
+        ShopOwner owner = shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
+                .orElseThrow(InvalidCredentialsException::new);
+        if (!owner.getEmail().equalsIgnoreCase(normalizeEmail(identity.email()))) {
+            throw new InvalidCredentialsException();
+        }
+        Optional<ShopOwner> linkedOwner = shopOwnerRepository.findByGoogleSubject(identity.subject());
+        if (linkedOwner.isPresent() && !linkedOwner.get().getId().equals(owner.getId())) {
+            throw new InvalidCredentialsException();
+        }
+        owner.linkGoogleSubject(identity.subject());
+        return createResponse(shopOwnerRepository.saveAndFlush(owner));
     }
 
     @Transactional(readOnly = true)

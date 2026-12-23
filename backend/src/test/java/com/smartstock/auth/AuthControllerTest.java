@@ -38,6 +38,9 @@ class AuthControllerTest {
     @MockitoBean
     private ShopOwnerAuthService authService;
 
+    @MockitoBean
+    private FirebaseIdTokenVerifier firebaseIdTokenVerifier;
+
     @DynamicPropertySource
     static void jwtSecret(DynamicPropertyRegistry registry) {
         registry.add("smartstock.jwt.secret", AuthTestSecret::value);
@@ -92,6 +95,23 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Email or password is incorrect."));
+    }
+
+    @Test
+    void googleLoginVerifiesIdTokenBeforeIssuingSmartStockSession() throws Exception {
+        when(firebaseIdTokenVerifier.verify("firebase-id-token"))
+                .thenReturn(new GoogleIdentity("google-subject", "owner@example.com", "Owner"));
+        when(authService.loginWithGoogle(new GoogleIdentity("google-subject", "owner@example.com", "Owner")))
+                .thenReturn(authResponse());
+
+        mockMvc.perform(post("/api/v1/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idToken\":\"firebase-id-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("test-token"));
+
+        verify(firebaseIdTokenVerifier).verify("firebase-id-token");
+        verify(authService).loginWithGoogle(new GoogleIdentity("google-subject", "owner@example.com", "Owner"));
     }
 
     @Test

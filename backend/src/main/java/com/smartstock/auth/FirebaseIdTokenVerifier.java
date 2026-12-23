@@ -1,6 +1,7 @@
 package com.smartstock.auth;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -16,7 +17,8 @@ import org.springframework.stereotype.Component;
 public class FirebaseIdTokenVerifier {
     private final JwtDecoder decoder;
 
-    public FirebaseIdTokenVerifier(@Value("${firebase.project-id:smart-stock-6c97f}") String projectId) {
+    @Autowired
+    public FirebaseIdTokenVerifier(@Value("${smartstock.firebase.project-id:smart-stock-6c97f}") String projectId) {
         String issuer = "https://securetoken.google.com/" + projectId;
         NimbusJwtDecoder firebaseDecoder = NimbusJwtDecoder
                 .withJwkSetUri("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
@@ -29,14 +31,21 @@ public class FirebaseIdTokenVerifier {
         this.decoder = firebaseDecoder;
     }
 
-    public String verify(String idToken) {
+    FirebaseIdTokenVerifier(JwtDecoder decoder) {
+        this.decoder = decoder;
+    }
+
+    public GoogleIdentity verify(String idToken) {
         if (idToken == null || idToken.isBlank()) throw new InvalidCredentialsException();
         try {
             Jwt jwt = decoder.decode(idToken);
             String email = jwt.getClaimAsString("email");
+            String subject = jwt.getSubject();
+            String displayName = jwt.getClaimAsString("name");
             Boolean verified = jwt.getClaim("email_verified");
-            if (email == null || !Boolean.TRUE.equals(verified)) throw new InvalidCredentialsException();
-            return email;
+            if (email == null || email.isBlank() || subject == null || subject.isBlank()
+                    || !Boolean.TRUE.equals(verified)) throw new InvalidCredentialsException();
+            return new GoogleIdentity(subject, email, displayName);
         } catch (JwtException exception) {
             throw new InvalidCredentialsException();
         }

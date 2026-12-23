@@ -14,6 +14,8 @@ public interface ShopOwnerRepository extends JpaRepository<ShopOwner, Long> {
 
     Optional<ShopOwner> findByEmail(String email);
 
+    Optional<ShopOwner> findByGoogleSubject(String googleSubject);
+
     Optional<ShopOwner> findByIdAndShop_Id(Long id, Long shopId);
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select owner from ShopOwner owner where owner.id = :ownerId and owner.shop.id = :shopId")
