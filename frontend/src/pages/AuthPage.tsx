@@ -9,16 +9,17 @@ declare global {
 }
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyChcEcMreYSRBMsyYAVgNhstVnHsQqlQnE',
-  authDomain: 'smart-stock-6c97f.firebaseapp.com',
-  projectId: 'smart-stock-6c97f',
-  storageBucket: 'smart-stock-6c97f.firebasestorage.app',
-  messagingSenderId: '165874728736',
-  appId: '1:165874728736:web:102836020200d366fba145',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
 };
 
 function firebaseAuth() {
   if (!window.firebase) throw new Error('Google sign-in is still loading. Please try again.');
+  if (!firebaseConfig.apiKey) throw new Error('Google sign-in is not configured.');
   if (!window.firebase.apps.length) window.firebase.initializeApp(firebaseConfig);
   return window.firebase.auth();
 }
