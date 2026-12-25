@@ -111,13 +111,19 @@ public class FestivalCalendarSyncService {
         catch (RuntimeException invalidZone) { zone = ZoneId.of("Asia/Kolkata"); }
         LocalDate today = LocalDate.now(zone);
         int imported = 0;
+        boolean nagerFailed = false;
+        boolean nagerSucceeded = false;
         for (int year = today.getYear() - 2; year <= today.getYear() + 1; year++) {
             List<Map<String, Object>> holidays;
             try {
                 holidays = provider.get().uri("/api/v4/Holidays/IN/{year}", year)
                         .retrieve().body(new ParameterizedTypeReference<>() { });
+                nagerSucceeded = true;
             } catch (RestClientException ex) {
-                throw new IllegalStateException("Festival calendar provider is temporarily unavailable.", ex);
+                nagerFailed = true;
+                org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                        "Nager festival calendar fetch skipped for shop {} year {}: {}", shop.getId(), year, ex.getMessage());
+                continue;
             }
             if (holidays == null) continue;
             for (Map<String, Object> holiday : holidays) {
@@ -146,13 +152,18 @@ public class FestivalCalendarSyncService {
                 imported++;
             }
         }
+        boolean indiaSucceeded = false;
         if (indiaProviderEnabled) {
             try {
                 imported += importIndianFestivalCandidates(shop, today);
+                indiaSucceeded = true;
             } catch (RuntimeException failure) {
                 org.slf4j.LoggerFactory.getLogger(getClass()).warn(
                         "Indian festival calendar refresh skipped for shop {}: {}", shop.getId(), failure.getMessage());
             }
+        }
+        if (nagerFailed && !nagerSucceeded && !indiaSucceeded) {
+            throw new IllegalStateException("Festival calendar provider is temporarily unavailable.");
         }
         return imported;
     }

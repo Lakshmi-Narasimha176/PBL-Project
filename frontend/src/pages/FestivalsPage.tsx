@@ -73,9 +73,21 @@ export function FestivalsPage() {
     }));
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft.eventName.trim() || !draft.startDate || draft.endDate < draft.startDate) {
+    // Read the submitted controls as a fallback as well as React state. This keeps
+    // date inputs reliable in browsers/automation that update the native control
+    // before React's controlled-input change event is delivered.
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const submitted = {
+      eventName: String(formData.get('eventName') ?? draft.eventName),
+      state: String(formData.get('state') ?? draft.state ?? ''),
+      city: String(formData.get('city') ?? draft.city ?? ''),
+      startDate: String(formData.get('startDate') ?? draft.startDate),
+      endDate: String(formData.get('endDate') ?? draft.endDate),
+    };
+    if (!submitted.eventName.trim() || !submitted.startDate || !submitted.endDate || submitted.endDate < submitted.startDate) {
       setError('Enter an event name and a valid date range.');
       return;
     }
@@ -88,9 +100,10 @@ export function FestivalsPage() {
     try {
       await saveProductFestivalEvent({
         ...draft,
-        eventName: draft.eventName.trim(),
-        state: draft.state?.trim() || undefined,
-        city: draft.city?.trim() || undefined,
+        ...submitted,
+        eventName: submitted.eventName.trim(),
+        state: submitted.state.trim() || undefined,
+        city: submitted.city.trim() || undefined,
       }, editing);
       setDraft(blank);
       setEditing(undefined);
@@ -141,15 +154,15 @@ export function FestivalsPage() {
       {editing && items.find(item => item.id === editing)?.requiresProductReview &&
         <p className="notice notice-info">Suggested matches are preselected for review. Saving confirms the products that should be analyzed for this event.</p>}
       <div className="form-grid">
-        <label>Event name<input required maxLength={120} value={draft.eventName}
+        <label>Event name<input name="eventName" required maxLength={120} value={draft.eventName}
           onChange={e => setDraft({ ...draft, eventName: e.target.value })} /></label>
-        <label>State (for matching past events)<input maxLength={100} value={draft.state ?? ''}
+        <label>State (for matching past events)<input name="state" maxLength={100} value={draft.state ?? ''}
           onChange={e => setDraft({ ...draft, state: e.target.value })} /></label>
-        <label>City (for matching past events)<input maxLength={100} value={draft.city ?? ''}
+        <label>City (for matching past events)<input name="city" maxLength={100} value={draft.city ?? ''}
           onChange={e => setDraft({ ...draft, city: e.target.value })} /></label>
-        <label>Start date<input required type="date" value={draft.startDate}
+        <label>Start date<input name="startDate" required type="date" value={draft.startDate}
           onChange={e => setDraft({ ...draft, startDate: e.target.value })} /></label>
-        <label>End date<input required type="date" min={draft.startDate} value={draft.endDate}
+        <label>End date<input name="endDate" required type="date" min={draft.startDate} value={draft.endDate}
           onChange={e => setDraft({ ...draft, endDate: e.target.value })} /></label>
       </div>
       <fieldset className="field-wide">
