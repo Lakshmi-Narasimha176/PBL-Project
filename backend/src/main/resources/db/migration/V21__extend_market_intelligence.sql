@@ -1,11 +1,12 @@
-ALTER TABLE market_prices
-    ADD COLUMN min_price DECIMAL(19, 4) NULL AFTER price,
-    ADD COLUMN max_price DECIMAL(19, 4) NULL AFTER min_price,
-    ADD COLUMN arrival_quantity DECIMAL(19, 4) NULL AFTER max_price,
-    ADD COLUMN arrival_unit VARCHAR(32) NULL AFTER arrival_quantity,
-    ADD COLUMN product_type VARCHAR(32) NOT NULL DEFAULT 'COMMODITY' AFTER arrival_unit,
-    ADD COLUMN brand VARCHAR(120) NULL AFTER product_type,
-    ADD COLUMN pack_size VARCHAR(64) NULL AFTER brand;
+-- TiDB compatibility: add columns individually without AFTER references
+-- to columns introduced in the same ALTER TABLE statement.
+ALTER TABLE market_prices ADD COLUMN min_price DECIMAL(19, 4) NULL;
+ALTER TABLE market_prices ADD COLUMN max_price DECIMAL(19, 4) NULL;
+ALTER TABLE market_prices ADD COLUMN arrival_quantity DECIMAL(19, 4) NULL;
+ALTER TABLE market_prices ADD COLUMN arrival_unit VARCHAR(32) NULL;
+ALTER TABLE market_prices ADD COLUMN product_type VARCHAR(32) NOT NULL DEFAULT 'COMMODITY';
+ALTER TABLE market_prices ADD COLUMN brand VARCHAR(120) NULL;
+ALTER TABLE market_prices ADD COLUMN pack_size VARCHAR(64) NULL;
 
 CREATE INDEX ix_market_prices_shop_date ON market_prices (shop_id, price_date);
 
