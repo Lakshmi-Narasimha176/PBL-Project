@@ -1,0 +1,5 @@
+2026-12-15T14:42:46.512202Z 0 [System] [MY-013169] [Server] C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe (mysqld 8.0.46) initializing of server in progress as process 7436
+2026-12-15T14:42:46.572980Z 0 [Warning] [MY-013267] [InnoDB] The setting INNODB_UNDO_TABLESPACES is deprecated and is no longer used.  InnoDB always creates 2 undo tablespaces to start with. If you need more, please use CREATE UNDO TABLESPACE.
+2026-12-15T14:42:46.592121Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-15T14:42:47.172501Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-15T14:42:49.207077Z 5 [Warning] [MY-010453] [Server] root@localhost is created with an empty password ! Please consider switching off the --initialize-insecure option.
