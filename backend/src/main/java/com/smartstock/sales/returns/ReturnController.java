@@ -6,10 +6,12 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.context.annotation.Profile;
 
 import static com.smartstock.sales.returns.ReturnDtos.*;
 
 @RestController
+@Profile("legacy-returns")
 @RequestMapping("/api/v1")
 public class ReturnController {
     private final ReturnService returns;
