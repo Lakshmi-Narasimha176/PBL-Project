@@ -60,6 +60,23 @@ jobs:
       - name: Start isolated FastAPI service for backend integration tests
         run: |
           python -m pip install -r ai-service/requirements.txt
+          export NEWS_DATABASE_PATH="$RUNNER_TEMP/smartstock-ci-news.sqlite"
+          export NEWS_COLLECTION_ENABLED=false
+          (cd ai-service && python - <<'PY'
+from datetime import datetime, timezone
+from app.services import news
+published = datetime.now(timezone.utc).isoformat()
+news.store_articles([{
+    "headline": "Karnataka onion crop shortage",
+    "url": "https://example.org/onion",
+    "source": "PIB",
+    "published_at": published,
+    "retrieved_at": published,
+    "category": "shortage",
+    "region": "Karnataka",
+}])
+PY
+          )
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service.log 2>&1 &
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
       - name: Grant disposable integration user schema privileges
