@@ -51,6 +51,12 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: ai-service/requirements.txt
+      - name: Generate isolated service credentials
+        shell: bash
+        run: |
+          printf 'SMARTSTOCK_JWT_SECRET=%s\n' "$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+          printf 'INVOICE_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          printf 'AI_SERVICE_TOKEN=%s\n' "$(openssl rand -base64 48)" >> "$GITHUB_ENV"
       - name: Start isolated FastAPI service for backend integration tests
         run: |
           python -m pip install -r ai-service/requirements.txt
@@ -136,11 +142,15 @@ jobs:
       - name: Start isolated FastAPI and Spring Boot services
         working-directory: .
         run: |
+          export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
+          export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          export AI_SERVICE_TOKEN="$(openssl rand -base64 48)"
+          printf 'SMARTSTOCK_JWT_SECRET=%s\n' "$SMARTSTOCK_JWT_SECRET" >> "$GITHUB_ENV"
+          printf 'INVOICE_ENCRYPTION_KEY=%s\n' "$INVOICE_ENCRYPTION_KEY" >> "$GITHUB_ENV"
+          printf 'AI_SERVICE_TOKEN=%s\n' "$AI_SERVICE_TOKEN" >> "$GITHUB_ENV"
           python -m pip install -r ai-service/requirements.txt
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service-live.log 2>&1 &
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
-          echo "SMARTSTOCK_JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
-          echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           mvn -f backend/pom.xml spring-boot:run > backend-live.log 2>&1 &
           for attempt in {1..60}; do curl --fail --silent http://127.0.0.1:8080/actuator/health && break; sleep 2; done
       - run: npm ci
@@ -196,11 +206,15 @@ jobs:
           cache-dependency-path: ai-service/requirements.txt
       - name: Start isolated FastAPI and Spring Boot services
         run: |
+          export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
+          export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          export AI_SERVICE_TOKEN="$(openssl rand -base64 48)"
+          printf 'SMARTSTOCK_JWT_SECRET=%s\n' "$SMARTSTOCK_JWT_SECRET" >> "$GITHUB_ENV"
+          printf 'INVOICE_ENCRYPTION_KEY=%s\n' "$INVOICE_ENCRYPTION_KEY" >> "$GITHUB_ENV"
+          printf 'AI_SERVICE_TOKEN=%s\n' "$AI_SERVICE_TOKEN" >> "$GITHUB_ENV"
           python -m pip install -r ai-service/requirements.txt
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service-live.log 2>&1 &
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
-          echo "SMARTSTOCK_JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
-          echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           mvn -f backend/pom.xml spring-boot:run > backend-live.log 2>&1 &
           for attempt in {1..60}; do curl --fail --silent http://127.0.0.1:8080/actuator/health && break; sleep 2; done
       - name: Run desktop tests
