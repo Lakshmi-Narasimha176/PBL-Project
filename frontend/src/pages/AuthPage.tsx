@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { login, loginWithGoogle, registerOwner } from '../api/client';
-import { getGoogleIdToken } from '../config/firebase';
+import { login, registerOwner } from '../api/client';
 
 interface AuthPageProps {
   onAuthenticated: (token: string, shopName: string) => void;
@@ -31,25 +30,6 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
     }
   }
 
-  async function signInWithGoogle() {
-    setError('');
-    setLoading(true);
-    try {
-      const response = await loginWithGoogle(await getGoogleIdToken());
-      onAuthenticated(response.accessToken, response.shopName);
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'Google sign-in failed.';
-      const accountNotLinked = message.includes('No SmartStock account uses this Google email')
-        || message === 'Email or password is incorrect.';
-      setError(accountNotLinked
-        ? 'No SmartStock account uses this Google email. Create an account with the same email first.'
-        : message);
-      if (accountNotLinked) setCreatingAccount(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <section className="auth-card" aria-labelledby="auth-heading">
       <p className="eyebrow">Private shop workspace</p>
@@ -59,14 +39,6 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           ? 'Create an owner account to keep your inventory and purchasing data private.'
           : 'Sign in to see your shop dashboard and manage purchases.'}
       </p>
-      {!creatingAccount && (
-        <>
-          <button className="button button-secondary" type="button" disabled={loading} onClick={signInWithGoogle}>
-            {loading ? 'Please wait…' : 'Continue with Google'}
-          </button>
-          <p className="field-hint">Use any Google account. A private SmartStock workspace is created automatically on first sign-in.</p>
-        </>
-      )}
       <form className="stack-form" onSubmit={submit}>
         {creatingAccount && (
           <>
