@@ -28,6 +28,21 @@ describe('MarketPricesPage', () => {
       if (url.includes('/market-prices/providers')) {
         return { ok: true, status: 200, json: async () => [{ provider: 'AGMARKNET', status: 'NOT_CONFIGURED', configured: false, lastAttemptAt: null, lastSuccessAt: null, nextScheduledAttemptAt: null, latestObservationDate: null, lastDiagnostic: 'API key or resource activation required' }] } as Response;
       }
+      if (url.includes('/market-prices/product-prices')) {
+        return { ok: true, status: 200, json: async () => [
+          { productId: 1, productName: 'Tomato', category: 'Vegetables', unit: 'kg', mappedCommodity: 'Tomato',
+            status: 'LOCAL_PRICE', localityMatch: 'SAME_CITY', marketName: 'Yeshwanthpur APMC', marketArea: 'Bangalore Urban',
+            state: 'Karnataka', priceType: 'WHOLESALE_MANDI', modalPrice: 2400, minPrice: 2000, maxPrice: 2800,
+            sourceUnit: 'quintal', currency: 'INR', normalizedModalPrice: 24, normalizedMinPrice: 20, normalizedMaxPrice: 28,
+            normalizedUnit: 'kg', observationDate: '2026-12-25', source: 'data.gov.in AGMARKNET',
+            sourceTimestamp: '2026-12-25T08:00:00Z', stale: false },
+          { productId: 2, productName: 'Bath Soap', category: 'Household', unit: 'pcs', mappedCommodity: null,
+            status: 'UNMAPPED', localityMatch: 'UNKNOWN', marketName: null, marketArea: null, state: null,
+            priceType: 'WHOLESALE_MANDI', modalPrice: null, minPrice: null, maxPrice: null, sourceUnit: null, currency: null,
+            normalizedModalPrice: null, normalizedMinPrice: null, normalizedMaxPrice: null, normalizedUnit: null,
+            observationDate: null, source: null, sourceTimestamp: null, stale: false },
+        ] } as Response;
+      }
       if (url.includes('/products')) return { ok: true, status: 200, json: async () => [] } as Response;
       if (init?.method === 'POST' && url.includes('/market-prices')) {
         const inputPrice = JSON.parse(String(init.body));

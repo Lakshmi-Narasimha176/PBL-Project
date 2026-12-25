@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getAiInventoryInsights, getAiProcurementInsights, getMarketPrices, getProductFestivalEvents, getProducts, getShopProfile } from '../api/client';
-import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, MarketPrice, Product, ShopProfile } from '../api/client';
+import { getAiInventoryInsights, getAiProcurementInsights, getMarketPrices, getProductFestivalEvents, getProducts, getProductWiseMarketPrices, getShopProfile } from '../api/client';
+import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, MarketPrice, Product, ProductMarketPrice, ShopProfile } from '../api/client';
 
 const money = (value: number | null | undefined) => value == null ? '—' : `₹${value.toFixed(2)}`;
 const quantity = (value: number | null | undefined, unit: string) => value == null ? '—' : `${Number(value.toFixed(2))} ${unit}`;
@@ -27,6 +27,7 @@ export function AiInsightsPage() {
   const [profile, setProfile] = useState<ShopProfile | null>(null);
   const [events, setEvents] = useState<ProductFestivalEvent[]>([]);
   const [marketPrices, setMarketPrices] = useState<Record<number, MarketPrice[]>>({});
+  const [shopMarketPrices, setShopMarketPrices] = useState<ProductMarketPrice[]>([]);
   const [inventory, setInventory] = useState<AiInventoryInsights | null>(null);
   const [procurement, setProcurement] = useState<AiProcurementInsights | null>(null);
   const [horizon, setHorizon] = useState('30');
@@ -40,10 +41,12 @@ export function AiInsightsPage() {
 
   const refresh = useCallback(async (signal?: AbortSignal, analysis = { leadTimeDays: 7, horizonDays: 30, availableBudget: null as number | null }) => {
     setLoading(true); setInventoryError(''); setProcurementError(''); setContextError('');
-    const [productResult, profileResult, eventResult, inventoryResult] = await Promise.allSettled([
+    const [productResult, profileResult, eventResult, inventoryResult, shopPriceResult] = await Promise.allSettled([
       getProducts(signal), getShopProfile(signal), getProductFestivalEvents(signal), getAiInventoryInsights(signal),
+      getProductWiseMarketPrices(undefined, signal),
     ]);
     if (signal?.aborted) return;
+    if (shopPriceResult.status === 'fulfilled') setShopMarketPrices(shopPriceResult.value);
     const catalogue = productResult.status === 'fulfilled' ? productResult.value : [];
     const shop = profileResult.status === 'fulfilled' ? profileResult.value : null;
     if (productResult.status === 'fulfilled') setProducts(catalogue);
@@ -88,12 +91,10 @@ export function AiInsightsPage() {
     && event.endDate >= today()).sort((a, b) => a.startDate.localeCompare(b.startDate));
   const upcomingByDays = useMemo(() => {
     const start = today();
-    const cutoff = addDays(start, 45);
+    const cutoff = addDays(start, 7);
     return events
-      .filter(event => event.endDate >= start && event.startDate <= cutoff
-        && ((event.productIds?.length ?? 0) > 0 || (event.suggestedProductIds?.length ?? 0) > 0))
-      .sort((a, b) => a.startDate.localeCompare(b.startDate))
-      .slice(0, 5);
+      .filter(event => event.endDate >= start && event.startDate <= cutoff)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate));
   }, [events]);
 
   return <div className="workspace">
@@ -202,7 +203,21 @@ export function AiInsightsPage() {
         </tbody></table></div> : inventory && <div className="empty-state"><strong>No inventory risks reported</strong><p>{inventory.product_count} products analyzed; no actionable risks were returned.</p></div>}
     </section>
 
-    <section className="panel"><div className="section-heading"><div><h2>Nearest upcoming festivals</h2></div></div>
+    <section className="panel"><div className="section-heading"><div><h2>Latest wholesale market prices for your products</h2><p>Dated AGMARKNET mandi observations matched to your shop inventory (converted from ₹/quintal to ₹/kg where applicable).</p></div></div>
+      {shopMarketPrices.length ? <div className="table-wrap"><table><thead><tr><th>Product</th><th>Market</th><th>Modal price</th><th>Min / Max</th><th>Observation date</th><th>Source</th><th>Freshness</th></tr></thead><tbody>
+        {shopMarketPrices.map(item => <tr key={item.productId}>
+          <td><strong>{item.productName}</strong>{item.mappedCommodity ? <small>{item.mappedCommodity}</small> : null}</td>
+          <td>{item.marketName ? <>{item.marketName}<small>{item.marketArea}{item.state ? `, ${item.state}` : ''}</small></> : <small>{item.status === 'UNMAPPED' ? 'Not mapped' : 'No observation'}</small>}</td>
+          <td>{item.modalPrice != null ? <>₹{item.modalPrice.toFixed(2)} / {item.sourceUnit}{item.normalizedModalPrice != null && item.normalizedUnit && item.normalizedUnit !== item.sourceUnit ? <small>₹{item.normalizedModalPrice.toFixed(2)} / {item.normalizedUnit}</small> : null}</> : 'Unavailable'}</td>
+          <td>{item.minPrice != null || item.maxPrice != null ? <>₹{item.minPrice?.toFixed(2) ?? '—'} – ₹{item.maxPrice?.toFixed(2) ?? '—'}</> : '—'}</td>
+          <td>{item.observationDate ?? '—'}</td>
+          <td>{item.source ?? '—'}</td>
+          <td>{item.observationDate ? (item.stale ? 'Stale' : 'Current') : 'No data'}</td>
+        </tr>)}
+      </tbody></table></div> : <div className="empty-state"><strong>No shop products found</strong></div>}
+    </section>
+
+    <section className="panel"><div className="section-heading"><div><h2>Upcoming festivals (next 7 days)</h2></div></div>
       {upcomingByDays.length ? <ul className="event-list">{upcomingByDays.map(event => {
         const linkedNames = (event.productIds ?? []).map(id => productById.get(id)?.name).filter((name): name is string => Boolean(name));
         const suggestedNames = (event.suggestedProductIds ?? []).filter(id => !(event.productIds ?? []).includes(id))

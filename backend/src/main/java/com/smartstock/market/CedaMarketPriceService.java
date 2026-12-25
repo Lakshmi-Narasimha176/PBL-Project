@@ -68,6 +68,13 @@ public class CedaMarketPriceService {
             List<?> districtMatches = districts == null ? List.of() : districts.stream().filter(Map.class::isInstance).map(Map.class::cast)
                     .filter(row -> sameDistrict(text(first(row, "district_name", "census_district_name")), shop.getCity()))
                     .toList();
+            if (districtMatches.size() > 1) {
+                List<?> urbanMatches = districtMatches.stream()
+                        .filter(row -> row instanceof Map<?, ?> map
+                                && normalized(text(first(map, "district_name", "census_district_name"))).contains("urban"))
+                        .toList();
+                if (urbanMatches.size() == 1) districtMatches = urbanMatches;
+            }
             if (districtMatches.size() != 1) return new SyncResult(true, false, 0, 0, null, "CEDA has no unambiguous district match for the shop city.");
             Map<?, ?> district = (Map<?, ?>) districtMatches.getFirst();
 
@@ -196,9 +203,27 @@ public class CedaMarketPriceService {
     private static String normalized(String value) {
         return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
+    private static String canonicalDistrict(String value) {
+        String n = normalized(value).replace("urban", "").replace("rural", "");
+        return switch (n) {
+            case "bengaluru", "bangalore" -> "bengaluru";
+            case "mysuru", "mysore" -> "mysuru";
+            case "mangaluru", "mangalore" -> "mangaluru";
+            case "belagavi", "belgaum" -> "belagavi";
+            case "kalaburagi", "gulbarga" -> "kalaburagi";
+            case "ballari", "bellary" -> "ballari";
+            case "shivamogga", "shimoga" -> "shivamogga";
+            case "hubballi", "hubli", "hubballidharwad", "hublidharwad" -> "hubballidharwad";
+            case "mumbai", "bombay" -> "mumbai";
+            case "kolkata", "calcutta" -> "kolkata";
+            case "chennai", "madras" -> "chennai";
+            default -> n;
+        };
+    }
     private static boolean sameDistrict(String district, String city) {
-        String d = normalized(district).replace("urban", "").replace("rural", "");
-        return d.equals(normalized(city));
+        String d = canonicalDistrict(district);
+        String c = canonicalDistrict(city);
+        return !d.isEmpty() && d.equals(c);
     }
 
     public record SyncResult(boolean configured, boolean complete, int imported, int rejected, LocalDate latestSourceDate, String detail) { }

@@ -11,6 +11,11 @@ import {
 import type { FestivalAnalysis, Product, ProductFestivalEvent, ProductFestivalEventRequest } from '../api/client';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const addDays = (isoDate: string, days: number) => {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 
 const blank: ProductFestivalEventRequest = {
   eventName: '', state: '', city: '', startDate: '', endDate: '', productIds: [],
@@ -185,10 +190,14 @@ export function FestivalsPage() {
           onClick={() => { setEditing(undefined); setDraft(blank); }}>Cancel edit</button>}
       </div>
     </form>
-    <section className="panel"><div className="section-heading"><h2>Upcoming festivals</h2></div>
+    <section className="panel"><div className="section-heading"><h2>Upcoming festivals (next 7 days)</h2></div>
       {(() => {
-        const upcoming = items.filter(item => item.endDate >= today()).sort((a, b) => a.startDate.localeCompare(b.startDate));
-        if (upcoming.length === 0) return <p className="empty-state">No festival events saved yet.</p>;
+        const start = today();
+        const cutoff = addDays(start, 7);
+        const upcoming = items
+          .filter(item => item.endDate >= start && item.startDate <= cutoff)
+          .sort((a, b) => a.startDate.localeCompare(b.startDate));
+        if (upcoming.length === 0) return <p className="empty-state">No festivals in the next 7 days.</p>;
         return <div className="stack-form">{upcoming.map(item => {
           const analysis = analyses[item.id];
           const linkedNames = item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`);

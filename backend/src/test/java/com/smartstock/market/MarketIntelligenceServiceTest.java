@@ -251,6 +251,64 @@ class MarketIntelligenceServiceTest {
         assertEquals("Local Heirloom Tomato", custom.getMarketCommodity());
     }
 
+    @Test
+    void productWisePricesPrioritizesDistrictAliasesConvertsQuintalToKgAndLabelsAlternatives() {
+        shop.setCity("Bengaluru");
+        shop.setState("Karnataka");
+        Product tomato = new Product(shop, "Fresh Tomato", "TOM-1", "Vegetables", "kg",
+                new BigDecimal("25.00"), new BigDecimal("40.00"), new BigDecimal("5.00"));
+        ReflectionTestUtils.setField(tomato, "id", 1L);
+        Product onion = new Product(shop, "Red Onion", "ONI-1", "Vegetables", "kg",
+                new BigDecimal("30.00"), new BigDecimal("45.00"), new BigDecimal("5.00"));
+        ReflectionTestUtils.setField(onion, "id", 2L);
+        Product soybean = new Product(shop, "Yellow Soybean", "SOY-1", "Grains", "kg",
+                new BigDecimal("50.00"), new BigDecimal("70.00"), new BigDecimal("5.00"));
+        ReflectionTestUtils.setField(soybean, "id", 3L);
+        Product soap = new Product(shop, "Bath Soap", "SOP-1", "Household", "pcs",
+                new BigDecimal("20.00"), new BigDecimal("30.00"), new BigDecimal("5.00"));
+        ReflectionTestUtils.setField(soap, "id", 4L);
+
+        MarketPrice otherTomato = new MarketPrice(shop, "Tomato", "Baran", "Baran APMC",
+                new BigDecimal("1800.00"), "quintal", LocalDate.now(), "data.gov.in AGMARKNET", Instant.now());
+        otherTomato.enrichDetails(new BigDecimal("1500.00"), new BigDecimal("2000.00"), null, null, "COMMODITY", null, null);
+        MarketPrice localTomato = new MarketPrice(shop, "Tomato", "Bangalore Urban", "Yeshwanthpur APMC",
+                new BigDecimal("2400.00"), "quintal", LocalDate.now().minusDays(1), "data.gov.in AGMARKNET", Instant.now());
+        localTomato.enrichDetails(new BigDecimal("2000.00"), new BigDecimal("2800.00"), null, null, "COMMODITY", null, null);
+        localTomato.recordSourceDetails("src-1", "AGMARKNET_MODAL_MANDI_PRICE", "Karnataka", "INR");
+        MarketPrice staleOnion = new MarketPrice(shop, "Onion", "Pune", "Pune APMC",
+                new BigDecimal("3200.00"), "quintal", LocalDate.now().minusDays(12), "data.gov.in AGMARKNET",
+                Instant.now().minusSeconds(12 * 86400));
+        staleOnion.recordSourceDetails("src-2", "AGMARKNET_MODAL_MANDI_PRICE", "Maharashtra", "INR");
+
+        when(products.findAllByShop_IdOrderByNameAsc(100L)).thenReturn(List.of(tomato, onion, soybean, soap));
+        when(prices.findAllByShop_IdOrderByPriceDateDesc(100L)).thenReturn(List.of(otherTomato, localTomato, staleOnion));
+
+        List<MarketIntelligenceDtos.ProductMarketPriceResponse> result =
+                intelligenceService.productWisePrices(PRINCIPAL, null);
+
+        assertEquals(4, result.size());
+        var tomatoRow = result.get(0);
+        assertEquals("LOCAL_PRICE", tomatoRow.status());
+        assertEquals("Yeshwanthpur APMC", tomatoRow.marketName());
+        assertEquals(new BigDecimal("24.0000"), tomatoRow.normalizedModalPrice());
+        assertEquals(new BigDecimal("20.0000"), tomatoRow.normalizedMinPrice());
+        assertEquals(new BigDecimal("28.0000"), tomatoRow.normalizedMaxPrice());
+        assertEquals("kg", tomatoRow.normalizedUnit());
+        assertFalse(tomatoRow.stale());
+
+        var onionRow = result.get(1);
+        assertEquals("OTHER_AREA_ALTERNATIVE", onionRow.status());
+        assertTrue(onionRow.stale());
+        assertEquals(new BigDecimal("32.0000"), onionRow.normalizedModalPrice());
+
+        var soyRow = result.get(2);
+        assertEquals("NO_OBSERVATION", soyRow.status());
+        assertEquals("Soyabean", soyRow.mappedCommodity());
+
+        var soapRow = result.get(3);
+        assertEquals("UNMAPPED", soapRow.status());
+    }
+
     private static void respondJson(com.sun.net.httpserver.HttpExchange exchange, int status, String body)
             throws java.io.IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);

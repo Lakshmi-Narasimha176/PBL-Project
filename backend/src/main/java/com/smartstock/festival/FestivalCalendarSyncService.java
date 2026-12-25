@@ -185,19 +185,24 @@ public class FestivalCalendarSyncService {
                         || item.regions().contains("INDIA");
                 String eventState = national ? null : shop.getState().trim();
                 String key = indiaSourceKey(year, item, eventState);
-                FestivalEvent existing = events.findByShop_IdAndSourceKey(shop.getId(), key).orElse(null);
-                FestivalEvent event = existing;
-                if (event == null) {
-                    event = new FestivalEvent(shop, item.name(), eventState, null, item.startDate(), item.endDate(), Set.of());
+                try {
+                    FestivalEvent existing = events.findByShop_IdAndSourceKey(shop.getId(), key).orElse(null);
+                    FestivalEvent event = existing;
+                    if (event == null) {
+                        event = new FestivalEvent(shop, item.name(), eventState, null, item.startDate(), item.endDate(), Set.of());
+                    }
+                    event.applyImported(item.name(), item.regionalName(), eventState, item.startDate(), item.endDate(),
+                            INDIA_SOURCE, key, "dharun-india-festivals-v1:" + year, item.tentative(),
+                            national ? "NATIONAL" : "STATE_UT", item.notes(), item.confidence());
+                    FestivalEvent saved = events.save(event);
+                    if (existing == null && saved.getId() != null && !saved.getStartDate().isBefore(today)) {
+                        notifications.festivalCalendarReview(shop, saved.getId(), saved.getName(), saved.getStartDate());
+                    }
+                    imported++;
+                } catch (RuntimeException rowFailure) {
+                    org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                            "Skipped festival '{}' ({}) for shop {}: {}", item.name(), year, shop.getId(), rowFailure.getMessage());
                 }
-                event.applyImported(item.name(), item.regionalName(), eventState, item.startDate(), item.endDate(),
-                        INDIA_SOURCE, key, "dharun-india-festivals-v1:" + year, item.tentative(),
-                        national ? "NATIONAL" : "STATE_UT", item.notes(), item.confidence());
-                FestivalEvent saved = events.save(event);
-                if (existing == null && saved.getId() != null && !saved.getStartDate().isBefore(today)) {
-                    notifications.festivalCalendarReview(shop, saved.getId(), saved.getName(), saved.getStartDate());
-                }
-                imported++;
             }
         }
         return imported;
@@ -249,6 +254,7 @@ public class FestivalCalendarSyncService {
             if (note.length() > 990) note = note.substring(0, 990);
             String confidence = fixedNational && !expected ? "HIGH" : "LOW";
             String regionalName = text(row.get("tamil"));
+            if (regionalName != null && regionalName.length() > 140) regionalName = regionalName.substring(0, 140);
             return new FestivalCandidate(date, end, name.trim(), regionalName, regions, tentative, confidence, note);
         } catch (RuntimeException invalid) {
             return null;

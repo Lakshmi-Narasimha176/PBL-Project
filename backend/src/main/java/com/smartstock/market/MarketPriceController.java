@@ -36,6 +36,12 @@ public class MarketPriceController {
             @RequestParam String commodity,@RequestParam String marketArea,@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate to){return service.history(owner,commodity,marketArea,from,to);}
     @GetMapping("/locations") public List<MarketLocationResponse> locations(@AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam String commodity){return service.locations(owner,commodity);}
+    @GetMapping("/product-prices")
+    public List<MarketIntelligenceDtos.ProductMarketPriceResponse> productPrices(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam(required = false) String search) {
+        return intelligenceService == null ? List.of() : intelligenceService.productWisePrices(owner, search);
+    }
     @GetMapping("/discovered-markets")
     public List<MarketLocationResponse> discoveredMarkets(@AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam(required = false) String commodity) {

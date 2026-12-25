@@ -78,7 +78,32 @@ public class MarketIntelligenceService {
             Map.entry("soybean", "Soyabean"),
             Map.entry("soyabean", "Soyabean"),
             Map.entry("corn", "Maize"),
-            Map.entry("maize", "Maize"));
+            Map.entry("sweet corn", "Maize"),
+            Map.entry("maize", "Maize"),
+            Map.entry("wheat", "Wheat"),
+            Map.entry("paddy", "Paddy(Dhan)(Common)"),
+            Map.entry("sona masoori", "Rice"),
+            Map.entry("boiled rice", "Rice"),
+            Map.entry("raw rice", "Rice"),
+            Map.entry("jaggery", "Gur(Jaggery)"),
+            Map.entry("gur", "Gur(Jaggery)"),
+            Map.entry("garlic", "Garlic"),
+            Map.entry("ginger", "Ginger(Dry)"),
+            Map.entry("green chilli", "Green Chilli"),
+            Map.entry("lemon", "Lemon"),
+            Map.entry("carrot", "Carrot"),
+            Map.entry("cabbage", "Cabbage"),
+            Map.entry("cauliflower", "Cauliflower"),
+            Map.entry("brinjal", "Brinjal"),
+            Map.entry("banana", "Banana"),
+            Map.entry("groundnut", "Groundnut"),
+            Map.entry("peanut", "Groundnut"),
+            Map.entry("black gram", "Black Gram (Urd Beans)(Whole)"),
+            Map.entry("urad dal", "Black Gram (Urd Beans)(Whole)"),
+            Map.entry("toor", "Arhar (Tur/Red Gram)(Whole)"),
+            Map.entry("sugar", "Sugar"),
+            Map.entry("milk", "Milk"),
+            Map.entry("ghee", "Ghee"));
 
     private final MarketPriceRepository prices;
     private final MarketBulletinRepository bulletins;
@@ -918,12 +943,138 @@ public class MarketIntelligenceService {
                 log.getDetailMessage(), log.getSyncedAt());
     }
 
+    /** Returns product-wise latest available wholesale mandi observations, prioritizing shop district/state. */
+    @Transactional(readOnly = true)
+    public List<MarketIntelligenceDtos.ProductMarketPriceResponse> productWisePrices(
+            ShopOwnerPrincipal owner, String search) {
+        ShopOwner account = owners.findByIdAndShop_Id(owner.ownerId(), owner.shopId()).orElseThrow();
+        Shop shop = account.getShop();
+        List<Product> shopProducts = products.findAllByShop_IdOrderByNameAsc(owner.shopId());
+        List<MarketPrice> allObservations = prices.findAllByShop_IdOrderByPriceDateDesc(owner.shopId());
+        String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        LocalDate staleCutoff = LocalDate.now().minusDays(7);
+        Instant timestampCutoff = Instant.now().minusSeconds(7 * 86400);
+
+        List<MarketIntelligenceDtos.ProductMarketPriceResponse> results = new ArrayList<>();
+        for (Product product : shopProducts) {
+            if (!product.isActive()) continue;
+            if (!needle.isEmpty()) {
+                boolean matchName = product.getName() != null && product.getName().toLowerCase(Locale.ROOT).contains(needle);
+                boolean matchComm = product.getMarketCommodity() != null && product.getMarketCommodity().toLowerCase(Locale.ROOT).contains(needle);
+                if (!matchName && !matchComm) continue;
+            }
+            String mapped = resolveProductCommodity(product);
+            if (mapped == null || mapped.isBlank()) {
+                results.add(new MarketIntelligenceDtos.ProductMarketPriceResponse(
+                        product.getId(), product.getName(), product.getCategory(), product.getUnit(),
+                        null, "UNMAPPED", "UNKNOWN", null, null, null, "WHOLESALE_MANDI",
+                        null, null, null, null, null, null, null, null, null, null, null, null, false));
+                continue;
+            }
+            String mappedKey = normalizeKey(mapped);
+            MarketPrice best = allObservations.stream()
+                    .filter(row -> row.getCommodity() != null && commoditiesMatch(row.getCommodity(), mappedKey))
+                    .min(Comparator
+                            .comparingInt((MarketPrice row) -> localityRank(localityMatch(shop, row.getMarketArea(), row.getStateName())))
+                            .thenComparing(MarketPrice::getPriceDate, Comparator.reverseOrder())
+                            .thenComparing(MarketPrice::getSourceTimestamp, Comparator.reverseOrder()))
+                    .orElse(null);
+            if (best == null) {
+                results.add(new MarketIntelligenceDtos.ProductMarketPriceResponse(
+                        product.getId(), product.getName(), product.getCategory(), product.getUnit(),
+                        mapped, "NO_OBSERVATION", "UNKNOWN", null, null, null, "WHOLESALE_MANDI",
+                        null, null, null, null, null, null, null, null, null, null, null, null, false));
+                continue;
+            }
+            String match = localityMatch(shop, best.getMarketArea(), best.getStateName());
+            String status = switch (match) {
+                case "SAME_LOCALITY", "SAME_CITY" -> "LOCAL_PRICE";
+                case "SAME_STATE" -> "STATE_ALTERNATIVE";
+                default -> "OTHER_AREA_ALTERNATIVE";
+            };
+            MarketPriceNormalizer.Result normModal = MarketPriceNormalizer.normalize(best.getPrice(), best.getUnit());
+            MarketPriceNormalizer.Result normMin = MarketPriceNormalizer.normalize(best.getMinPrice(), best.getUnit());
+            MarketPriceNormalizer.Result normMax = MarketPriceNormalizer.normalize(best.getMaxPrice(), best.getUnit());
+            boolean stale = best.getPriceDate().isBefore(staleCutoff) || best.getSourceTimestamp().isBefore(timestampCutoff);
+            String priceType = best.getSource() != null && best.getSource().toLowerCase(Locale.ROOT).contains("owner")
+                    ? "OWNER_OBSERVED" : "WHOLESALE_MANDI";
+            results.add(new MarketIntelligenceDtos.ProductMarketPriceResponse(
+                    product.getId(), product.getName(), product.getCategory(), product.getUnit(),
+                    mapped, status, match, best.getMarketName(), best.getMarketArea(), best.getStateName(),
+                    priceType, best.getPrice(), best.getMinPrice(), best.getMaxPrice(), best.getUnit(),
+                    best.getCurrency() == null ? "INR" : best.getCurrency(),
+                    normModal == null ? null : normModal.price(),
+                    normMin == null ? null : normMin.price(),
+                    normMax == null ? null : normMax.price(),
+                    normModal == null ? null : normModal.unit(),
+                    best.getPriceDate(), best.getSource(), best.getSourceTimestamp(), stale));
+        }
+        return results;
+    }
+
+    private String resolveProductCommodity(Product product) {
+        if (product.getMarketCommodity() != null && !product.getMarketCommodity().isBlank()) {
+            return product.getMarketCommodity().trim();
+        }
+        String name = product.getName() == null ? "" : product.getName().toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> entry : RETAIL_COMMODITY_ALIASES.entrySet()) {
+            if (name.contains(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        for (String canonical : new LinkedHashSet<>(RETAIL_COMMODITY_ALIASES.values())) {
+            String base = canonical.replaceAll("\\(.*?\\)", "").trim().toLowerCase(Locale.ROOT);
+            if (!base.isEmpty() && name.contains(base)) {
+                return canonical;
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeKey(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    private static boolean commoditiesMatch(String observationCommodity, String mappedKey) {
+        String obsKey = normalizeKey(observationCommodity);
+        return obsKey.equals(mappedKey) || (mappedKey.equals("soyabean") && obsKey.equals("soybean"));
+    }
+
     private static String localityMatch(Shop shop, String area) {
+        return localityMatch(shop, area, null);
+    }
+
+    private static String localityMatch(Shop shop, String area, String stateName) {
         if (shop == null) return "UNKNOWN";
         if (same(area, shop.getMarketArea())) return "SAME_LOCALITY";
-        if (same(area, shop.getCity())) return "SAME_CITY";
-        if (same(area, shop.getState())) return "SAME_STATE";
+        if (sameDistrictAlias(area, shop.getCity())) return "SAME_CITY";
+        if (same(area, shop.getState()) || same(stateName, shop.getState())) return "SAME_STATE";
         return "OTHER_AREA";
+    }
+
+    private static boolean sameDistrictAlias(String left, String right) {
+        if (same(left, right)) return true;
+        String l = canonicalDistrict(left);
+        String r = canonicalDistrict(right);
+        return !l.isEmpty() && l.equals(r);
+    }
+
+    private static String canonicalDistrict(String value) {
+        String n = normalizeKey(value).replace("urban", "").replace("rural", "");
+        return switch (n) {
+            case "bengaluru", "bangalore" -> "bengaluru";
+            case "mysuru", "mysore" -> "mysuru";
+            case "mangaluru", "mangalore" -> "mangaluru";
+            case "belagavi", "belgaum" -> "belagavi";
+            case "kalaburagi", "gulbarga" -> "kalaburagi";
+            case "ballari", "bellary" -> "ballari";
+            case "shivamogga", "shimoga" -> "shivamogga";
+            case "hubballi", "hubli", "hubballidharwad", "hublidharwad" -> "hubballidharwad";
+            case "mumbai", "bombay" -> "mumbai";
+            case "kolkata", "calcutta" -> "kolkata";
+            case "chennai", "madras" -> "chennai";
+            default -> n;
+        };
     }
 
     private static int localityRank(String locality) {

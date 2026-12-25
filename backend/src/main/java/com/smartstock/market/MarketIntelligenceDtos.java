@@ -178,4 +178,31 @@ public final class MarketIntelligenceDtos {
             int predictionsValidated,
             List<String> providerNotes) {
     }
+
+    public record ProductMarketPriceResponse(
+            Long productId,
+            String productName,
+            String category,
+            String unit,
+            String mappedCommodity,
+            String status,
+            String localityMatch,
+            String marketName,
+            String marketArea,
+            String state,
+            String priceType,
+            BigDecimal modalPrice,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            String sourceUnit,
+            String currency,
+            BigDecimal normalizedModalPrice,
+            BigDecimal normalizedMinPrice,
+            BigDecimal normalizedMaxPrice,
+            String normalizedUnit,
+            LocalDate observationDate,
+            String source,
+            Instant sourceTimestamp,
+            boolean stale) {
+    }
 }

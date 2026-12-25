@@ -231,6 +231,17 @@ export interface MarketLocation {
   localityMatch: 'SAME_LOCALITY' | 'SAME_CITY' | 'SAME_STATE' | 'OTHER_AREA' | 'UNKNOWN';
 }
 
+export interface ProductMarketPrice {
+  productId: number; productName: string; category: string | null; unit: string;
+  mappedCommodity: string | null; status: 'LOCAL_PRICE' | 'STATE_ALTERNATIVE' | 'OTHER_AREA_ALTERNATIVE' | 'NO_OBSERVATION' | 'UNMAPPED';
+  localityMatch: string; marketName: string | null; marketArea: string | null; state: string | null;
+  priceType: string; modalPrice: number | null; minPrice: number | null; maxPrice: number | null;
+  sourceUnit: string | null; currency: string | null;
+  normalizedModalPrice: number | null; normalizedMinPrice: number | null; normalizedMaxPrice: number | null;
+  normalizedUnit: string | null; observationDate: string | null; source: string | null;
+  sourceTimestamp: string | null; stale: boolean;
+}
+
 export interface MarketProviderStatus {
   provider: string; status: string; configured: boolean; lastAttemptAt: string | null;
   lastSuccessAt: string | null; nextScheduledAttemptAt: string | null;
@@ -492,6 +503,10 @@ export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp
 }
 export function syncAllMarketSources(): Promise<{ agmarknetImported: number; cedaImported: number; providerNotes: string[] }> {
   return request('/market-prices/sync-all', { method: 'POST' });
+}
+export function getProductWiseMarketPrices(search?: string, signal?: AbortSignal): Promise<ProductMarketPrice[]> {
+  const query = search?.trim() ? `?${new URLSearchParams({ search: search.trim() })}` : '';
+  return request(`/market-prices/product-prices${query}`, { signal });
 }
 export async function importMarketPriceCsv(file: File): Promise<number> {
   const form = new FormData(); form.append('file', file);
