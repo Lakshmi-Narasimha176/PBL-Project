@@ -32,6 +32,18 @@ final class FestivalProductMatcher {
             Map.entry("lohri", Set.of("peanut", "groundnut", "sesame", "til", "jaggery", "gur", "snack", "sweet")),
             Map.entry("baisakhi", Set.of("wheat", "flour", "rice", "ghee", "sugar", "jaggery", "gur", "sweet", "snack")),
             Map.entry("vasant panchami", Set.of("rice", "sugar", "ghee", "sweet", "milk", "dry fruit")),
+            Map.entry("rajyotsava", Set.of("sweet", "snack", "namkeen", "rice", "sugar", "ghee", "banana", "coconut")),
+            Map.entry("karaga", Set.of("rice", "jaggery", "gur", "coconut", "banana", "ghee", "milk", "flower")),
+            Map.entry("dasara", Set.of("sweet", "snack", "namkeen", "ghee", "oil", "sugar", "flour", "rice", "dry fruit")),
+            Map.entry("varalakshmi", Set.of("banana", "coconut", "rice", "jaggery", "gur", "lentil", "ghee", "milk", "sugar", "sweet")),
+            Map.entry("chhath", Set.of("wheat", "flour", "jaggery", "gur", "rice", "banana", "coconut", "ghee", "sugar", "dry fruit")),
+            Map.entry("bihu", Set.of("rice", "jaggery", "gur", "sesame", "til", "milk", "sweet", "snack", "coconut")),
+            Map.entry("bathukamma", Set.of("rice", "sesame", "til", "jaggery", "gur", "peanut", "groundnut", "sugar", "sweet")),
+            Map.entry("bonalu", Set.of("rice", "jaggery", "gur", "milk", "coconut", "banana", "ghee", "spice")),
+            Map.entry("rath yatra", Set.of("rice", "lentil", "coconut", "banana", "ghee", "jaggery", "gur", "sugar", "sweet")),
+            Map.entry("akshaya tritiya", Set.of("rice", "ghee", "sugar", "jaggery", "gur", "sweet", "dry fruit", "banana")),
+            Map.entry("teej", Set.of("flour", "sugar", "ghee", "milk", "sweet", "dry fruit")),
+            Map.entry("karwa chauth", Set.of("sweet", "dry fruit", "milk", "sugar", "ghee", "vermicelli", "flour")),
             Map.entry("christmas", Set.of("cake", "flour", "sugar", "butter", "chocolate", "dry fruit", "milk")),
             Map.entry("new year", Set.of("cake", "flour", "sugar", "butter", "chocolate", "sweet", "snack", "namkeen", "drink", "juice", "cold drink", "beverage", "dry fruit", "rice", "oil", "onion", "tomato", "vegetable")));
 
