@@ -17,6 +17,7 @@ import {
   updatePurchasePayment,
   uploadPurchaseInvoice,
 } from '../api/client';
+import { isSupportedInvoiceFile } from '../api/invoiceFile';
 import type {
   Page,
   PaymentStatus,
@@ -343,8 +344,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     setError('');
     setOcrStatus('');
     if (!selected) return;
-    if (!selected.type.startsWith('image/') && selected.type !== 'application/pdf') {
-      setError('Choose a PDF or image file.');
+    if (!isSupportedInvoiceFile(selected)) {
+      setError('Choose a PDF, JPEG, JPG, or PNG invoice image.');
       setFile(null);
       return;
     }
@@ -401,7 +402,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
             <option value="eng+tam">English and Tamil</option><option value="eng+tel">English and Telugu</option>
             <option value="eng+kan">English and Kannada</option><option value="eng+mar">English and Marathi</option>
           </select></label>
-          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
+          <label className="upload-field">Choose PDF, JPEG, JPG, or PNG invoice<input type="file" accept=".pdf,.jpeg,.jpg,.png,application/pdf,image/jpeg,image/png" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
           {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
           {file && previewUrl && file.type.startsWith('image/') && <img className="invoice-preview" src={previewUrl} alt="Selected invoice preview" />}
