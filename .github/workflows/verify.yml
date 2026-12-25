@@ -56,14 +56,24 @@ jobs:
           python -m pip install -r ai-service/requirements.txt
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service.log 2>&1 &
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
-      - name: Generate test-only signing key
-        shell: bash
-        run: |
-          echo "SMARTSTOCK_JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
-          echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: Grant disposable integration user schema privileges
         run: mysql -h 127.0.0.1 -uroot -pci-root-only -e "GRANT ALL PRIVILEGES ON *.* TO 'ci_test'@'%'; FLUSH PRIVILEGES;"
-      - run: mvn -f backend/pom.xml test
+      - name: Run backend tests
+        shell: bash
+        run: |
+          export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
+          export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          mvn -f backend/pom.xml test
+      - name: Upload backend test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-diagnostics
+          if-no-files-found: ignore
+          path: |
+            backend/target/surefire-reports/**
+            backend/target/*.dump*
+            ai-service.log
 
   ai:
     runs-on: ubuntu-latest
@@ -138,6 +148,17 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - name: Upload frontend test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-diagnostics
+          if-no-files-found: ignore
+          path: |
+            frontend/test-results/**
+            frontend/playwright-report/**
+            frontend/ai-service-live.log
+            frontend/backend-live.log
 
   desktop:
     runs-on: ubuntu-latest
@@ -182,7 +203,23 @@ jobs:
           echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           mvn -f backend/pom.xml spring-boot:run > backend-live.log 2>&1 &
           for attempt in {1..60}; do curl --fail --silent http://127.0.0.1:8080/actuator/health && break; sleep 2; done
-      - run: mvn -f desktop/pom.xml test
+      - name: Run desktop tests
+        shell: bash
+        run: |
+          export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
+          export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          mvn -f desktop/pom.xml test
+      - name: Upload desktop test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-diagnostics
+          if-no-files-found: ignore
+          path: |
+            desktop/target/surefire-reports/**
+            desktop/target/*.dump*
+            desktop/ai-service-live.log
+            desktop/backend-live.log
 
 
 
