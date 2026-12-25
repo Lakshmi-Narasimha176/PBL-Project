@@ -734,10 +734,16 @@ export function PurchasesPage() {
                   {item.productName} · already received {quantityFormat.format(item.receivedQuantity)} of {quantityFormat.format(item.quantity)}
                   <input type="number" min={item.receivedQuantity} max={item.quantity} step="0.0001"
                     value={receiveTargets[item.id] ?? item.receivedQuantity}
-                    onChange={(event) => setReceiveTargets({ ...receiveTargets, [item.id]: Number(event.target.value) })} />
+                    onChange={(event) => {
+                      const value = Number(event.target.value);
+                      setReceiveTargets((current) => ({ ...current, [item.id]: value }));
+                    }} />
                   <input type="text" maxLength={100} placeholder="Batch number (optional)"
                     value={receiveBatchNumbers[item.id] ?? item.suggestedBatchNumber ?? ''}
-                    onChange={(event) => setReceiveBatchNumbers({ ...receiveBatchNumbers, [item.id]: event.target.value })} />
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setReceiveBatchNumbers((current) => ({ ...current, [item.id]: value }));
+                    }} />
                   <input type="date" aria-label={`Expiry date for ${item.productName}`}
                     value={receiveExpiryDates[item.id] ?? item.suggestedExpiryDate ?? ''}
                     onChange={(event) => setReceiveExpiryDates({ ...receiveExpiryDates, [item.id]: event.target.value })} />
