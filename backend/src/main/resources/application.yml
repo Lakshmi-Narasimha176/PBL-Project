@@ -87,5 +87,5 @@ smartstock:
     secret: ${SMARTSTOCK_JWT_SECRET:}
   ai:
     base-url: ${AI_SERVICE_URL:http://127.0.0.1:8000}
-    request-timeout: ${AI_REQUEST_TIMEOUT:8s}
+    request-timeout: ${AI_REQUEST_TIMEOUT:60s}
     service-token: ${AI_SERVICE_TOKEN:}

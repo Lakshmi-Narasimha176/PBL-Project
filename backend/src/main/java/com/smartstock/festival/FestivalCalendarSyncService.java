@@ -111,6 +111,19 @@ public class FestivalCalendarSyncService {
         catch (RuntimeException invalidZone) { zone = ZoneId.of("Asia/Kolkata"); }
         LocalDate today = LocalDate.now(zone);
         int imported = 0;
+        boolean indiaSucceeded = false;
+        if (indiaProviderEnabled) {
+            try {
+                imported += importIndianFestivalCandidates(shop, today);
+                indiaSucceeded = true;
+            } catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(getClass()).warn(
+                        "Indian festival calendar refresh skipped for shop {}: {}", shop.getId(), failure.getMessage());
+            }
+        }
+        if (indiaSucceeded && imported > 0) {
+            return imported;
+        }
         boolean nagerFailed = false;
         boolean nagerSucceeded = false;
         for (int year = today.getYear() - 2; year <= today.getYear() + 1; year++) {
@@ -150,16 +163,6 @@ public class FestivalCalendarSyncService {
                     events.save(existing);
                 }
                 imported++;
-            }
-        }
-        boolean indiaSucceeded = false;
-        if (indiaProviderEnabled) {
-            try {
-                imported += importIndianFestivalCandidates(shop, today);
-                indiaSucceeded = true;
-            } catch (RuntimeException failure) {
-                org.slf4j.LoggerFactory.getLogger(getClass()).warn(
-                        "Indian festival calendar refresh skipped for shop {}: {}", shop.getId(), failure.getMessage());
             }
         }
         if (nagerFailed && !nagerSucceeded && !indiaSucceeded) {

@@ -302,7 +302,7 @@ function PurchaseForm({ products, suppliers, purchase, onSaved, onCreateSupplier
 interface OCRReviewProps {
   products: Product[];
   suppliers: Supplier[];
-  onCreate: (request: PurchaseRequest, file: File) => Promise<void>;
+  onCreate: (request: PurchaseRequest, file: File, autoReceive: boolean) => Promise<void>;
   onBack: () => void;
 }
 
@@ -318,6 +318,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
   const [ocrStatus, setOcrStatus] = useState('');
   const [ocrSupplierName, setOcrSupplierName] = useState('');
   const [ocrLanguages, setOcrLanguages] = useState('eng');
+  const [autoReceive, setAutoReceive] = useState(true);
   const ocrController = useRef<AbortController | null>(null);
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file]);
 
@@ -332,13 +333,49 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       setError('Choose an invoice file to preview first.');
       return;
     }
-    if (lines.some((line) => !line.productId)) {
-      setError('Match every invoice line to an existing SmartStock product.');
+    const validLines = lines.filter((line) => line.productId || line.ocrName?.trim());
+    if (validLines.length === 0) {
+      setError('Upload a bill image with readable items or add at least one product line.');
       return;
     }
     setBusy(true);
     setError('');
     try {
+      const updatedCatalog = [...catalog];
+      const resolvedItems: PurchaseRequest['items'] = [];
+      for (const line of validLines) {
+        let productId = line.productId ? Number(line.productId) : 0;
+        if (!productId && line.ocrName?.trim()) {
+          const existing = updatedCatalog.find((p) => normalizedMatchText(p.name) === normalizedMatchText(line.ocrName!));
+          if (existing) {
+            productId = existing.id;
+          } else {
+            const unit = (line.newProductUnit || line.sourceUnit || 'piece').trim();
+            const created = await createProduct({
+              name: line.ocrName.trim(),
+              sku: null,
+              category: null,
+              unit,
+              purchasePrice: line.unitCost,
+              sellingPrice: null,
+              lowStockThreshold: 0,
+              openingStock: 0,
+            });
+            updatedCatalog.push(created);
+            productId = created.id;
+          }
+        }
+        resolvedItems.push({
+          productId,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+          discountAmount: line.discountAmount,
+          taxRate: line.taxRate,
+          suggestedBatchNumber: line.batchNumber?.trim() || undefined,
+          suggestedExpiryDate: line.expiryDate || undefined,
+        });
+      }
+      setCatalog(updatedCatalog);
       await onCreate({
         supplierId: supplierId ? Number(supplierId) : null,
         purchasedAt: new Date().toISOString(),
@@ -346,12 +383,10 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         invoiceDate: invoiceDate || null,
         paymentStatus: 'UNPAID',
         paymentMethod: null,
-        notes: `Created from manually reviewed invoice file: ${file.name}`,
+        notes: `Created from bill image: ${file.name}`,
         additionalCharges: 0,
-        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost,
-          discountAmount:line.discountAmount, taxRate:line.taxRate,
-          suggestedBatchNumber:line.batchNumber?.trim() || undefined, suggestedExpiryDate:line.expiryDate || undefined })),
-      },file);
+        items: resolvedItems,
+      }, file, autoReceive);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the purchase draft.');
     } finally {
@@ -395,9 +430,10 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           textSimilarity(product.name, item.productName),
           product.sku ? textSimilarity(product.sku, item.productName) : 0,
         ) })).sort((left, right) => right.score - left.score)[0];
-        return {productId:match && match.score >= 0.92 ? String(match.product.id) : '',
+        return {productId:match && match.score >= 0.80 ? String(match.product.id) : '',
           quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,
           taxRate:item.taxRate??0,ocrName:item.productName,sourceUnit:item.unit,
+          newProductUnit: item.unit || 'piece',
           batchNumber:item.batchNumber,expiryDate:item.expiryDate};
       });
       if(extractedLines.length) setLines(extractedLines);
@@ -478,7 +514,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
               <label>Suggested expiry date<input type="date" value={line.expiryDate ?? ''}
                 onChange={event => setLines(current => current.map((item,i)=>i===index?{...item,expiryDate:event.target.value}:item))} /></label>
             </div>
-            <label>Match product<select required value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Choose existing product</option>{catalog.map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
+            <label>Match product (optional — new items auto-add)<select value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Auto-add as new product</option>{catalog.map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
             {line.ocrName && !line.productId && <div className="notice notice-info">
               <p>OCR description: {line.ocrName}. No strong catalog match was found.</p>
               <div className="inline-form"><label>New product unit<select value={line.newProductUnit ?? ''}
@@ -490,8 +526,9 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
             <div className="form-grid"><label>Quantity<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(event.target.value)}:item))}/></label><label>Unit cost<input required type="number" min="0" step="0.0001" value={line.unitCost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unitCost:Number(event.target.value)}:item))}/></label><label>Discount<input type="number" min="0" step="0.0001" value={line.discountAmount} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,discountAmount:Number(event.target.value)}:item))}/></label><label>Tax rate (%)<input type="number" min="0" step="0.01" value={line.taxRate} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,taxRate:Number(event.target.value)}:item))}/></label></div>
             <p className="field-hint">Calculated line total: {money(round4(line.quantity*line.unitCost-line.discountAmount+(line.quantity*line.unitCost-line.discountAmount)*line.taxRate/100))}</p></div>)}
           <button type="button" className="button button-secondary" onClick={()=>setLines(current=>[...current,{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}])}>Add invoice line</button>
+          <label><input type="checkbox" checked={autoReceive} onChange={event => setAutoReceive(event.target.checked)} /> Automatically increase stock for existing items and add new items to my shop</label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Creating draft…' : 'Confirm details and create draft'}</button>
+          <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Updating stock…' : (autoReceive ? 'Add items & update stock' : 'Confirm details and create draft')}</button>
         </form>
       </div>
     </section>
@@ -606,10 +643,22 @@ export function PurchasesPage() {
     setRefresh((value) => value + 1);
   }
 
-  async function createFromReview(request: PurchaseRequest, file: File) {
-    const result = await savePurchase(request);
-    try { await uploadPurchaseInvoice(result.id,file); }
-    catch(error) { setFeedback(`Purchase #${result.id} was created, but invoice storage failed: ${error instanceof Error?error.message:'upload failed'}`); setView('history'); navigate(`/purchases/${result.id}`); setRefresh(value=>value+1); throw error; }
+  async function createFromReview(request: PurchaseRequest, file: File, autoReceive: boolean) {
+    let result = await savePurchase(request);
+    try { await uploadPurchaseInvoice(result.id, file); }
+    catch (uploadErr) {
+      setFeedback(`Purchase #${result.id} saved (${uploadErr instanceof Error ? uploadErr.message : 'invoice file storage unavailable'}).`);
+    }
+    if (autoReceive) {
+      result = await orderPurchase(result.id);
+      result = await receivePurchase(result.id, result.items.map((item) => ({
+        purchaseItemId: item.id,
+        receivedQuantity: item.quantity,
+        batchNumber: item.suggestedBatchNumber || undefined,
+        expiryDate: item.suggestedExpiryDate || undefined,
+      })));
+      setFeedback(`Purchase #${result.id} received! Existing item quantities increased and new items added.`);
+    }
     showPurchase(result);
   }
 
@@ -801,7 +850,7 @@ export function PurchasesPage() {
         <div><p className="eyebrow">Purchasing</p><h1>Purchase management</h1>
           <p className="intro">Record supplier invoices and receive stock into inventory with an auditable history.</p></div>
         <div className="form-actions">
-          <button className="button button-secondary" onClick={() => setView('ocr')}>Review invoice file</button>
+          <button className="button button-secondary" onClick={() => setView('ocr')}>Scan bill image (auto-update stock)</button>
           <button className="button button-primary" onClick={() => setView('create')}>+ New purchase</button>
         </div>
       </div>
