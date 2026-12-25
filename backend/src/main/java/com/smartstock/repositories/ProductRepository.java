@@ -14,6 +14,8 @@ public interface ProductRepository extends Repository<Product, Long> {
 
     List<Product> findAllByShop_IdOrderByNameAsc(Long shopId);
 
+    List<Product> findAllByShop_IdAndIdInOrderByNameAsc(Long shopId, List<Long> ids);
+
     List<Product> findAllByShop_IdAndNameContainingIgnoreCaseOrderByNameAsc(Long shopId, String name);
 
     boolean existsByShop_IdAndSkuIgnoreCase(Long shopId, String sku);

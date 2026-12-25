@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -14,11 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
     private final ShopOwnerAuthService authService;
-    private final FirebaseIdTokenVerifier firebaseIdTokenVerifier;
 
-    public AuthController(ShopOwnerAuthService authService, FirebaseIdTokenVerifier firebaseIdTokenVerifier) {
+    public AuthController(ShopOwnerAuthService authService) {
         this.authService = authService;
-        this.firebaseIdTokenVerifier = firebaseIdTokenVerifier;
     }
 
     @PostMapping("/register")
@@ -33,12 +32,24 @@ public class AuthController {
     }
 
     @PostMapping("/google")
-    public AuthResponse loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request) {
-        return authService.loginWithGoogle(firebaseIdTokenVerifier.verifyEmail(request.idToken()));
+    public AuthResponse googleLogin(@Valid @RequestBody GoogleLoginRequest request, FirebaseIdTokenVerifier verifier) {
+        return authService.loginWithGoogle(verifier.verify(request.idToken()));
     }
 
     @GetMapping("/me")
     public CurrentUserResponse currentUser(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
         return authService.currentUser(principal);
+    }
+
+    @GetMapping("/profile")
+    public ShopProfileResponse getProfile(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
+        return authService.getProfile(principal);
+    }
+
+    @PutMapping("/profile")
+    public ShopProfileResponse updateProfile(
+            @AuthenticationPrincipal ShopOwnerPrincipal principal,
+            @Valid @RequestBody UpdateProfileRequest request) {
+        return authService.updateProfile(principal, request);
     }
 }

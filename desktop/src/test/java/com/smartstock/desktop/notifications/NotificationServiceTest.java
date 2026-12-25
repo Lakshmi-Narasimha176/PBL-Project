@@ -142,14 +142,14 @@ class NotificationServiceTest {
     @Test
     void calculatesDashboardStatisticsFromCurrentReadState() {
         NotificationStatistics initial = service.statistics();
-        assertEquals(12, initial.totalNotifications());
-        assertEquals(6, initial.unreadNotifications());
+        assertEquals(13, initial.totalNotifications());
+        assertEquals(7, initial.unreadNotifications());
         assertEquals(2, initial.criticalAlerts());
         assertEquals(6, initial.readResolvedNotifications());
 
         service.markAsRead("demo-001");
 
-        assertEquals(5, service.statistics().unreadNotifications());
+        assertEquals(6, service.statistics().unreadNotifications());
         assertEquals(7, service.statistics().readResolvedNotifications());
     }
 
@@ -203,5 +203,24 @@ class NotificationServiceTest {
         assertEquals(LocalDateTime.ofInstant(createdAt, ZoneId.systemDefault()),
                 state.notifications().getFirst().timestamp());
         assertEquals(1, state.statistics().unreadNotifications());
+    }
+
+    @Test
+    void mapsFestivalNotificationsToTheirOwnCategoryAndAction() {
+        NotificationInfo info = new NotificationInfo(18L, "FESTIVAL_EVENT", "Festival approaching",
+                "Diwali starts in seven days.", "WARNING", "FESTIVAL_EVENT", 3L,
+                Instant.parse("2026-12-06T08:00:00Z"), null, null);
+        BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("listNotifications")) return CompletableFuture.completedFuture(
+                            new NotificationPage(List.of(info), 1L, 1, 0, 20, null));
+                    if (method.getName().equals("notificationSummary")) return CompletableFuture.completedFuture(
+                            new NotificationSummary(1, 1, 0, 0));
+                    return CompletableFuture.failedFuture(new UnsupportedOperationException(method.getName()));
+                });
+        Notification notification = new NotificationService(api).refresh(0,20,"",null,null,
+                NotificationReadFilter.ALL).join().notifications().getFirst();
+        assertEquals(NotificationCategory.FESTIVAL_EVENT,notification.category());
+        assertTrue(notification.suggestedAction().contains("festival demand"));
     }
 }

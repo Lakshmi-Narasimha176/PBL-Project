@@ -1,0 +1,10 @@
+smartstock.example.duckdns.org {
+	encode zstd gzip
+
+	@backend path /api/*
+	reverse_proxy @backend 127.0.0.1:8080
+
+	root * /opt/smartstock/frontend/dist
+	try_files {path} /index.html
+	file_server
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getBackendHealth, getDashboard } from '../api/client';
-import type { DashboardData } from '../api/client';
+import { getBackendHealth, getDashboard, getFestivalEvents } from '../api/client';
+import type { DashboardData, FestivalEvent } from '../api/client';
 
 const currency = new Intl.NumberFormat(undefined, {
   style: 'currency',
@@ -17,6 +17,14 @@ function money(amount: number) {
 
 function number(amount: number) {
   return quantityFormat.format(amount);
+}
+
+function indiaDateToday() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((value) => value.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 function TrendChart({ title, data }: { title: string; data: DashboardData['salesTrend'] }) {
@@ -111,33 +119,41 @@ export function HomePage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [backendStatus, setBackendStatus] = useState('Checking');
   const [selected, setSelected] = useState<DashboardData['recentTransactions'][number] | null>(null);
+  const [festivalEvents, setFestivalEvents] = useState<FestivalEvent[]>([]);
+  const [festivalError, setFestivalError] = useState('');
+  const todayDate = indiaDateToday();
+  const upcomingEvents = festivalEvents.filter((event) => event.endDate >= todayDate).slice(0, 4);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setData(null);
+    setSelected(null);
+    setBackendStatus('Checking');
     setError('');
-    getBackendHealth(controller.signal)
-      .then((health) => {
-        if (!controller.signal.aborted) setBackendStatus(health.status === 'ok' ? 'Connected' : 'Unavailable');
+    Promise.all([getDashboard(days, controller.signal), getBackendHealth(controller.signal)])
+      .then(([dashboard, health]) => {
+        setData(dashboard);
+        setBackendStatus(health.status === 'ok' ? 'Connected' : 'Unavailable');
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setBackendStatus('Unavailable');
-      });
-    getDashboard(days, controller.signal)
-      .then(setData)
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setData(null);
+        setBackendStatus('Unavailable');
         setError(reason instanceof Error ? reason.message : 'Dashboard data could not be loaded.');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
+    getFestivalEvents(controller.signal)
+      .then((events) => { setFestivalEvents(Array.isArray(events) ? events : []); setFestivalError(''); })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setFestivalError(reason instanceof Error ? reason.message : 'Events unavailable.');
+      });
     return () => controller.abort();
-  }, [days, refreshKey]);
+  }, [days, reloadCount]);
 
   return (
     <div className="workspace">
@@ -148,6 +164,7 @@ export function HomePage() {
           <p className="intro">Current inventory, sales, and purchase activity from your shop records.</p>
         </div>
         <div className="form-actions">
+          <Link className="button button-secondary" to="/ai-insights">Open AI Insights</Link>
           <label className="filter-control">
             Chart range
             <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
@@ -156,8 +173,8 @@ export function HomePage() {
               <option value={90}>90 days</option>
             </select>
           </label>
-          <button className="button button-secondary" type="button" aria-label="Refresh dashboard"
-            disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}>
+          <button type="button" className="button button-secondary" disabled={loading}
+            onClick={() => setReloadCount((count) => count + 1)}>
             {loading ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
@@ -167,6 +184,17 @@ export function HomePage() {
         <span>Backend: {backendStatus}</span>
       </div>
       {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {festivalError && <div className="notice notice-error" role="status">Festival calendar unavailable: {festivalError}</div>}
+      <section className="panel">
+        <div className="section-heading"><div><h2>Upcoming configured events</h2>
+          <p>Dates are owner-entered. Demand recommendations require matching historical sales evidence.</p></div>
+          <Link className="text-button" to="/festivals">Manage event calendar</Link></div>
+        {upcomingEvents.length === 0
+          ? <p className="empty-state">No upcoming events are configured.</p>
+          : <ul className="summary-list">{upcomingEvents.map((event) => <li key={event.id}><span>{event.startDate} – {event.endDate}</span>
+              <p><strong>{event.eventName ?? event.name}</strong>{[event.city, event.state].filter(Boolean).length
+                ? ` · ${[event.city, event.state].filter(Boolean).join(', ')}` : ''}</p></li>)}</ul>}
+      </section>
       {loading && !data ? <div className="loading-panel" role="status">Loading shop data…</div> : null}
       {data && (
         <>
@@ -241,7 +269,9 @@ export function HomePage() {
                 <ul className="alert-list">{data.alerts.slice(0, 8).map((alert) => (
                   <li key={alert.id} className={`alert-item severity-${alert.severity.toLowerCase()}`}>
                     <div><strong>{alert.title}</strong><p>{alert.detail}</p></div>
-                    <Link to={alert.target.startsWith('/purchases') ? '/purchases' : '/#low-stock'}>{alert.action}</Link>
+                    {alert.target.startsWith('/purchases')
+                      ? <Link to={alert.target}>{alert.action}</Link>
+                      : <a href="#low-stock">{alert.action}</a>}
                   </li>
                 ))}</ul>
               )}

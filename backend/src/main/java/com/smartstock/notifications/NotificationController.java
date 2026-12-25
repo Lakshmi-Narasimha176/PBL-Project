@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -79,6 +80,17 @@ public class NotificationController {
     @PostMapping("/resolve-all")
     public Map<String, Integer> resolveAll(@AuthenticationPrincipal ShopOwnerPrincipal owner) {
         return Map.of("resolvedCount", service.resolveAll(owner.shopId()));
+    }
+
+    @DeleteMapping("/{notificationId}")
+    public void delete(@AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @PathVariable Long notificationId) {
+        service.delete(owner.shopId(), notificationId);
+    }
+
+    @DeleteMapping("/read")
+    public Map<String, Integer> clearRead(@AuthenticationPrincipal ShopOwnerPrincipal owner) {
+        return Map.of("deletedCount", service.clearRead(owner.shopId()));
     }
 
     private static void validatePage(int page, int size) {

@@ -6,11 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.smartstock.desktop.api.AiDtos;
 import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.CreateSaleRequest;
 import com.smartstock.desktop.api.CreateProductRequest;
 import com.smartstock.desktop.api.HealthStatus;
 import com.smartstock.desktop.api.LoginRequest;
 import com.smartstock.desktop.api.OwnerRegistrationRequest;
 import com.smartstock.desktop.api.ProductInfo;
+import com.smartstock.desktop.api.SaleResponse;
+import com.smartstock.desktop.api.SalesPageResponse;
+import com.smartstock.desktop.api.SalesSummaryResponse;
 import com.smartstock.desktop.api.ShopProfile;
 import com.smartstock.desktop.api.StockAdjustmentRequest;
 import com.smartstock.desktop.api.StockMovementInfo;
@@ -167,6 +171,28 @@ class AiInsightsViewTest {
         }
 
         @Override
+        public CompletableFuture<SaleResponse> createSale(CreateSaleRequest request) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public CompletableFuture<SalesPageResponse> listSales(
+                int page, int size, java.time.Instant from, java.time.Instant to) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public CompletableFuture<SaleResponse> getSale(Long saleId) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public CompletableFuture<SalesSummaryResponse> getSalesSummary(
+                java.time.Instant from, java.time.Instant to) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
         public CompletableFuture<ProductInfo> getProduct(Long productId) {
             return CompletableFuture.completedFuture(null);
         }
@@ -219,7 +245,8 @@ class AiInsightsViewTest {
             return CompletableFuture.completedFuture(
                     new AiDtos.DemandForecastResponse(
                             1L, 30, BigDecimal.valueOf(50.0),
-                            "none", "medium", "sufficient", "linear_regression_time_trend", "Trend observed"));
+                            "none", "medium", "sufficient", "linear_regression_time_trend",
+                            "unvalidated_predictive_accuracy", "Trend observed"));
         }
 
         @Override

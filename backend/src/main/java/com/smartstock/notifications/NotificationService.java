@@ -6,6 +6,7 @@ import com.smartstock.entities.ShopNotification;
 import com.smartstock.repositories.NotificationRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Locale;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -49,6 +50,14 @@ public class NotificationService {
 
     @Transactional
     public int markAllRead(Long shopId) { return notifications.markAllRead(shopId, Instant.now()); }
+
+    @Transactional
+    public void delete(Long shopId, Long id) {
+        notifications.delete(get(shopId, id));
+    }
+
+    @Transactional
+    public int clearRead(Long shopId) { return notifications.clearRead(shopId); }
 
     @Transactional
     public ShopNotification resolve(Long shopId, Long id) {
@@ -115,6 +124,68 @@ public class NotificationService {
                 "WARNING", "SUPPLIER", supplierId, null);
     }
 
+    @Transactional
+    public void festivalDemand(Shop shop, Long eventId, Long productId, String productName,
+            String eventName, LocalDate startDate, BigDecimal changePercent, BigDecimal additionalQuantity) {
+        String key = "FESTIVAL_DEMAND:" + eventId + ":" + productId;
+        if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
+        event(shop, "FESTIVAL_DEMAND", "Festival demand signal: " + productName,
+                "Historical " + eventName + " sales indicate a " + changePercent.stripTrailingZeros().toPlainString()
+                        + "% increase in demand. Estimated additional demand is "
+                        + additionalQuantity.stripTrailingZeros().toPlainString() + " units from " + startDate + ".",
+                "WARNING", "FESTIVAL_EVENT", eventId, key);
+    }
+
+    @Transactional
+    public void festivalCalendarReview(Shop shop, Long eventId, String eventName, LocalDate startDate) {
+        String key = "FESTIVAL_REVIEW:" + eventId;
+        if (notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key).isPresent()) return;
+        event(shop, "FESTIVAL_EVENT", "Review imported festival: " + eventName,
+                "A public calendar event on " + startDate + " was imported. Link affected products before this event can inform procurement.",
+                "INFORMATION", "FESTIVAL_EVENT", eventId, key);
+    }
+
+    @Transactional
+    public void procurementRecommendation(Shop shop, Long productId, String productName, BigDecimal quantity,
+            String unit, String supplier, Integer leadTimeDays, BigDecimal expectedCost, String reason) {
+        String key = "AI_RECOMMENDATION:" + productId;
+        String title = "Procurement review: " + productName;
+        String message = "CAPI suggests ordering " + quantity.stripTrailingZeros().toPlainString() + " " + unit
+                + (supplier == null ? "" : " from " + supplier)
+                + (leadTimeDays == null ? "" : " (" + leadTimeDays + " day estimated lead time)")
+                + (expectedCost == null ? "." : "; estimated cost " + expectedCost.stripTrailingZeros().toPlainString() + ".")
+                + " Review the recommendation and approve a purchase draft if appropriate. " + reason;
+        var existing = notifications.findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(shop.getId(), key);
+        if (existing.isPresent()) {
+            existing.get().refresh(title, message, "WARNING");
+            notifications.save(existing.get());
+        } else {
+            event(shop, "AI_RECOMMENDATION", title, message, "WARNING", "PRODUCT", productId, key);
+        }
+    }
+
+    @Transactional
+    public void resolveStaleProcurementRecommendations(Long shopId, java.util.Set<Long> recommendedProductIds) {
+        for (ShopNotification notification : notifications
+                .findAllByShop_IdAndTypeAndResolvedAtIsNull(shopId, "AI_RECOMMENDATION")) {
+            if ("PRODUCT".equals(notification.getRelatedEntityType())
+                    && !recommendedProductIds.contains(notification.getRelatedEntityId())) {
+                notification.resolve(Instant.now());
+                notifications.save(notification);
+            }
+        }
+    }
+
+    @Transactional
+    public void resolveFestivalEvent(Long shopId, Long eventId) {
+        for (ShopNotification notification : notifications
+                .findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+                        shopId, "FESTIVAL_EVENT", eventId)) {
+            notification.resolve(Instant.now());
+            notifications.save(notification);
+        }
+    }
+
     private void ensureActive(Product product, String type, String key, String title, String message,
             String severity, BigDecimal stock) {
         Long shopId = product.getShop().getId();
@@ -135,7 +206,7 @@ public class NotificationService {
     private static java.util.List<String> normalizeTypes(String type) {
         java.util.Set<String> supported = java.util.Set.of("LOW_STOCK", "OUT_OF_STOCK", "EXPIRY_WARNING",
                 "PURCHASE_CREATED", "PURCHASE_STATUS", "SUPPLIER_ALERT", "STOCK_ADJUSTMENT",
-                "AI_RECOMMENDATION", "SYSTEM");
+                "AI_RECOMMENDATION", "FESTIVAL_EVENT", "FESTIVAL_DEMAND", "MARKET_PRICE_ALERT", "SYSTEM");
         if (type == null || type.isBlank()) return java.util.List.copyOf(supported);
         java.util.List<String> selected = java.util.Arrays.stream(type.split(","))
                 .map(value -> value.trim().toUpperCase(Locale.ROOT)).distinct().toList();

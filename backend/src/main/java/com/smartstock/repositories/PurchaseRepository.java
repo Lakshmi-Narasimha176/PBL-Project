@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.Repository;
 
 public interface PurchaseRepository extends Repository<Purchase, Long> {
+    boolean existsByShop_IdAndInvoiceFingerprint(Long shopId, String fingerprint);
     Optional<Purchase> findByShop_IdAndId(Long shopId, Long id);
 
     List<Purchase> findAllByShop_IdOrderByPurchasedAtDesc(Long shopId);
@@ -22,6 +23,9 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
     Page<Purchase> findAllByShop_IdAndSupplier_IdOrderByPurchasedAtDesc(Long shopId, Long supplierId, Pageable pageable);
 
     long countByShop_IdAndSupplier_IdAndStatusIn(Long shopId, Long supplierId, List<PurchaseStatus> statuses);
+
+    List<Purchase> findAllByShop_IdAndSupplier_IdAndStatusOrderByReceivedAtDesc(
+            Long shopId, Long supplierId, PurchaseStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select purchase from Purchase purchase where purchase.shop.id = :shopId and purchase.id = :purchaseId")
@@ -73,32 +77,32 @@ public interface PurchaseRepository extends Repository<Purchase, Long> {
     long countByShop_Id(Long shopId);
 
     @Query("select coalesce(sum(p.totalAmount), 0) from Purchase p "
-            + "where p.shop.id = :shopId and p.status <> :cancelled and p.purchasedAt >= :from and p.purchasedAt < :to")
+            + "where p.shop.id = :shopId and p.status <> :cancelled and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT and p.purchasedAt >= :from and p.purchasedAt < :to")
     java.math.BigDecimal sumAmount(
             @Param("shopId") Long shopId,
             @Param("cancelled") PurchaseStatus cancelled,
             @Param("from") Instant from,
             @Param("to") Instant to);
 
-    @Query("select count(p) from Purchase p where p.shop.id = :shopId and p.status <> :cancelled "
+    @Query("select count(p) from Purchase p where p.shop.id = :shopId and p.status <> :cancelled and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT "
             + "and p.purchasedAt >= :from and p.purchasedAt < :to")
     long countForReport(@Param("shopId") Long shopId, @Param("cancelled") PurchaseStatus cancelled,
             @Param("from") Instant from, @Param("to") Instant to);
 
     @Query("select coalesce(sum(p.totalAmount), 0) from Purchase p "
-            + "where p.shop.id = :shopId and p.status <> :cancelled")
+            + "where p.shop.id = :shopId and p.status <> :cancelled and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT")
     java.math.BigDecimal sumAllAmounts(
             @Param("shopId") Long shopId, @Param("cancelled") PurchaseStatus cancelled);
 
     @Query("select count(p) from Purchase p where p.shop.id = :shopId and p.paymentStatus <> :paid "
-            + "and p.status <> :cancelled")
+            + "and p.status <> :cancelled and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT")
     long countUnpaid(
             @Param("shopId") Long shopId,
             @Param("paid") PaymentStatus paid,
             @Param("cancelled") PurchaseStatus cancelled);
 
     @Query("select function('date', p.purchasedAt), coalesce(sum(p.totalAmount), 0), count(p) "
-            + "from Purchase p where p.shop.id = :shopId and p.status <> :cancelled "
+            + "from Purchase p where p.shop.id = :shopId and p.status <> :cancelled and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT "
             + "and p.purchasedAt >= :from and p.purchasedAt < :to "
             + "group by function('date', p.purchasedAt) order by function('date', p.purchasedAt)")
     List<Object[]> dailyTotals(

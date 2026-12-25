@@ -38,6 +38,18 @@ public class ReportsService {
             throw new InvalidReportRequestException("Provide a valid date range of at most 366 days.");
         }
         Object[] summary = sales.summary(owner.shopId(), from, to).get(0);
+        Object[] costSummary = saleItems.costSummary(owner.shopId(), from, to).get(0);
+        Object[] returnCostSummary=saleItems.restockedReturnCostSummary(owner.shopId(),from,to).get(0);
+        long saleLineCount = number(costSummary[1]);
+        boolean costsComplete = saleLineCount == number(costSummary[2])
+                && number(returnCostSummary[1]) == number(returnCostSummary[2]);
+        BigDecimal revenueExcludingTaxAndDiscount = decimal(summary[0]).subtract(decimal(summary[1]));
+        BigDecimal costOfGoodsSold = costsComplete ? decimal(costSummary[0]).subtract(decimal(returnCostSummary[0])) : null;
+        BigDecimal grossProfit = costsComplete ? revenueExcludingTaxAndDiscount.subtract(costOfGoodsSold) : null;
+        BigDecimal margin = costsComplete && revenueExcludingTaxAndDiscount.signum() != 0
+                ? grossProfit.multiply(new BigDecimal("100")).divide(revenueExcludingTaxAndDiscount, 2,
+                        java.math.RoundingMode.HALF_UP)
+                : costsComplete ? BigDecimal.ZERO.setScale(2) : null;
         var dailySales = sales.dailyTotals(owner.shopId(), from, to).stream()
                 .map(row -> new ReportsResponse.Daily(asDate(row[0]), decimal(row[1]), number(row[2]))).toList();
         List<ReportsResponse.Payment> payments = entityManager.createQuery(
@@ -52,6 +64,23 @@ public class ReportsService {
                         PageRequest.of(0, 20)).stream()
                 .map(row -> new ReportsResponse.ProductSales(((Number) row[0]).longValue(), row[1].toString(),
                         row[2] == null ? "" : row[2].toString(), decimal(row[3]), decimal(row[4]))).toList();
+        var returnsByProduct=saleItems.returnsByProduct(owner.shopId(),from,to).stream()
+                .collect(java.util.stream.Collectors.toMap(row->((Number)row[0]).longValue(),row->row));
+        List<ReportsResponse.ProductProfitability> productProfitability = saleItems.profitabilityByProduct(
+                        owner.shopId(), from, to, PageRequest.of(0, 20)).stream()
+                .map(row -> {
+                    Object[] returned=returnsByProduct.get(((Number)row[0]).longValue());
+                    long returnedAllocations=returned==null?0:number(returned[4]);
+                    long knownReturnAllocations=returned==null?0:number(returned[5]);
+                    boolean productCostsComplete = number(row[6]) == number(row[7])
+                            && returnedAllocations==knownReturnAllocations;
+                    BigDecimal productCost = productCostsComplete ? decimal(row[5]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[3])) : null;
+                    BigDecimal lineRevenue = decimal(row[4]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[2]));
+                    return new ReportsResponse.ProductProfitability(((Number) row[0]).longValue(),
+                            row[1].toString(), row[2] == null ? "" : row[2].toString(), decimal(row[3]).subtract(returned==null?BigDecimal.ZERO:decimal(returned[1])),
+                            lineRevenue, productCost,
+                            productCostsComplete ? lineRevenue.subtract(productCost) : null);
+                }).toList();
 
         BigDecimal expenditure = purchases.sumAmount(owner.shopId(), PurchaseStatus.CANCELLED, from, to);
         List<ReportsResponse.Daily> dailyPurchases = purchases.dailyTotals(owner.shopId(),
@@ -60,7 +89,8 @@ public class ReportsService {
         List<ReportsResponse.SupplierPurchases> supplierPurchases = entityManager.createQuery(
                 "select coalesce(supplier.name, 'Unassigned'), sum(p.totalAmount), count(p) from Purchase p "
                         + "left join p.supplier supplier on supplier.shop.id = :shop "
-                        + "where p.shop.id = :shop and p.status <> :cancelled and p.purchasedAt >= :from "
+                        + "where p.shop.id = :shop and p.status <> :cancelled "
+                        + "and p.status <> com.smartstock.entities.PurchaseStatus.DRAFT and p.purchasedAt >= :from "
                         + "and p.purchasedAt < :to group by supplier.name order by sum(p.totalAmount) desc",
                 Object[].class).setParameter("shop", owner.shopId()).setParameter("cancelled", PurchaseStatus.CANCELLED)
                 .setParameter("from", from).setParameter("to", to).setMaxResults(20).getResultList().stream()
@@ -70,7 +100,10 @@ public class ReportsService {
                 new ReportsResponse.Sales(decimal(summary[3]), number(summary[4]), dailySales, payments, bestSellers),
                 new ReportsResponse.Purchases(expenditure, purchases.countForReport(owner.shopId(),
                         PurchaseStatus.CANCELLED, from, to), dailyPurchases, supplierPurchases),
-                false, "Sale items do not store purchase cost at sale time; historical cost of goods sold, gross profit, margin, and product profitability are unavailable.");
+                costsComplete, costsComplete ? null
+                        : "One or more sold lines in this range predate cost snapshots or have no recorded purchase cost; gross profit and margin are unavailable.",
+                new ReportsResponse.ProfitAndLoss(revenueExcludingTaxAndDiscount, costOfGoodsSold, grossProfit,
+                        margin, productProfitability));
     }
 
     private static BigDecimal decimal(Object value) {

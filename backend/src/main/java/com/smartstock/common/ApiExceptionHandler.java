@@ -13,11 +13,16 @@ import com.smartstock.purchases.InvalidPurchaseException;
 import com.smartstock.purchases.PurchaseNotFoundException;
 import com.smartstock.purchases.SupplierNotFoundException;
 import com.smartstock.purchases.DuplicateSupplierException;
+import com.smartstock.purchases.DuplicateInvoiceException;
 import com.smartstock.sales.InvalidSaleException;
+import com.smartstock.sales.InvalidReturnException;
+import com.smartstock.sales.IdempotencyConflictException;
+import com.smartstock.sales.returns.ReturnRuleException;
 import com.smartstock.sales.SaleNotFoundException;
 import com.smartstock.reports.InvalidReportRequestException;
 import com.smartstock.notifications.InvalidNotificationRequestException;
 import com.smartstock.notifications.NotificationNotFoundException;
+import com.smartstock.festivals.FestivalEventNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,11 +34,37 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    @ExceptionHandler(DuplicateInvoiceException.class)
+    ResponseEntity<ProblemDetail> handleDuplicateInvoice() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Duplicate invoice", "An invoice with this supplier and invoice number already exists in this shop.", "DUPLICATE_INVOICE"));
+    }
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ProblemDetail> handleInvalidArgument(IllegalArgumentException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid request",
+                exception.getMessage(), "INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ProblemDetail> handleUnavailable(IllegalStateException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(HttpStatus.SERVICE_UNAVAILABLE,
+                "Service unavailable", exception.getMessage(), "SERVICE_UNAVAILABLE"));
+    }
+    @ExceptionHandler({FestivalEventNotFoundException.class,
+            com.smartstock.festival.FestivalEventNotFoundException.class})
+    ResponseEntity<ProblemDetail> handleFestivalNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,
+                "Festival event not found", "The requested event was not found in this shop.", "FESTIVAL_NOT_FOUND"));
+    }
+
     @ExceptionHandler(InvalidNotificationRequestException.class)
     ResponseEntity<ProblemDetail> handleInvalidNotification(InvalidNotificationRequestException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, "Invalid notification request",
@@ -86,6 +117,21 @@ public class ApiExceptionHandler {
     ResponseEntity<ProblemDetail> handleInvalidSale(InvalidSaleException exception) {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,"Invalid sale",exception.getMessage(),"INVALID_SALE"));
     }
+    @ExceptionHandler(ReturnRuleException.class)
+    ResponseEntity<ProblemDetail> handleReturnRule(ReturnRuleException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Invalid return operation", exception.getMessage(), "INVALID_RETURN"));
+    }
+    @ExceptionHandler(InvalidReturnException.class)
+    ResponseEntity<ProblemDetail> handleInvalidReturn(InvalidReturnException exception) {
+        return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST,
+                "Invalid return", exception.getMessage(), "INVALID_RETURN"));
+    }
+    @ExceptionHandler(IdempotencyConflictException.class)
+    ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem(HttpStatus.CONFLICT,
+                "Idempotency conflict", exception.getMessage(), "IDEMPOTENCY_CONFLICT"));
+    }
     @ExceptionHandler(SaleNotFoundException.class)
     ResponseEntity<ProblemDetail> handleSaleNotFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem(HttpStatus.NOT_FOUND,"Sale not found","The requested sale was not found.","SALE_NOT_FOUND"));
@@ -95,7 +141,7 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "AI service unavailable",
-                "The analytical service could not complete the request.",
+                "AI analysis is temporarily unavailable. Check that the AI service is running and that AI_SERVICE_URL and AI_SERVICE_TOKEN match the AI service configuration.",
                 "AI_SERVICE_UNAVAILABLE"));
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -196,6 +242,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handleUnexpected(Exception exception) {
+        log.error("Unhandled API request failure", exception);
         return ResponseEntity.internalServerError().body(problem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Internal server error",

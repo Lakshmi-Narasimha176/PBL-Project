@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -140,6 +141,18 @@ class NotificationControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resolvedCount").value(3));
         verify(service).markAllRead(100L);
         verify(service).resolveAll(100L);
+    }
+
+    @Test
+    void deleteAndClearReadRoutesAreShopScoped() throws Exception {
+        mvc.perform(delete("/api/v1/notifications/17").header("Authorization", bearer()))
+                .andExpect(status().isOk());
+        verify(service).delete(100L, 17L);
+
+        when(service.clearRead(100L)).thenReturn(4);
+        mvc.perform(delete("/api/v1/notifications/read").header("Authorization", bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deletedCount").value(4));
+        verify(service).clearRead(100L);
     }
 
     private String bearer() {

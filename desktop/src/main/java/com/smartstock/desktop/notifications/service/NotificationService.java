@@ -148,6 +148,7 @@ public final class NotificationService {
             case "SUPPLIER_ALERT" -> "Review the open purchase records before selecting another supplier.";
             case "STOCK_ADJUSTMENT" -> "Review the stock movement and confirm the physical count if needed.";
             case "EXPIRY_WARNING" -> "Inspect the affected lot and verify its recorded expiry date.";
+            case "FESTIVAL_EVENT" -> "Review upcoming festival demand and adjust stock or procurement if needed.";
             default -> "Review this notification and take the appropriate action.";
         };
         LocalDateTime created = info.createdAt() == null ? LocalDateTime.now()
@@ -166,6 +167,7 @@ public final class NotificationService {
             case "PURCHASE_CREATED", "PURCHASE_STATUS" -> NotificationCategory.PURCHASE_REMINDER;
             case "SUPPLIER_ALERT" -> NotificationCategory.SUPPLIER_ALERT;
             case "STOCK_ADJUSTMENT" -> NotificationCategory.SALES_INVENTORY;
+            case "FESTIVAL_EVENT" -> NotificationCategory.FESTIVAL_EVENT;
             default -> NotificationCategory.AI_RECOMMENDATION;
         };
     }
@@ -180,6 +182,7 @@ public final class NotificationService {
             case SUPPLIER_ALERT -> "SUPPLIER_ALERT";
             case SALES_INVENTORY -> "STOCK_ADJUSTMENT";
             case AI_RECOMMENDATION -> "AI_RECOMMENDATION";
+            case FESTIVAL_EVENT -> "FESTIVAL_EVENT";
         };
     }
 

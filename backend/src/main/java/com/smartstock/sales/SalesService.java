@@ -7,6 +7,8 @@ import com.smartstock.products.ProductNotFoundException;
 import com.smartstock.repositories.*;
 import java.math.*;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
@@ -21,15 +23,26 @@ public class SalesService {
     private final SaleItemRepository items;
     private final StockMovementRepository movements;
     private final NotificationService notifications;
+    private final InventoryBatchRepository batches;
+    private final SaleItemCostAllocationRepository costAllocations;
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
             StockMovementRepository movements) {
-        this(products, sales, items, movements, null);
+        this(products, sales, items, movements, null, null, null);
+    }
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications) {
+        this(products, sales, items, movements, notifications, null, null);
+    }
+    public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
+            StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches) {
+        this(products, sales, items, movements, notifications, batches, null);
     }
     @Autowired
     public SalesService(ProductRepository products, SaleRepository sales, SaleItemRepository items,
-            StockMovementRepository movements, NotificationService notifications) {
+            StockMovementRepository movements, NotificationService notifications, InventoryBatchRepository batches,
+            SaleItemCostAllocationRepository costAllocations) {
         this.products=products; this.sales=sales; this.items=items; this.movements=movements;
-        this.notifications=notifications;
+        this.notifications=notifications; this.batches=batches; this.costAllocations=costAllocations;
     }
 
     @Transactional
@@ -39,11 +52,30 @@ public class SalesService {
                 locked.put(id, products.lockByShopIdAndProductId(owner.shopId(), id).orElseThrow(ProductNotFoundException::new)));
         Map<Long,BigDecimal> quantities = new HashMap<>();
         request.items().forEach(i -> quantities.merge(i.productId(), i.quantity(), BigDecimal::add));
+        Map<Long, List<InventoryBatch>> batchesByProduct = new HashMap<>();
         quantities.forEach((id,q) -> {
             Product product=locked.get(id);
             if (!product.isActive()) throw new ProductNotFoundException();
-            if (movements.sumQuantityByShopAndProduct(owner.shopId(),id).compareTo(q)<0) throw new InsufficientStockException();
         });
+        for (Long productId : new TreeSet<>(quantities.keySet())) {
+            Product product = locked.get(productId);
+            BigDecimal ledgerStock = movements.sumQuantityByShopAndProduct(owner.shopId(), productId);
+            if (batches == null) {
+                if (ledgerStock.compareTo(quantities.get(productId)) < 0) throw new InsufficientStockException();
+                continue;
+            }
+            List<InventoryBatch> productBatches = batches.lockAllByShopIdAndProductId(owner.shopId(), productId);
+            batchesByProduct.put(productId, productBatches);
+            BigDecimal trackedBatchQuantity = productBatches.stream().map(InventoryBatch::getQuantity)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
+            BigDecimal unbatchedQuantity = ledgerStock.subtract(trackedBatchQuantity).max(BigDecimal.ZERO);
+            BigDecimal nonExpiredBatchQuantity = productBatches.stream()
+                    .filter(batch -> batch.getExpiryDate() == null || !batch.getExpiryDate().isBefore(today))
+                    .map(InventoryBatch::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal sellableQuantity = unbatchedQuantity.add(nonExpiredBatchQuantity).min(ledgerStock);
+            if (sellableQuantity.compareTo(quantities.get(productId)) < 0) throw new InsufficientStockException();
+        }
         BigDecimal subtotal=request.items().stream().map(SalesService::lineTotal).reduce(BigDecimal.ZERO,BigDecimal::add);
         if (subtotal.compareTo(SaleRequest.MAX_DECIMAL_19_4)>0) throw new InvalidSaleException("Sale amounts exceed supported decimal precision.");
         if (request.discountAmount().compareTo(subtotal)>0) throw new InvalidSaleException("Discount cannot exceed subtotal.");
@@ -59,27 +91,63 @@ public class SalesService {
         List<SaleResponse.Item> responseItems=new ArrayList<>(); int line=1;
         for (SaleRequest.Item input:request.items()) {
             Product product=locked.get(input.productId());
+            List<CostPart> costParts = allocateFefo(batchesByProduct.get(product.getId()), input.quantity(), product);
             BigDecimal lineTotal=lineTotal(input);
-            SaleItem item=items.save(new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal));
+            boolean knownCost = (costParts.isEmpty() ? product.getPurchasePrice() != null
+                    : costParts.stream().allMatch(part -> part.unitCost() != null));
+            BigDecimal exactCost = knownCost ? (costParts.isEmpty()
+                    ? input.quantity().multiply(product.getPurchasePrice()).setScale(4, RoundingMode.HALF_UP)
+                    : costParts.stream().map(part -> part.quantity().multiply(part.unitCost())).reduce(BigDecimal.ZERO, BigDecimal::add)
+                            .setScale(4, RoundingMode.HALF_UP)) : null;
+            BigDecimal unitCost = knownCost ? (costParts.isEmpty() ? product.getPurchasePrice()
+                    : exactCost.divide(input.quantity(), 4, RoundingMode.HALF_UP)) : null;
+            SaleItem item=new SaleItem(shop,sale,product,line,input.quantity(),product.getUnit(),
+                    input.unitPrice(),lineTotal,unitCost);
+            item.setCostOfGoodsSold(exactCost);
+            item=items.save(item);
+            if (costAllocations != null) for (CostPart part : costParts) costAllocations.save(
+                    new SaleItemCostAllocation(owner.shopId(), item.getId(), part.batchId(), part.quantity(), part.unitCost(), part.source()));
             movements.save(new StockMovement(shop,product,StockMovementType.SALE,input.quantity().negate(),product.getUnit(),null,item));
-            responseItems.add(new SaleResponse.Item(product.getId(),product.getName(),line,input.quantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
+            responseItems.add(new SaleResponse.Item(item.getId(),product.getId(),product.getName(),line,input.quantity(),item.getReturnedQuantity(),product.getUnit(),input.unitPrice(),lineTotal)); line++;
         }
         if (notifications != null) locked.values().forEach(product ->
                 notifications.stockChanged(product, movements.sumQuantityByShopAndProduct(owner.shopId(), product.getId())));
         return response(sale,responseItems);
     }
+    private static List<CostPart> allocateFefo(List<InventoryBatch> productBatches, BigDecimal soldQuantity, Product product) {
+        if (productBatches == null) return List.of();
+        LocalDate today = LocalDate.now(ZoneId.of(product.getShop().getTimezone()));
+        BigDecimal remaining = soldQuantity;
+        List<CostPart> parts = new ArrayList<>();
+        for (InventoryBatch batch : productBatches) {
+            if ((batch.getExpiryDate() != null && batch.getExpiryDate().isBefore(today)) || batch.getQuantity().signum() <= 0) continue;
+            BigDecimal allocated = batch.getQuantity().min(remaining);
+            if (allocated.signum() > 0) {
+                BigDecimal cost = batch.getUnitCost() == null ? product.getPurchasePrice() : batch.getUnitCost();
+                parts.add(new CostPart(batch.getId(), allocated, cost,
+                        cost == null ? "COST_UNKNOWN" : batch.getUnitCost() == null ? "LEGACY_BATCH_CATALOG" : "TRACKED_BATCH"));
+                batch.removeQuantity(allocated);
+                remaining = remaining.subtract(allocated);
+            }
+            if (remaining.signum() == 0) return parts;
+        }
+        if (remaining.signum() > 0) parts.add(new CostPart(null, remaining, product.getPurchasePrice(),
+                product.getPurchasePrice() == null ? "COST_UNKNOWN" : "LEGACY_UNBATCHED_CATALOG"));
+        return parts;
+    }
+    private record CostPart(Long batchId, BigDecimal quantity, BigDecimal unitCost, String source) { }
     @Transactional(readOnly=true)
     public Page<SaleResponse> list(ShopOwnerPrincipal owner, Instant from, Instant to, Pageable pageable) {
         Page<Sale> page=(from==null || to==null)?sales.findAllByShop_IdOrderBySoldAtDesc(owner.shopId(),pageable):
                 sales.findAllByShop_IdAndSoldAtGreaterThanEqualAndSoldAtLessThanOrderBySoldAtDesc(owner.shopId(),from,to,pageable);
         return page.map(s -> response(s, items.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(owner.shopId(),s.getId()).stream().map(i ->
-                new SaleResponse.Item(i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList()));
+                new SaleResponse.Item(i.getId(),i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getReturnedQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList()));
     }
     @Transactional(readOnly=true)
     public SaleResponse get(ShopOwnerPrincipal owner, Long id) {
         Sale s=sales.findByShop_IdAndId(owner.shopId(),id).orElseThrow(SaleNotFoundException::new);
         return response(s,items.findAllByShop_IdAndSale_IdOrderByLineNumberAsc(owner.shopId(),id).stream().map(i ->
-                new SaleResponse.Item(i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList());
+                new SaleResponse.Item(i.getId(),i.getProduct().getId(),i.getProduct().getName(),i.getLineNumber(),i.getQuantity(),i.getReturnedQuantity(),i.getUnit(),i.getUnitPrice(),i.getLineTotal())).toList());
     }
     @Transactional(readOnly=true)
     public SalesSummary summary(ShopOwnerPrincipal owner, Instant from, Instant to) {

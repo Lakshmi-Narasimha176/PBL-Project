@@ -24,7 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Opt-in MySQL checks use only the dedicated smartstock_notifications_test schema. */
+/** Opt-in MySQL checks use only the dedicated smartstock_test schema. */
 @EnabledIfEnvironmentVariable(named = "SMARTSTOCK_MYSQL_INTEGRATION", matches = "true")
 @ActiveProfiles("mysql-test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)

@@ -33,6 +33,7 @@ def evaluate_capi_objective(
     weights: CapiObjectiveWeights | None = None,
     holding_rate: float = 0.05,
     margin_rate: float = 0.20,
+    expiry_risk_quantity: float | None = None,
 ) -> CapiCostBreakdown:
     """Calculates CAPI cost breakdown transparently.
     If unit prices or demand are unavailable, costs are reported as None rather than fabricated.
@@ -61,8 +62,13 @@ def evaluate_capi_objective(
         cs = unit_lost_sale_penalty * unmet_demand
         breakdown.stockout_cost = round(cs, 4)
 
-        # Cw: Expiry/wastage placeholder (0 if no shelf life exceeded)
-        cw = 0.0
+        if expiry_risk_quantity is None:
+            cw = 0.0
+            breakdown.assumptions.append(
+                "Expiry risk quantity is unavailable; wastage cost is reported as zero without a verified batch risk."
+            )
+        else:
+            cw = purchase_price * max(expiry_risk_quantity, 0.0)
         breakdown.wastage_cost = round(cw, 4)
 
         # Objective J = alpha * Cp + beta * Ch + gamma * Cs + delta * Cw

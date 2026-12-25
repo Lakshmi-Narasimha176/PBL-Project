@@ -65,8 +65,8 @@ class NotificationsCentreViewTest {
             scene.getRoot().layout();
 
             try {
-                assertEquals("12", ((Label) findNode(view, "notifications-total")).getText());
-                assertEquals("6", ((Label) findNode(view, "notifications-unread")).getText());
+                assertEquals("13", ((Label) findNode(view, "notifications-total")).getText());
+                assertEquals("7", ((Label) findNode(view, "notifications-unread")).getText());
                 assertNotNull(findNode(view, "notifications-detail-title"));
                 assertNotNull(findNode(view, "notifications-detail-action"));
                 captureScreenshot(scene, Path.of("target", "test-screenshots", "notifications-dashboard.png"));
@@ -108,17 +108,17 @@ class NotificationsCentreViewTest {
                         ((Label) findNode(view, "notifications-detail-title")).getText());
                 captureScreenshot(scene, Path.of("target", "test-screenshots", "notifications-details.png"));
                 ((Button) findNode(view, "notification-mark-read-demo-001")).fire();
-                assertEquals("5", ((Label) findNode(view, "notifications-unread")).getText());
+                assertEquals("6", ((Label) findNode(view, "notifications-unread")).getText());
                 assertEquals("7", ((Label) findNode(view, "notifications-resolved")).getText());
 
                 Button markAll = (Button) findNode(view, "notifications-mark-all-read");
                 markAll.fire();
                 assertEquals("0", ((Label) findNode(view, "notifications-unread")).getText());
-                assertEquals("12", ((Label) findNode(view, "notifications-resolved")).getText());
+                assertEquals("13", ((Label) findNode(view, "notifications-resolved")).getText());
 
                 Button clearAll = (Button) findNode(view, "notifications-clear-all");
                 clearAll.fire();
-                assertEquals("12", ((Label) findNode(view, "notifications-total")).getText());
+                assertEquals("13", ((Label) findNode(view, "notifications-total")).getText());
                 allowClear.set(true);
                 clearAll.fire();
                 assertEquals("0", ((Label) findNode(view, "notifications-total")).getText());

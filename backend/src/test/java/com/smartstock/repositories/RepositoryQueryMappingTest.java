@@ -5,11 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import com.smartstock.entities.MarketBulletin;
+import com.smartstock.entities.MarketPrice;
+import com.smartstock.entities.MarketSyncLog;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Purchase;
 import com.smartstock.entities.PurchaseItem;
+import com.smartstock.entities.QuarantinedInventory;
+import com.smartstock.entities.RefundTransaction;
 import com.smartstock.entities.Sale;
 import com.smartstock.entities.SaleItem;
+import com.smartstock.entities.SaleReturn;
+import com.smartstock.entities.SaleReturnItem;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
 import com.smartstock.entities.StockMovement;
@@ -30,11 +37,19 @@ class RepositoryQueryMappingTest {
                 new RepositoryEntity(PurchaseItemRepository.class, PurchaseItem.class, true),
                 new RepositoryEntity(SaleRepository.class, Sale.class, true),
                 new RepositoryEntity(SaleItemRepository.class, SaleItem.class, true),
-                new RepositoryEntity(StockMovementRepository.class, StockMovement.class, true));
+                new RepositoryEntity(StockMovementRepository.class, StockMovement.class, true),
+                new RepositoryEntity(MarketPriceRepository.class, MarketPrice.class, true),
+                new RepositoryEntity(MarketBulletinRepository.class, MarketBulletin.class, true),
+                new RepositoryEntity(MarketSyncLogRepository.class, MarketSyncLog.class, true),
+                new RepositoryEntity(SaleReturnRepository.class, SaleReturn.class, true),
+                new RepositoryEntity(SaleReturnItemRepository.class, SaleReturnItem.class, true),
+                new RepositoryEntity(QuarantinedInventoryRepository.class, QuarantinedInventory.class, true),
+                new RepositoryEntity(RefundTransactionRepository.class, RefundTransaction.class, true));
 
         for (RepositoryEntity repository : repositories) {
             for (Method method : repository.repositoryType().getDeclaredMethods()) {
-                if (method.getName().startsWith("find") || method.getName().startsWith("exists")) {
+                if ((method.getName().startsWith("find") || method.getName().startsWith("exists"))
+                        && method.getAnnotation(Query.class) == null) {
                     assertDoesNotThrow(
                             () -> new PartTree(method.getName(), repository.entityType()),
                             repository.repositoryType().getSimpleName() + "." + method.getName());

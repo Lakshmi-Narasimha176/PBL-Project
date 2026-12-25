@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,14 +19,22 @@ public class AiClient {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final Duration requestTimeout;
+    private final String serviceToken;
 
+    public AiClient(ObjectMapper objectMapper, String baseUrl, Duration requestTimeout) {
+        this(objectMapper, baseUrl, requestTimeout, "");
+    }
+
+    @Autowired
     public AiClient(
             ObjectMapper objectMapper,
             @Value("${smartstock.ai.base-url:${AI_SERVICE_URL:http://127.0.0.1:8000}}") String baseUrl,
-            @Value("${smartstock.ai.request-timeout:${AI_REQUEST_TIMEOUT:8s}}") Duration requestTimeout) {
+            @Value("${smartstock.ai.request-timeout:${AI_REQUEST_TIMEOUT:8s}}") Duration requestTimeout,
+            @Value("${smartstock.ai.service-token:${AI_SERVICE_TOKEN:}}") String serviceToken) {
         this.objectMapper = objectMapper;
         this.baseUrl = validateBaseUrl(baseUrl);
         this.requestTimeout = requestTimeout;
+        this.serviceToken = serviceToken == null ? "" : serviceToken.trim();
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(3))
@@ -33,46 +42,55 @@ public class AiClient {
     }
 
     public <T> T get(String path, Class<T> responseType) {
-        HttpRequest request = HttpRequest.newBuilder(resolve(path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(resolve(path))
                 .timeout(requestTimeout)
-                .header("Accept", "application/json")
-                .GET()
-                .build();
-        return send(request, responseType);
+                .header("Accept", "application/json");
+        if (!serviceToken.isEmpty()) {
+            builder.header("Authorization", "Bearer " + serviceToken);
+        }
+        return send(builder.GET().build(), responseType);
     }
 
     public <T> T post(String path, Object body, Class<T> responseType) {
         String json;
         try {
             json = objectMapper.writeValueAsString(body);
-            log.debug("AI client POST payload to {}: {}", resolve(path), json);
+            log.debug("AI client POST to {} (request body omitted)", resolve(path));
         } catch (Exception exception) {
             throw new AiIntegrationException("Could not prepare the AI service request.", exception);
         }
-        HttpRequest request = HttpRequest.newBuilder(resolve(path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(resolve(path))
                 .timeout(requestTimeout)
                 .header("Accept", "application/json")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json))
-                .build();
-        return send(request, responseType);
+                .header("Content-Type", "application/json");
+        if (!serviceToken.isEmpty()) {
+            builder.header("Authorization", "Bearer " + serviceToken);
+        }
+        return send(builder.POST(HttpRequest.BodyPublishers.ofString(json)).build(), responseType);
     }
 
     private <T> T send(HttpRequest request, Class<T> responseType) {
         try {
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 500) {
+            int status = response.statusCode();
+            if (status >= 400) {
+                log.warn("AI request failed method={} path={} status={} component=fastapi",
+                        request.method(), request.uri().getPath(), status);
+            }
+            if (status >= 500) {
                 throw new AiIntegrationException("The AI service is unavailable.");
             }
-            if (response.statusCode() == 422) {
+            if (status == 401 || status == 403) {
+                throw new AiIntegrationException(
+                        "The AI service rejected authentication (verify AI_SERVICE_TOKEN matches between Spring Boot and FastAPI).");
+            }
+            if (status == 422) {
                 String detail = response.body();
-                log.warn("AI service validation failure (HTTP 422) at {}: {}", request.uri(), detail);
                 throw new AiIntegrationException(
                         "The AI service rejected the analytical request (validation error). Detail: " + detail);
             }
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("AI service unexpected status {} at {}: {}", response.statusCode(), request.uri(), response.body());
+            if (status < 200 || status >= 300) {
                 throw new AiIntegrationException("The AI service rejected the analytical request.");
             }
             return objectMapper.readValue(response.body(), responseType);
@@ -82,8 +100,10 @@ public class AiClient {
         } catch (AiIntegrationException exception) {
             throw exception;
         } catch (java.io.IOException exception) {
+            log.warn("AI service unreachable or timed out at {}: {}", request.uri(), exception.getMessage());
             throw new AiIntegrationException("The AI service is unavailable or timed out.", exception);
         } catch (Exception exception) {
+            log.warn("AI service invalid JSON response at {}: {}", request.uri(), exception.getMessage());
             throw new AiIntegrationException("The AI service returned an invalid response.", exception);
         }
     }

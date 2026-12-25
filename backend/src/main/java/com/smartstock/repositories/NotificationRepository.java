@@ -2,6 +2,7 @@ package com.smartstock.repositories;
 
 import com.smartstock.entities.ShopNotification;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,8 +13,12 @@ import org.springframework.data.repository.query.Param;
 
 public interface NotificationRepository extends Repository<ShopNotification, Long> {
     ShopNotification save(ShopNotification notification);
+    void delete(ShopNotification notification);
     Optional<ShopNotification> findByShop_IdAndId(Long shopId, Long id);
     Optional<ShopNotification> findFirstByShop_IdAndDeduplicationKeyAndResolvedAtIsNull(Long shopId, String key);
+    List<ShopNotification> findAllByShop_IdAndTypeAndResolvedAtIsNull(Long shopId, String type);
+    java.util.List<ShopNotification> findAllByShop_IdAndRelatedEntityTypeAndRelatedEntityIdAndResolvedAtIsNull(
+            Long shopId, String relatedEntityType, Long relatedEntityId);
 
     @Query("select n from ShopNotification n where n.shop.id = :shopId "
             + "and n.type in :types "
@@ -43,4 +48,8 @@ public interface NotificationRepository extends Repository<ShopNotification, Lon
     @Query("update ShopNotification n set n.resolvedAt = :at, n.deduplicationKey = null "
             + "where n.shop.id = :shopId and n.resolvedAt is null")
     int resolveAll(@Param("shopId") Long shopId, @Param("at") Instant at);
+
+    @Modifying
+    @Query("delete from ShopNotification n where n.shop.id = :shopId and n.readAt is not null")
+    int clearRead(@Param("shopId") Long shopId);
 }

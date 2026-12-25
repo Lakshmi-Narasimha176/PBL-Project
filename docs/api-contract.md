@@ -21,12 +21,17 @@ Health checks disclose no environment, credentials, database details, or persona
 - `POST /api/v1/auth/register` is public and creates a shop plus one owner account. Owner emails are normalized to lowercase and unique; the shop name is not unique.
 - `POST /api/v1/auth/login` is public and returns a 15-minute signed bearer access token.
 - `GET /api/v1/auth/me` requires a bearer token and returns the owner and shop identified by its authenticated principal.
+- `GET /api/v1/shop-profile` returns the authenticated owner's shop profile. `PUT /api/v1/shop-profile` updates profile details for that same owner and shop; the API accepts no shop ID as an authorization scope. The owner email is globally unique and becomes the new sign-in email after a successful update.
 - Logout clears the in-memory desktop session. The desktop does not persist access tokens.
 - Only registration, login and health endpoints are public. All other routes require authentication.
 - Business controllers must derive the shop scope from `ShopOwnerPrincipal`; client-supplied shop IDs are not authorization. Business repository reads must include the authenticated shop ID.
 - The V2 Flyway migration adds `shop_owners`, a one-to-one relationship to existing shops, a unique normalized owner email, and a unique shop ownership constraint. V1 is unchanged.
 
 Registration requires a valid email and a 12-72 character password with lowercase, uppercase, numeric and symbol characters. Passwords are stored with BCrypt. Generate `SMARTSTOCK_JWT_SECRET` as a private Base64-encoded random key of at least 32 bytes before starting Spring.
+
+### Shop profile
+
+The authenticated shop-profile response contains shop name, owner name/email, contact number, category, address, city, state, and PIN code. Profile values are stored in the `shops` and `shop_owners` records. Updates validate required business details and Indian mobile/PIN formats; a duplicate owner email returns `409 DUPLICATE_EMAIL`. Profile records are selected using both owner and shop IDs from the verified token.
 
 ## Products and inventory
 
@@ -36,6 +41,7 @@ All routes below require a bearer token. The authorized shop is derived from `Sh
 - `GET /api/v1/products?search=<name>` lists the authenticated shop's products and calculated stock. `search` is optional and matches product names.
 - `GET /api/v1/products/{productId}` returns product details and calculated stock.
 - `PUT /api/v1/products/{productId}` edits product details without changing stock history. `purchasePrice` remains required; `sellingPrice`, `sku`, and `category` may be null or omitted.
+- `PUT /api/v1/products/{productId}/market-commodity` sets `{ "commodity": "Tomato" }` for the authenticated shop's product; send `null` or an empty string to clear it. The value is the commodity label used by the market-price observations.
 - `PATCH /api/v1/products/{productId}/deactivate` marks a product inactive without deleting it or its movements.
 - `GET /api/v1/inventory/products/{productId}/movements` returns the product's append-only stock movement history.
 - `POST /api/v1/inventory/products/{productId}/adjustments` appends a nonzero signed `quantityDelta` and requires a nonblank `reason`. An adjustment that would make stock negative is rejected.
@@ -61,9 +67,26 @@ All sales routes require a bearer token. The shop scope always comes from the au
 
 Invalid request values return `400` (`VALIDATION_ERROR` or `INVALID_SALE`); missing or foreign products return `404` (`PRODUCT_NOT_FOUND`); insufficient stock returns `409` (`INSUFFICIENT_STOCK`). Missing or foreign sale IDs return `404` (`SALE_NOT_FOUND`). Unauthenticated calls return `401`. Transaction failures roll back the sale, lines, and movements together.
 
+### Sales returns and refunds
+
+Return endpoints require the authenticated shop owner. Sale and return IDs are always resolved with the principal's shop ID; foreign-shop IDs are reported as not found.
+
+- `POST /api/v1/sales/{saleId}/returns` accepts either `fullReturn: true` or item rows (`saleItemId`, positive `quantity`, optional condition), plus a required reason. `Idempotency-Key` may be provided as a header or in the body. The server calculates line gross, proportional discount, tax, and refund total from the persisted sale; submitted refund amounts are not accepted. Returns default to immediate settlement. Set `settleImmediately: false` to persist a pending request for later approval/rejection/settlement.
+- Conditions are `SALEABLE`, `DAMAGED`, `EXPIRED`, or `NON_SALEABLE`. Only saleable stock with a non-expired original lot is restored to inventory; other units are recorded in quarantine. Each return records the original sale-lot allocation and cost evidence where available.
+- `GET /api/v1/sales/{saleId}/returns` lists a sale's return history. `GET /api/v1/returns?status=PENDING` lists shop returns; `GET /api/v1/returns/{returnId}` fetches one return. `POST /api/v1/returns/{returnId}/approve`, `/reject` (reason required), and `/settle` advance a pending/approved return. `GET /api/v1/refunds?status=SETTLED&saleId=...` lists refund audit transactions; `GET /api/v1/quarantined-stock` lists quarantined returned inventory.
+- Sale-row write locks serialize return reservations and settlement; a shop-scoped unique idempotency key prevents duplicate requests. All writes occur in one Spring transaction, so a persistence failure rolls back refund, return, stock, and movement records together.
+- A `409 IDEMPOTENCY_CONFLICT` means a key was reused with a different request. Invalid or over-return quantities/state transitions return `400`; missing or foreign sale/return IDs return `404`.
+- `SETTLED` is the shop's recorded confirmation that the refund was paid. The API stores payment method and optional external reference; it does not call a payment gateway or initiate a transfer.
+
+For a fresh MySQL schema, set `SMARTSTOCK_MYSQL_INTEGRATION=true` and the `SMARTSTOCK_TEST_DB_*` variables, then run `mvn -f backend/pom.xml -Dtest=FlywayMySqlIntegrationTest test`; it validates the current schema version. The separate V24 upgrade test requires a disposable MySQL account that can create and drop databases: set `SMARTSTOCK_MYSQL_MIGRATION_UPGRADE=true` and `SMARTSTOCK_MIGRATION_TEST_HOST`, `SMARTSTOCK_MIGRATION_TEST_PORT`, `SMARTSTOCK_MIGRATION_TEST_USERNAME`, and `SMARTSTOCK_MIGRATION_TEST_PASSWORD`, then run `mvn -f backend/pom.xml -Dtest=ReturnsMigrationUpgradeMySqlTest test`. It migrates a UUID-named temporary schema from V24 through current and removes that schema afterward.
+
 ## Purchases and dashboard
 
 All purchase, supplier, and dashboard routes require a bearer token. Shop ownership is resolved from `ShopOwnerPrincipal`; client-provided shop IDs are not accepted.
+
+- `GET /api/v1/supplier-quotes?productId=...` lists the authenticated shop's dated supplier/product quotes; `POST /api/v1/supplier-quotes` stores `supplierId`, `productId`, `unitPrice` (in the product's inventory unit), `availableQuantity`, `leadTimeDays`, `quoteDate`, and optional `validUntil`. Supplier and product references are checked in the authenticated shop and protected by composite tenant foreign keys.
+- Quotes past `validUntil` are stale; without an explicit expiry, quotes older than seven days are stale. CAPI considers only current quotes from active suppliers with positive availability. It selects for stock coverage and lead-time risk, then quoted cost; it caps recommendations to quoted availability.
+- Supplier reliability is shown only after five terminal purchase outcomes and measures fully received orders against fully received, partially received, and cancelled orders. Purchase history has no promised/actual delivery timestamps, so this proxy does not claim on-time reliability.
 
 - `GET /api/v1/suppliers` lists the authenticated shop's suppliers. `POST /api/v1/suppliers` creates a shop-scoped supplier from `{"name":"..."}`.
 - `POST /api/v1/purchases` creates a purchase draft with supplier/invoice/payment details, `additionalCharges`, and item lines (`productId`, ordered `quantity`, `unitCost`, line `discountAmount`, and `taxRate`). The server calculates line tax and purchase totals; submitted totals are never trusted.
@@ -78,11 +101,46 @@ All purchase, supplier, and dashboard routes require a bearer token. Shop owners
 
 Purchase creation, draft updates, receipt movements, product cost updates, and purchase state transitions run in database transactions. A received quantity increases stock only after confirmation; each increase is linked to its purchase item through the existing immutable `stock_movements` ledger. All purchase records and aggregations are tenant-scoped. The Flyway V5 migration extends the existing purchase tables rather than creating duplicate purchase entities.
 
-Supplier invoice review in the React client is a local preview/manual review workflow only. No OCR extraction service is connected and selected files are not uploaded or persisted.
+Invoice review uses browser-based Tesseract OCR for PDF/image suggestions. Owners review and correct extracted supplier, invoice number/date, product matches, quantities, unit costs, discounts, and tax rates. Purchase creation is an explicit owner action. The confirmed original is uploaded to an authenticated purchase endpoint, stored outside static content with AES-GCM encryption at rest, and downloadable only within the owning shop. Set `INVOICE_ENCRYPTION_KEY` to base64 for a 32-byte key. Supplier plus normalized invoice number is fingerprinted per shop to reject duplicate invoices; the stored file hash also rejects duplicate file uploads.
+
+## Festival Intelligence
+
+- `GET/POST /api/v1/festivals`, `PUT/DELETE /api/v1/festivals/{id}` provide shop-scoped event management.
+- `GET /api/v1/festivals/overlapping?from=YYYY-MM-DD&to=YYYY-MM-DD` uses inclusive local-date overlap bounds.
+- Festival dates are `LocalDate`, interpreted against the persisted shop IANA timezone for reminders; no timestamp conversion is applied to date-only boundaries.
+- Upcoming events create a deduplicated `FESTIVAL_EVENT` notification. Standard notification read, delete, and clear-read endpoints apply.
+- This general calendar endpoint does not send a blanket multiplier into CAPI. Product-specific procurement signals use `/api/v1/festival-events` below.
+
+## Locality Market Prices
+
+- `GET /api/v1/market-prices?commodity=...&marketArea=...&from=...&to=...` returns shop-scoped price history, prior-observation deltas, source timestamps, and stale flags.
+- `GET /api/v1/market-prices/locations?commodity=...` discovers distinct markets with observations recorded for the authenticated shop. Locations sort by same locality, city, then state where the recorded area matches shop profile text; market coordinates are not available, so this is a locality match rather than a distance radius.
+- `POST /api/v1/market-prices` creates a manual observation; `POST /api/v1/market-prices/import` accepts CSV columns `commodity,market_area,market_name,price,unit,price_date,source`.
+- `POST /api/v1/market-prices/sync-agmarknet?state=...&district=...&commodity=...` fetches Government of India OGD AGMARKNET records when `DATA_GOV_IN_API_KEY` is configured.
+- `GET /api/v1/market-prices/providers` reports per-source configuration, most recent attempt/success, next scheduled attempt estimate, latest observation date, and safe diagnostics. `Open Food Facts Metadata` is explicitly metadata-only and is never reported as a price feed.
+- Market-price responses preserve source price/unit and add `normalizedPrice`, `normalizedUnit`, conversion factor/rule version, source record ID, price definition, state, and currency. Supported rate conversions are quintal/kg/g to INR per kg and litre/ml to INR per litre. Pack and piece observations remain unnormalized unless an explicit future validated rule is added.
+- Secondary and packaged feed URLs must return a JSON object with a `records` array. Each record must provide `commodity`, `market_area`, `market_name`, `price`, `unit`, and `price_date`; optional fields include `source`, `source_record_id`, `price_definition`, `currency`, `state`, `min_price`, `max_price`, `arrival_quantity`, `arrival_unit`, `brand`, and `pack_size`. Missing price dates/units/market identity are rejected instead of being guessed. Currency defaults to INR only for configured Indian feeds; explicitly non-INR observations are retained without INR normalization.
+- Imported festival responses include the provider's original date range, revision, regional name, scope, tentative flag, and date status. Imported product links remain suggestions requiring owner review. An owner date correction is retained if a later provider refresh disagrees, with the latest source range preserved separately and the conflict exposed in `dateStatus` / `calendarDateNotes`.
+- CAPI looks up market prices by the product's mapped `marketCommodity`; products without a mapping retain the product-name lookup fallback. It prefers the configured shop locality, then the best matching recorded locality, and reports the chosen area plus a fallback reason in its AI context. Market records without a comparable unit or older than seven days are flagged stale and excluded from the active market-price input.
+- Product-to-commodity mappings and market observations are shop-scoped. Nearby-market discovery reflects observations already recorded for that shop; it does not imply that every regional market is covered by the upstream source.
+- `POST /api/v1/shop-profile/detect-location` is an explicit address lookup through the configured geocoder. Coordinates are cached on the shop and locality can be corrected in settings.
 
 ## AI & Procurement Intelligence (CAPI)
 
 All AI endpoints below require an authenticated Bearer token. The authenticated shop scope is obtained directly from `ShopOwnerPrincipal`. Client-supplied shop IDs are never accepted or used.
+
+### Festival event calendar
+
+- `GET /api/v1/festival-events` lists configured event occurrences for the authenticated shop.
+- `POST /api/v1/festival-events` creates an occurrence with `eventName`, `startDate`, `endDate`, optional `state` and `city`, and up to 100 shop-owned `productIds`.
+- `PUT /api/v1/festival-events/{eventId}` updates an occurrence; `DELETE` removes it and its product associations.
+- Dates are explicit owner-entered local calendar dates. The service does not infer lunar festival dates or add a default calendar.
+- Sales instants are mapped to India Standard Time (`Asia/Kolkata`) when applying event and comparison date boundaries.
+- `GET /api/v1/festival-events/{eventId}/analysis` compares associated product sales during matching earlier occurrences (same event name, state and city) with sales in the 28 days before each occurrence. It requires at least two comparable occurrences and a positive normal-period baseline for product-level estimates. Missing evidence returns null estimates and `INSUFFICIENT_HISTORY`.
+- Suggested additional quantity is the historical incremental event-period quantity only. It is not a purchase order quantity and does not account for current inventory, open orders, supplier lead time, budget, or expiry.
+- Creating or editing a future occurrence generates a deduplicated `FESTIVAL_DEMAND` notification for products with sufficient history and observed increases.
+- At least one product ID is required for a product-scoped occurrence. The React Festivals workspace requires owners to select products and displays each selected product's historical signal. An unassociated legacy calendar event is never treated as an all-products multiplier.
+- The procurement endpoint passes a historical event factor to the AI service only for an upcoming configured event with sufficient sales evidence for an associated product. The factor adjusts demand only for that product and the event dates inside the forecast/lead-time window; low-confidence event history keeps recommendation confidence low.
 
 ### GET /api/v1/ai/status
 Checks analytical service health and supported capabilities.
@@ -176,6 +234,7 @@ Generates context-aware replenishment suggestions across the authenticated shop'
   }
   ```
 - Accounts for available purchasing budget and marks constrained quantities with `recommendation_type="budget_constrained"`.
+- When configured event history is available, the service applies the observed event uplift for overlapping event days and explains the event signal. It does not apply event adjustments when general sales history is insufficient for the forecast.
 
 ## Errors
 

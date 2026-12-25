@@ -12,5 +12,6 @@ def health() -> dict[str, object]:
             "inventory-insights",
             "demand-forecast",
             "procurement-recommendations",
+            "market-intelligence",
         ],
     }

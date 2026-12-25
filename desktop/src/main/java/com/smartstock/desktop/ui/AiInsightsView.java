@@ -187,7 +187,7 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
         inFlightInventory = inventoryFuture;
         inFlightProducts = productsFuture;
 
-        statusFuture.thenAccept(result -> {
+        CompletableFuture<Void> statusResult = statusFuture.thenAccept(result -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (!closed) {
@@ -195,8 +195,17 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     }
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        status.setText("AI service unavailable");
+                    }
+                });
+            }
+            return null;
         });
-        inventoryFuture.thenAccept(result -> {
+        CompletableFuture<Void> inventoryResult = inventoryFuture.thenAccept(result -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (!closed) {
@@ -204,8 +213,19 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     }
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        inventoryCards.getChildren().setAll(errorCard(
+                                "Inventory insights unavailable",
+                                "The backend could not complete the inventory analysis."));
+                    }
+                });
+            }
+            return null;
         });
-        productsFuture.thenAccept(products -> {
+        CompletableFuture<Void> productsResult = productsFuture.thenAccept(products -> {
             if (!closed) {
                 Platform.runLater(() -> {
                     if (closed) {
@@ -220,41 +240,34 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                     renderForecastAndRecommendations();
                 });
             }
+        }).exceptionally(error -> {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        productChoice.getItems().clear();
+                        forecastCard.getChildren().setAll(errorCard(
+                                "Forecast unavailable",
+                                "The product list could not be loaded. Refresh after the backend responds."));
+                        recommendationCards.getChildren().setAll(errorCard(
+                                "Recommendations unavailable",
+                                "The product list could not be loaded. Refresh after the backend responds."));
+                    }
+                });
+            }
+            return null;
         });
 
-        CompletableFuture.allOf(statusFuture, inventoryFuture, productsFuture)
+        CompletableFuture.allOf(statusResult, inventoryResult, productsResult)
                 .thenRun(() -> {
                     if (!closed) {
                         Platform.runLater(() -> {
                             if (!closed) {
-                                message.setText(
-                                        "Analysis refreshed. Results use verified inventory and sales records.");
+                                message.setText("Analysis loaded. A section may be unavailable; refresh to retry.");
+                                message.getStyleClass().remove("inventory-status-error");
+                                message.getStyleClass().add("inventory-status-neutral");
                             }
                         });
                     }
-                })
-                .exceptionally(error -> {
-                    if (!closed) {
-                        Platform.runLater(() -> {
-                            if (closed) {
-                                return;
-                            }
-                            status.setText("AI service unavailable");
-                            message.setText("The AI service could not be reached. Core SmartStock features remain available.");
-                            message.getStyleClass().remove("inventory-status-neutral");
-                            message.getStyleClass().add("inventory-status-error");
-                            inventoryCards.getChildren().setAll(errorCard(
-                                    "Inventory insights unavailable",
-                                    "The Java backend could not obtain an AI response."));
-                            forecastCard.getChildren().setAll(errorCard(
-                                    "Forecast unavailable",
-                                    "Start the FastAPI service and refresh."));
-                            recommendationCards.getChildren().setAll(errorCard(
-                                    "Recommendations unavailable",
-                                    "The Python analytical service did not respond."));
-                        });
-                    }
-                    return null;
                 });
     }
 
@@ -301,6 +314,7 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                             detailLabel("Predicted total", decimal(response.predictedTotalQuantity())),
                             detailLabel("Confidence", response.confidence()),
                             detailLabel("Data sufficiency", response.dataSufficiency()),
+                            detailLabel("Accuracy status", response.accuracyStatus()),
                             detailLabel("Uncertainty", response.uncertainty()),
                             detailLabel("Explanation", response.reason()));
                 });
@@ -371,13 +385,22 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                         + response.lowStockCount() + " low stock · "
                         + response.outOfStockCount() + " out of stock"));
         for (AiDtos.InventoryRisk risk : response.risks()) {
-            if (!"healthy".equals(risk.riskType())) {
+            if (!"healthy".equals(risk.riskType())
+                    || (risk.actionableAlerts() != null && !risk.actionableAlerts().isEmpty())
+                    || (risk.movementStatus() != null && !"steady".equals(risk.movementStatus())
+                            && !"unknown".equals(risk.movementStatus()))) {
                 inventoryCards.getChildren().add(summaryCard(
                         risk.productName() + " — " + risk.riskType().replace('_', ' '),
                         "Stock " + decimal(risk.currentStock())
                                 + " " + risk.unit()
                                 + " · Threshold " + decimal(risk.lowStockThreshold())
+                                + (risk.stockCoverageDays() == null ? "" : " · Coverage " + decimal(risk.stockCoverageDays()) + " days")
+                                + (risk.predictedStockoutDate() == null ? "" : " · Possible stockout " + risk.predictedStockoutDate())
+                                + (risk.movementStatus() == null ? "" : " · Movement " + risk.movementStatus().replace('_', ' '))
+                                + (risk.excessQuantity() == null || risk.excessQuantity().signum() <= 0 ? "" : " · Excess " + decimal(risk.excessQuantity()))
+                                + (risk.estimatedWastageCost() == null ? "" : " · Potential wastage cost " + decimal(risk.estimatedWastageCost()))
                                 + ". " + risk.reason()
+                                + (risk.actionableAlerts() == null || risk.actionableAlerts().isEmpty() ? "" : " Actions: " + String.join(" ", risk.actionableAlerts()))
                                 + " Confidence: " + risk.confidence()
                                 + "; data: " + risk.dataSufficiency()));
             }
@@ -403,8 +426,20 @@ public final class AiInsightsView extends BorderPane implements DesktopScreen {
                         recommendation.forecastDemand() == null
                                 ? "Unavailable"
                                 : decimal(recommendation.forecastDemand())),
+                detailLabel("Expected procurement cost", recommendation.expectedCost() == null ? "Unavailable" : decimal(recommendation.expectedCost())),
+                detailLabel("Stock coverage", recommendation.stockCoverageDays() == null ? "Unavailable" : decimal(recommendation.stockCoverageDays()) + " days"),
+                detailLabel("CAPI objective", recommendation.capiObjectiveValue() == null ? "Unavailable" : decimal(recommendation.capiObjectiveValue())),
+                detailLabel("Market reference", recommendation.suggestedMarket() == null ? "Shop purchase cost" : recommendation.suggestedMarket()),
+                detailLabel("Market locality fallback", recommendation.marketAreaFallbackReason() == null
+                        ? "No locality fallback used" : recommendation.marketAreaFallbackReason()),
                 detailLabel("Confidence", recommendation.confidence()),
                 detailLabel("Data sufficiency", recommendation.dataSufficiency()),
+                detailLabel("Forecast model", recommendation.forecastModel() == null
+                        ? recommendation.modelOrRule() : recommendation.forecastModel()),
+                detailLabel("Validation WAPE", recommendation.forecastValidationWape() == null
+                        ? "Unavailable" : decimal(recommendation.forecastValidationWape())),
+                detailLabel("Validation bias", recommendation.forecastValidationBias() == null
+                        ? "Unavailable" : decimal(recommendation.forecastValidationBias())),
                 detailLabel("Rule", recommendation.modelOrRule()),
                 detailLabel("Explanation", recommendation.reason()));
         return card;

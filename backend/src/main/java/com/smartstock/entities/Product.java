@@ -44,6 +44,10 @@ public class Product {
     @Column(name = "category", length = 100)
     private String category;
 
+    @jakarta.validation.constraints.Size(max = 150)
+    @Column(name = "market_commodity", length = 150)
+    private String marketCommodity;
+
     @NotBlank
     @Size(max = 32)
     @Column(name = "unit", nullable = false, length = 32)
@@ -147,6 +151,10 @@ public class Product {
     public String getCategory() {
         return category;
     }
+
+    public String getMarketCommodity() { return marketCommodity; }
+
+    public void mapMarketCommodity(String marketCommodity) { this.marketCommodity = marketCommodity; }
 
     public String getUnit() {
         return unit;

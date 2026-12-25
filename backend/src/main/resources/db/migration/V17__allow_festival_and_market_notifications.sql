@@ -1,0 +1,8 @@
+ALTER TABLE notifications
+    DROP CHECK chk_notifications_type;
+
+ALTER TABLE notifications
+    ADD CONSTRAINT chk_notifications_type CHECK (notification_type IN
+        ('LOW_STOCK','OUT_OF_STOCK','EXPIRY_WARNING','PURCHASE_CREATED','PURCHASE_STATUS',
+         'SUPPLIER_ALERT','STOCK_ADJUSTMENT','AI_RECOMMENDATION','FESTIVAL_EVENT',
+         'FESTIVAL_DEMAND','MARKET_PRICE_ALERT','SYSTEM'));

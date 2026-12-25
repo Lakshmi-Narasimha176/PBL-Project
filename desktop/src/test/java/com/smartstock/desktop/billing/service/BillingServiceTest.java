@@ -1,6 +1,5 @@
 package com.smartstock.desktop.billing.service;
 
-import com.smartstock.desktop.billing.data.MockProductRepository;
 import com.smartstock.desktop.billing.model.BillingTotals;
 import com.smartstock.desktop.billing.model.Invoice;
 import com.smartstock.desktop.billing.model.PaymentMethod;
@@ -15,14 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class BillingServiceTest {
     private final BillingService billingService = new BillingService();
-
-    @Test
-    void mockRepositoryProvidesAtLeastTwentyProductsWithDifferentTaxRates() {
-        var products = new MockProductRepository().findAll();
-
-        assertEquals(24, products.size());
-        assertEquals(4, products.stream().map(Product::taxRatePercent).distinct().count());
-    }
 
     @Test
     void addingAndUpdatingProductsKeepsOneCartLineAndHonorsStock() {

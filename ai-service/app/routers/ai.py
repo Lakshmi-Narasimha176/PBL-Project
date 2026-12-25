@@ -1,10 +1,12 @@
-from fastapi import APIRouter
-
+from fastapi import APIRouter, Depends
+from app.auth import require_internal_token
 from app.schemas.ai import (
     DemandForecastRequest,
     DemandForecastResponse,
     InventoryInsightsRequest,
     InventoryInsightsResponse,
+    MarketIntelligenceRequest,
+    MarketIntelligenceResponse,
     ProcurementRecommendationsRequest,
     ProcurementRecommendationsResponse,
 )
@@ -13,8 +15,9 @@ from app.services.ai_service import (
     inventory_insights,
     procurement_recommendations,
 )
+from app.services.market_intelligence import analyze_market_intelligence
 
-router = APIRouter(prefix="/ai", tags=["ai"])
+router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_internal_token)])
 
 
 @router.get("/status")
@@ -25,6 +28,7 @@ def ai_status() -> dict[str, object]:
             "inventory-insights",
             "demand-forecast",
             "procurement-recommendations",
+            "market-intelligence",
         ],
     }
 
@@ -46,3 +50,8 @@ def get_procurement_recommendations(
     return ProcurementRecommendationsResponse(
         **procurement_recommendations(request, request.observations)
     )
+
+
+@router.post("/market-intelligence", response_model=MarketIntelligenceResponse)
+def get_market_intelligence(request: MarketIntelligenceRequest) -> MarketIntelligenceResponse:
+    return MarketIntelligenceResponse(**analyze_market_intelligence(request))

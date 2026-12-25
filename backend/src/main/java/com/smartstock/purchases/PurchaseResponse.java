@@ -25,7 +25,8 @@ public record PurchaseResponse(
         BigDecimal totalAmount,
         List<Item> items,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        boolean invoiceDocumentAttached) {
 
     public record Item(
             Long id,
@@ -42,7 +43,7 @@ public record PurchaseResponse(
             BigDecimal taxRate,
             BigDecimal taxAmount,
             BigDecimal lineTotal,
-            List<StockReference> stockMovements) {
+            List<StockReference> stockMovements, String suggestedBatchNumber, LocalDate suggestedExpiryDate) {
     }
 
     public record StockReference(Long movementId, BigDecimal quantityAdded, Instant recordedAt) {

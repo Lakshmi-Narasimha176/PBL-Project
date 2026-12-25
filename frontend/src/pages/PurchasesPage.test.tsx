@@ -35,6 +35,7 @@ const draft: Purchase = {
   taxAmount: 0,
   additionalCharges: 0,
   totalAmount: 10,
+  invoiceDocumentAttached: false,
   items: [{
     id: 7,
     productId: 3,

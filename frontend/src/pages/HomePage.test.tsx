@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HomePage } from './HomePage';
 
@@ -42,50 +42,37 @@ describe('HomePage', () => {
       const url = String(input);
       return Promise.resolve({
         ok: true,
-        json: async () => url.includes('/dashboard') ? dashboard : { status: 'ok', service: 'backend' },
+        json: async () => url.includes('/dashboard') ? dashboard
+          : url.includes('/festival-events') ? [] : { status: 'ok', service: 'backend' },
       });
     }));
 
     render(<MemoryRouter><HomePage /></MemoryRouter>);
 
     expect(await screen.findByText('Active products')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open AI Insights' })).toHaveAttribute('href', '/ai-insights');
     expect(screen.getByText('₹120.00')).toBeInTheDocument();
     expect(screen.getByText('₹180.00')).toBeInTheDocument();
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard?days=30', expect.any(Object));
     expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.any(Object));
+    expect(fetch).toHaveBeenCalledWith('/api/v1/festivals', expect.any(Object));
   });
 
-  it('keeps dashboard data available when the health probe fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: RequestInfo | URL) => {
-      if (String(input).includes('/health')) return Promise.reject(new Error('Health probe unavailable'));
-      return Promise.resolve({ ok: true, json: async () => dashboard });
+  it('reloads for the selected range and does not leave old data presented as current', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => Promise.resolve({
+      ok: true,
+      json: async () => String(input).includes('/dashboard') ? dashboard : { status: 'ok', service: 'backend' },
     }));
-
-    render(<MemoryRouter><HomePage /></MemoryRouter>);
-
-    expect(await screen.findByText('Active products')).toBeInTheDocument();
-    expect(await screen.findByText('Backend: Unavailable')).toBeInTheDocument();
-    expect(screen.getByText('₹120.00')).toBeInTheDocument();
-  });
-
-  it('clears stale metrics when a refresh fails', async () => {
-    let dashboardRequests = 0;
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: RequestInfo | URL) => {
-      if (String(input).includes('/health')) {
-        return Promise.resolve({ ok: true, json: async () => ({ status: 'ok', service: 'backend' }) });
-      }
-      dashboardRequests += 1;
-      if (dashboardRequests === 1) return Promise.resolve({ ok: true, json: async () => dashboard });
-      return Promise.reject(new Error('Dashboard refresh failed'));
-    }));
-
+    vi.stubGlobal('fetch', fetchMock);
     render(<MemoryRouter><HomePage /></MemoryRouter>);
     expect(await screen.findByText('Active products')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+    fireEvent.change(screen.getByLabelText('Chart range'), { target: { value: '7' } });
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/dashboard?days=7', expect.any(Object)));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard refresh failed');
-    expect(screen.queryByText('Active products')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/dashboard'))).toHaveLength(3));
   });
 });

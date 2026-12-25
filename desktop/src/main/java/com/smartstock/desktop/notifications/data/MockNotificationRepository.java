@@ -97,7 +97,12 @@ public final class MockNotificationRepository {
                         "A simulated recommendation suggests reviewing buffer stock for red lentils; no live analysis was performed.",
                         NotificationCategory.AI_RECOMMENDATION, now.minusDays(4),
                         NotificationSeverity.INFORMATION, "Red Lentils 1 kg · SKU PUL-006", 16, null,
-                        "Compare the illustrative suggestion with your own demand and supplier lead-time information.", true)
+                        "Compare the illustrative suggestion with your own demand and supplier lead-time information.", true),
+                new Notification("demo-013", "Festival approaching: review expected demand.",
+                        "An illustrative local festival event starts in seven days.",
+                        NotificationCategory.FESTIVAL_EVENT, now.minusDays(1), NotificationSeverity.WARNING,
+                        "Festival calendar · Sample event", null, today.plusDays(7),
+                        "Review upcoming festival demand and adjust stock or procurement if needed.", false)
         );
     }
 }

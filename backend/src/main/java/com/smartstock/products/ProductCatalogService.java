@@ -127,6 +127,17 @@ public class ProductCatalogService {
                 principal.shopId(), productId));
     }
 
+    @Transactional
+    public ProductResponse mapMarketCommodity(ShopOwnerPrincipal principal, Long productId, String commodity) {
+        Product product = productRepository.lockByShopIdAndProductId(principal.shopId(), productId)
+                .orElseThrow(ProductNotFoundException::new);
+        if (commodity != null && commodity.trim().length() > 150)
+            throw new IllegalArgumentException("Market commodity must be at most 150 characters.");
+        product.mapMarketCommodity(commodity == null || commodity.isBlank() ? null : commodity.trim());
+        productRepository.save(product);
+        return toResponse(product, stockMovementRepository.sumQuantityByShopAndProduct(principal.shopId(), productId));
+    }
+
     private Product findProduct(Long shopId, Long productId) {
         return productRepository.findByShop_IdAndId(shopId, productId)
                 .orElseThrow(ProductNotFoundException::new);
@@ -156,6 +167,7 @@ public class ProductCatalogService {
                 product.getName(),
                 product.getSku(),
                 product.getCategory(),
+                product.getMarketCommodity(),
                 product.getUnit(),
                 product.getPurchasePrice(),
                 product.getSellingPrice(),

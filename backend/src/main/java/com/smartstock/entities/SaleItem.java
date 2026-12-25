@@ -52,6 +52,12 @@ public class SaleItem {
     @Column(name = "quantity", nullable = false, precision = 19, scale = 4)
     private BigDecimal quantity;
 
+    @NotNull
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "returned_quantity", nullable = false, precision = 19, scale = 4)
+    private BigDecimal returnedQuantity = BigDecimal.ZERO.setScale(4);
+
     @NotBlank
     @Size(max = 32)
     @Column(name = "unit", nullable = false, length = 32)
@@ -68,6 +74,14 @@ public class SaleItem {
     @Digits(integer = 15, fraction = 4)
     @Column(name = "line_total", nullable = false, precision = 19, scale = 4)
     private BigDecimal lineTotal;
+
+    @DecimalMin("0.0000")
+    @Digits(integer = 15, fraction = 4)
+    @Column(name = "unit_cost_at_sale", precision = 19, scale = 4)
+    private BigDecimal unitCostAtSale;
+
+    @Column(name = "cost_of_goods_sold", precision = 19, scale = 4)
+    private BigDecimal costOfGoodsSold;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "TIMESTAMP(6)")
@@ -89,6 +103,19 @@ public class SaleItem {
             String unit,
             BigDecimal unitPrice,
             BigDecimal lineTotal) {
+        this(shop, sale, product, lineNumber, quantity, unit, unitPrice, lineTotal, null);
+    }
+
+    public SaleItem(
+            Shop shop,
+            Sale sale,
+            Product product,
+            int lineNumber,
+            BigDecimal quantity,
+            String unit,
+            BigDecimal unitPrice,
+            BigDecimal lineTotal,
+            BigDecimal unitCostAtSale) {
         this.shop = shop;
         this.sale = sale;
         this.product = product;
@@ -97,7 +124,12 @@ public class SaleItem {
         this.unit = unit;
         this.unitPrice = unitPrice;
         this.lineTotal = lineTotal;
+        this.unitCostAtSale = unitCostAtSale;
+        this.costOfGoodsSold = unitCostAtSale == null ? null : quantity.multiply(unitCostAtSale)
+                .setScale(4, java.math.RoundingMode.HALF_UP);
     }
+
+    public void setCostOfGoodsSold(BigDecimal value) { this.costOfGoodsSold = value; }
 
     public Long getId() {
         return id;
@@ -123,6 +155,21 @@ public class SaleItem {
         return quantity;
     }
 
+    public BigDecimal getReturnedQuantity() {
+        return returnedQuantity == null ? BigDecimal.ZERO : returnedQuantity;
+    }
+
+    public void addReturnedQuantity(BigDecimal delta) {
+        if (delta == null || delta.signum() <= 0) {
+            throw new IllegalArgumentException("Returned quantity must be positive.");
+        }
+        BigDecimal updated = getReturnedQuantity().add(delta);
+        if (updated.compareTo(quantity) > 0) {
+            throw new IllegalArgumentException("Returned quantity cannot exceed original sold quantity.");
+        }
+        this.returnedQuantity = updated;
+    }
+
     public String getUnit() {
         return unit;
     }
@@ -134,6 +181,11 @@ public class SaleItem {
     public BigDecimal getLineTotal() {
         return lineTotal;
     }
+
+    public BigDecimal getUnitCostAtSale() {
+        return unitCostAtSale;
+    }
+    public BigDecimal getCostOfGoodsSold() { return costOfGoodsSold; }
 
     public Instant getCreatedAt() {
         return createdAt;

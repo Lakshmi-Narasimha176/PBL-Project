@@ -51,6 +51,15 @@ public class ShopNotification {
     }
     public void markRead(Instant at) { if (readAt == null) readAt = at; }
     public void resolve(Instant at) { if (resolvedAt == null) resolvedAt = at; deduplicationKey = null; }
+    public void refresh(String title, String message, String severity) {
+        boolean changed = !java.util.Objects.equals(this.title, title)
+                || !java.util.Objects.equals(this.message, message)
+                || !java.util.Objects.equals(this.severity, severity);
+        this.title = title;
+        this.message = message;
+        this.severity = severity;
+        if (changed) this.readAt = null;
+    }
     public Long getId() { return id; }
     public Shop getShop() { return shop; }
     public String getType() { return type; }

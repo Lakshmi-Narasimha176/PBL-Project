@@ -35,6 +35,11 @@ public final class BillingService {
     public void setQuantity(Product product, BigDecimal quantity) {
         Objects.requireNonNull(product, "Product is required.");
         Objects.requireNonNull(quantity, "Quantity is required.");
+        if (product.sellingPrice().signum() <= 0) {
+            throw new IllegalArgumentException("Confirm a selling price greater than zero before billing this product.");
+        }
+        requireSaleDecimal(product.sellingPrice(), "Selling price");
+        requireSaleDecimal(quantity, "Quantity");
         if (quantity.signum() <= 0) {
             throw new IllegalArgumentException("Quantity must be greater than zero.");
         }
@@ -224,8 +229,44 @@ public final class BillingService {
                 invoiceItems, subtotal, totalDiscount, taxableAmount, tax, grandTotal, taxByRate);
     }
 
+    /** Computes the flat discount and tax shape accepted by the persisted sales API. */
+    public BillingTotals summarizeSale(BigDecimal discountRatePercent, BigDecimal taxRatePercent) {
+        Objects.requireNonNull(discountRatePercent, "Discount is required.");
+        Objects.requireNonNull(taxRatePercent, "Tax rate is required.");
+        if (discountRatePercent.signum() < 0 || discountRatePercent.compareTo(ONE_HUNDRED) > 0) {
+            throw new IllegalArgumentException("Bill discount must be between 0% and 100%.");
+        }
+        if (taxRatePercent.signum() < 0 || taxRatePercent.compareTo(ONE_HUNDRED) > 0) {
+            throw new IllegalArgumentException("Tax rate must be between 0% and 100%.");
+        }
+        requireSaleDecimal(taxRatePercent, "Tax rate");
+        if (items.isEmpty()) throw new IllegalStateException("Add at least one product before calculating a bill.");
+        List<CartItem> cart = cartItems();
+        List<InvoiceItem> lines = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (CartItem item : cart) {
+            BigDecimal line = item.product().sellingPrice().multiply(item.quantity()).setScale(4, RoundingMode.HALF_UP);
+            subtotal = subtotal.add(line);
+            lines.add(new InvoiceItem(item.product(), item.quantity(), item.product().sellingPrice(), line,
+                    BigDecimal.ZERO, BigDecimal.ZERO, line, taxRatePercent, BigDecimal.ZERO, line));
+        }
+        subtotal = subtotal.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal discount = subtotal.multiply(discountRatePercent).divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP);
+        BigDecimal taxable = subtotal.subtract(discount);
+        BigDecimal tax = taxable.multiply(taxRatePercent).divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP);
+        BigDecimal total = taxable.add(tax).setScale(4, RoundingMode.HALF_UP);
+        return new BillingTotals(lines, subtotal, discount, taxable, tax, total,
+                Map.of(taxRatePercent, tax));
+    }
+
     private static BigDecimal percent(BigDecimal amount, BigDecimal rate) {
         return money(amount.multiply(rate).divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP));
+    }
+
+    private static void requireSaleDecimal(BigDecimal value, String label) {
+        if (value.scale() > 4 || value.precision() - value.scale() > 15) {
+            throw new IllegalArgumentException(label + " exceeds the precision supported by sales.");
+        }
     }
 
     private static BigDecimal money(BigDecimal amount) {

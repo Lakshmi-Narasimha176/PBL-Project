@@ -13,6 +13,17 @@
     -fx-padding: 29 18 24 18;
 }
 
+.sidebar-navigation-scroll,
+.sidebar-navigation-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.sidebar-navigation-scroll {
+    -fx-background: transparent;
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+
 .brand-mark {
     -fx-alignment: center;
     -fx-background-color: #0c9b73;

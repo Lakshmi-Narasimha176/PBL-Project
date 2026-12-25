@@ -14,15 +14,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class SalesServiceTest {
     @Mock ProductRepository products; @Mock SaleRepository sales; @Mock SaleItemRepository items;
     @Mock StockMovementRepository movements;
+    @Mock InventoryBatchRepository batches;
+    @Mock SaleItemCostAllocationRepository allocations;
     SalesService service;
     Shop shop=new Shop("Store","Address");
-    Product p1=new Product(shop,"Rice","R","kg",new BigDecimal("25"));
+    Product p1=new Product(shop,"Rice","R",null,"kg",new BigDecimal("12.50"),new BigDecimal("25"),BigDecimal.ZERO);
     Product p2=new Product(shop,"Tea","T","box",new BigDecimal("10"));
     ShopOwnerPrincipal owner=new ShopOwnerPrincipal(1L,2L);
     @BeforeEach void init(){service=new SalesService(products,sales,items,movements);}
@@ -33,6 +36,7 @@ class SalesServiceTest {
         product(1L,p1);stock(1L,"8");when(sales.save(any())).thenAnswer(i->i.getArgument(0));when(items.save(any())).thenAnswer(i->i.getArgument(0));
         SaleResponse result=service.create(owner,new SaleRequest(List.of(line(1L,"2","25")),new BigDecimal("5"),new BigDecimal("5"),"CASH"));
         assertEquals(new BigDecimal("50"),result.subtotal()); assertEquals(new BigDecimal("2.2500"),result.taxAmount()); assertEquals(new BigDecimal("47.2500"),result.totalAmount());
+        verify(items).save(argThat(item -> item.getUnitCostAtSale().compareTo(new BigDecimal("12.50")) == 0));
         verify(movements).save(argThat(m->m.getMovementType()==StockMovementType.SALE&&m.getQuantityDelta().compareTo(new BigDecimal("-2"))==0));
     }
     @Test void createsMultiProductSale(){
@@ -83,5 +87,34 @@ class SalesServiceTest {
         assertThrows(InvalidSaleException.class,()->service.create(owner,
                 new SaleRequest(List.of(line(1L,"900000000000000","1")),BigDecimal.ZERO,new BigDecimal("200"),null)));
         verify(sales,never()).save(any());
+    }
+
+    @Test void mixedCostSaleUsesFefoLotsAndPersistsExactAllocations() {
+        InventoryBatch first = new InventoryBatch(shop, p1, 10L, "A", java.time.LocalDate.now().plusDays(3),
+                new BigDecimal("2"), new BigDecimal("8.00"));
+        InventoryBatch second = new InventoryBatch(shop, p1, 11L, "B", java.time.LocalDate.now().plusDays(8),
+                new BigDecimal("3"), new BigDecimal("12.00"));
+        ReflectionTestUtils.setField(first, "id", 101L);
+        ReflectionTestUtils.setField(second, "id", 102L);
+        ReflectionTestUtils.setField(p1, "id", 1L);
+        service = new SalesService(products, sales, items, movements, null, batches, allocations);
+        assertSame(allocations, ReflectionTestUtils.getField(service, "costAllocations"));
+        assertSame(batches, ReflectionTestUtils.getField(service, "batches"));
+        product(1L, p1);
+        when(movements.sumQuantityByShopAndProduct(2L, 1L)).thenReturn(new BigDecimal("5"));
+        when(batches.lockAllByShopIdAndProductId(2L, 1L)).thenReturn(List.of(first, second));
+        when(sales.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(items.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(allocations.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        service.create(owner, new SaleRequest(List.of(line(1L, "4", "25")), BigDecimal.ZERO, BigDecimal.ZERO, null));
+
+        verify(allocations).save(argThat(a -> a.getAllocatedQuantity().compareTo(new BigDecimal("2")) == 0
+                && a.getUnitCost().compareTo(new BigDecimal("8.00")) == 0));
+        verify(allocations).save(argThat(a -> a.getAllocatedQuantity().compareTo(new BigDecimal("2")) == 0
+                && a.getUnitCost().compareTo(new BigDecimal("12.00")) == 0));
+        assertEquals(new BigDecimal("0"), first.getQuantity());
+        assertEquals(new BigDecimal("1"), second.getQuantity());
+        verify(items).save(argThat(i -> i.getCostOfGoodsSold().compareTo(new BigDecimal("40.0000")) == 0));
     }
 }

@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { invoiceOcrProvider } from '../api/invoiceOcr';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   cancelPurchase,
   createSupplier,
+  createProduct,
   getDashboard,
   getProducts,
   getPurchase,
+  getPurchaseInvoiceFile,
   getPurchases,
   getSuppliers,
   orderPurchase,
   receivePurchase,
   savePurchase,
   updatePurchasePayment,
+  uploadPurchaseInvoice,
 } from '../api/client';
 import type {
   Page,
@@ -278,24 +280,29 @@ function PurchaseForm({ products, suppliers, purchase, onSaved, onCreateSupplier
 interface OCRReviewProps {
   products: Product[];
   suppliers: Supplier[];
-  onCreate: (request: PurchaseRequest) => Promise<void>;
+  onCreate: (request: PurchaseRequest, file: File) => Promise<void>;
   onBack: () => void;
 }
 
 function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
+  const [catalogue, setCatalogue] = useState(products);
+  const [newProduct, setNewProduct] = useState<{index:number; name:string; unit:string; sku:string; category:string; price:number} | null>(null);
+  const [creatingProduct, setCreatingProduct] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
-  const [productId, setProductId] = useState('');
-  const [quantity, setQuantity] = useState(1);
-  const [unitCost, setUnitCost] = useState(0);
+  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number; sourceName?:string; sourceUnit?:string; batchNumber?:string; expiryDate?:string}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [ocrLanguages, setOcrLanguages] = useState('eng');
+  const ocrController = useRef<AbortController | null>(null);
   const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    ocrController.current?.abort();
   }, [previewUrl]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -304,8 +311,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       setError('Choose an invoice file to preview first.');
       return;
     }
-    if (!productId) {
-      setError('Match the invoice product to an existing SmartStock product.');
+    if (lines.some((line) => !line.productId)) {
+      setError('Match every invoice line to an existing SmartStock product.');
       return;
     }
     setBusy(true);
@@ -320,8 +327,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         paymentMethod: null,
         notes: `Created from manually reviewed invoice file: ${file.name}`,
         additionalCharges: 0,
-        items: [{ productId: Number(productId), quantity, unitCost, discountAmount: 0, taxRate: 0 }],
-      });
+        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost, discountAmount:line.discountAmount, taxRate:line.taxRate, suggestedBatchNumber:line.batchNumber || undefined, suggestedExpiryDate:line.expiryDate || undefined })),
+      },file);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the purchase draft.');
     } finally {
@@ -329,26 +336,76 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     }
   }
 
-  function selectFile(event: ChangeEvent<HTMLInputElement>) {
-    setFile(event.target.files?.[0] ?? null);
+  async function selectFile(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0] ?? null;
+    ocrController.current?.abort();
+    setFile(selected);
     setError('');
+    setOcrStatus('');
+    if (!selected) return;
+    if (!selected.type.startsWith('image/') && selected.type !== 'application/pdf') {
+      setError('Choose a PDF or image file.');
+      setFile(null);
+      return;
+    }
+    if (selected.size > 20 * 1024 * 1024) {
+      setError('Invoice files must be 20 MB or smaller.');
+      setFile(null);
+      return;
+    }
+    const controller = new AbortController();
+    ocrController.current = controller;
+    setOcrStatus('Reading invoice locally…');
+    try {
+      const { invoiceOcrProvider } = await import('../api/invoiceOcr');
+      const extraction = await invoiceOcrProvider.extract(selected, controller.signal, ocrLanguages);
+      if (controller.signal.aborted) return;
+      if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);
+      if (extraction.invoiceDate) setInvoiceDate(extraction.invoiceDate);
+      if (extraction.supplierName) {
+        const supplier = suppliers.find((item) => item.name.toLowerCase().includes(extraction.supplierName!.toLowerCase())
+          || extraction.supplierName!.toLowerCase().includes(item.name.toLowerCase()));
+        if (supplier) setSupplierId(String(supplier.id));
+      }
+      const extractedLines = extraction.items.map(item => {
+        const normalize = (value:string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu,'');
+        const normalizedName=normalize(item.productName);
+        const matches=catalogue.filter(product=>product.active && normalizedName && (normalize(product.name)===normalizedName || (product.sku && normalize(product.sku)===normalizedName)));
+        return {productId:matches.length===1?String(matches[0].id):'',sourceName:item.productName,sourceUnit:item.unit,batchNumber:item.batchNumber,expiryDate:item.expiryDate,quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,taxRate:item.taxRate??0};
+      });
+      if(extractedLines.length) setLines(extractedLines);
+      const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
+        .filter(Boolean).length + extraction.items.length;
+      setOcrStatus(fields ? `Read suggestions from ${extraction.items.length} item line(s). Verify every field before saving.`
+        : 'No fields could be read reliably. Enter invoice details manually.');
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setOcrStatus('');
+        setError(reason instanceof Error ? `Could not read this invoice: ${reason.message}` : 'Could not read this invoice. Enter details manually.');
+      }
+    }
   }
 
   return (
     <section className="workspace">
       <div className="page-heading"><div><p className="eyebrow">Invoice preparation</p><h1>Review invoice</h1>
-        <p className="intro">OCR is not connected. No information is extracted automatically; enter and verify invoice details manually.</p></div>
+        <p className="intro">Read invoice suggestions locally, then verify every field before creating a draft.</p></div>
         <button className="button button-secondary" type="button" onClick={onBack}>Back to history</button>
       </div>
       <div className="notice notice-info">
-        The selected file is previewed locally in this browser only and is not uploaded or stored.
-        {invoiceOcrProvider ? ' The configured OCR provider can supply suggestions for review.' : ' No OCR provider is configured; all fields below must be entered and checked manually.'}
+        The invoice is read in this browser. The file is uploaded and stored only when you create the draft. OCR suggestions can be incomplete or incorrect; verify all details against the original.
       </div>
       <div className="ocr-grid">
         <section className="panel">
           <h2>Invoice document</h2>
-          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={selectFile} /></label>
+          <label>Document language<select value={ocrLanguages} onChange={event=>setOcrLanguages(event.target.value)}>
+            <option value="eng">English</option><option value="eng+hin">English and Hindi</option>
+            <option value="eng+tam">English and Tamil</option><option value="eng+tel">English and Telugu</option>
+            <option value="eng+kan">English and Kannada</option><option value="eng+mar">English and Marathi</option>
+          </select></label>
+          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
+          {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
           {file && previewUrl && file.type.startsWith('image/') && <img className="invoice-preview" src={previewUrl} alt="Selected invoice preview" />}
           {file && file.type === 'application/pdf' && <object className="invoice-preview pdf-preview" data={previewUrl} type="application/pdf" aria-label="Selected PDF invoice preview">
             <a href={previewUrl} target="_blank" rel="noreferrer">Open invoice PDF in a new tab</a>
@@ -361,21 +418,37 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           </select></label>
           <label>Invoice number<input maxLength={100} value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} /></label>
           <label>Invoice date<input type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} /></label>
-          <label>Match product<select value={productId} onChange={(event) => {
-            setProductId(event.target.value);
-            const product = products.find((item) => item.id === Number(event.target.value));
-            if (product?.purchasePrice != null) setUnitCost(product.purchasePrice);
-          }}>
-            <option value="">Choose existing product</option>{products.map((product) =>
-              <option key={product.id} value={product.id}>{productLabel(product)}</option>)}
-          </select></label>
-          <div className="form-grid">
-            <label>Quantity<input required type="number" min="0.0001" step="0.0001" value={quantity}
-              onChange={(event) => setQuantity(Number(event.target.value))} /></label>
-            <label>Unit cost<input required type="number" min="0" step="0.0001" value={unitCost}
-              onChange={(event) => setUnitCost(Number(event.target.value))} /></label>
-          </div>
-          <p className="field-hint">Calculated line total: {money(round4(quantity * unitCost))}. Review details before creating a draft.</p>
+          <h3>Invoice lines</h3>
+          {lines.map((line,index)=><div className="panel stack-form" key={index}><div className="section-heading"><h4>Line {index+1}</h4>{lines.length>1&&<button type="button" className="text-button" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
+            {line.sourceName && <p className="field-hint">Invoice description: {line.sourceName}</p>}
+            <div className="form-grid">
+              <label>Suggested lot<input value={line.batchNumber??''} maxLength={100} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,batchNumber:event.target.value}:item))}/></label>
+              <label>Suggested expiry<input type="date" value={line.expiryDate??''} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,expiryDate:event.target.value}:item))}/></label>
+            </div>
+            <label>Match product<select required value={line.productId} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,productId:event.target.value}:item))}><option value="">Choose existing product</option>{catalogue.filter(product=>product.active).map(product=><option key={product.id} value={product.id}>{productLabel(product)}</option>)}</select></label>
+            {!line.productId && <button type="button" className="button button-secondary" onClick={()=>setNewProduct({index,name:line.sourceName??'',unit:line.sourceUnit??'each',sku:'',category:'',price:line.unitCost})}>Propose new product</button>}
+            <div className="form-grid"><label>Quantity<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(event.target.value)}:item))}/></label><label>Unit cost<input required type="number" min="0" step="0.0001" value={line.unitCost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unitCost:Number(event.target.value)}:item))}/></label><label>Discount<input type="number" min="0" step="0.0001" value={line.discountAmount} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,discountAmount:Number(event.target.value)}:item))}/></label><label>Tax rate (%)<input type="number" min="0" step="0.01" value={line.taxRate} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,taxRate:Number(event.target.value)}:item))}/></label></div>
+            <p className="field-hint">Calculated line total: {money(round4(line.quantity*line.unitCost-line.discountAmount+(line.quantity*line.unitCost-line.discountAmount)*line.taxRate/100))}</p></div>)}
+          <button type="button" className="button button-secondary" onClick={()=>setLines(current=>[...current,{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}])}>Add invoice line</button>
+          {newProduct && <fieldset className="stack-form"><legend>Review new catalogue product</legend>
+            <label>Name<input value={newProduct.name} onChange={e=>setNewProduct({...newProduct,name:e.target.value})}/></label>
+            <label>Unit<input value={newProduct.unit} onChange={e=>setNewProduct({...newProduct,unit:e.target.value})}/></label>
+            <label>SKU (optional)<input value={newProduct.sku} onChange={e=>setNewProduct({...newProduct,sku:e.target.value})}/></label>
+            <label>Category (optional)<input value={newProduct.category} onChange={e=>setNewProduct({...newProduct,category:e.target.value})}/></label>
+            <label>Purchase price<input type="number" min="0" step="0.0001" value={newProduct.price} onChange={e=>setNewProduct({...newProduct,price:Number(e.target.value)})}/></label>
+            <p>Creates a catalogue record with zero opening stock. Receive the purchase to add stock.</p>
+            <button type="button" disabled={creatingProduct || !newProduct.name.trim() || !newProduct.unit.trim() || newProduct.price<0} onClick={async()=>{
+              setCreatingProduct(true); setError('');
+              try {
+                const created=await createProduct({name:newProduct.name.trim(),unit:newProduct.unit.trim(),sku:newProduct.sku.trim()||null,category:newProduct.category.trim()||null,purchasePrice:newProduct.price,sellingPrice:null,lowStockThreshold:0,openingStock:0});
+                setCatalogue(current=>[...current,created]);
+                setLines(current=>current.map((line,i)=>i===newProduct.index?{...line,productId:String(created.id)}:line));
+                setNewProduct(null);
+              } catch(reason) { setError(reason instanceof Error?reason.message:'Could not create product.'); }
+              finally { setCreatingProduct(false); }
+            }}>Create product</button>
+            <button type="button" disabled={creatingProduct} onClick={()=>setNewProduct(null)}>Cancel</button>
+          </fieldset>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Creating draft…' : 'Confirm details and create draft'}</button>
         </form>
@@ -387,6 +460,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
 export function PurchasesPage() {
   const navigate = useNavigate();
   const { purchaseId } = useParams();
+  const [searchParams] = useSearchParams();
   const [purchase, setPurchase] = useState<Purchase | null>(null);
   const [page, setPage] = useState<Page<PurchaseSummary> | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -403,7 +477,7 @@ export function PurchasesPage() {
   const [editingDraft, setEditingDraft] = useState(false);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState('');
+  const [paymentStatus, setPaymentStatus] = useState(searchParams.get('paymentStatus') ?? '');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
@@ -496,8 +570,10 @@ export function PurchasesPage() {
     setRefresh((value) => value + 1);
   }
 
-  async function createFromReview(request: PurchaseRequest) {
+  async function createFromReview(request: PurchaseRequest, file: File) {
     const result = await savePurchase(request);
+    try { await uploadPurchaseInvoice(result.id,file); }
+    catch(error) { setFeedback(`Purchase #${result.id} was created, but invoice storage failed: ${error instanceof Error?error.message:'upload failed'}`); setView('history'); navigate(`/purchases/${result.id}`); setRefresh(value=>value+1); throw error; }
     showPurchase(result);
   }
 
@@ -518,6 +594,12 @@ export function PurchasesPage() {
     }
   }
 
+  async function downloadInvoice() {
+    if(!purchase)return;setError('');
+    try{const blob=await getPurchaseInvoiceFile(purchase.id);const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`purchase-${purchase.id}-invoice`;anchor.click();URL.revokeObjectURL(url);}
+    catch(reason){setError(reason instanceof Error?reason.message:'Invoice file could not be downloaded.');}
+  }
+
   async function savePayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!purchase) return;
@@ -534,8 +616,8 @@ export function PurchasesPage() {
       () => receivePurchase(purchase.id, purchase.items.map((item) => ({
         purchaseItemId: item.id,
         receivedQuantity: Number(receiveTargets[item.id] ?? item.receivedQuantity),
-        batchNumber: receiveBatchNumbers[item.id] || undefined,
-        expiryDate: receiveExpiryDates[item.id] || undefined,
+        batchNumber: (receiveBatchNumbers[item.id] ?? item.suggestedBatchNumber) || undefined,
+        expiryDate: (receiveExpiryDates[item.id] ?? item.suggestedExpiryDate) || undefined,
       }))),
       (result) => `Receipt saved. Purchase status: ${result.status.toLowerCase().replaceAll('_', ' ')}.`,
     );
@@ -569,7 +651,7 @@ export function PurchasesPage() {
         </div>
         <div className="content-grid">
           <section className="panel">
-            <div className="section-heading"><h2>Purchase information</h2></div>
+            <div className="section-heading"><h2>Purchase information</h2>{purchase.invoiceDocumentAttached&&<button type="button" className="button button-secondary" onClick={()=>void downloadInvoice()}>Download invoice file</button>}</div>
             <dl className="detail-list">
               <div><dt>Supplier</dt><dd>{purchase.supplierName ?? '—'}</dd></div>
               <div><dt>Purchase ID</dt><dd>#{purchase.id}</dd></div>
@@ -612,8 +694,10 @@ export function PurchasesPage() {
         <div className="content-grid">
           <section className="panel">
             <div className="section-heading"><div><h2>Receive stock</h2><p>Enter cumulative received quantity for each line. Repeating the same values will not add stock twice.</p></div></div>
-            {purchase.status === 'RECEIVED' || purchase.status === 'CANCELLED' ? (
-              <p className="empty-state">This purchase cannot receive more stock.</p>
+            {purchase.status !== 'ORDERED' && purchase.status !== 'PARTIALLY_RECEIVED' ? (
+              <p className="empty-state">{purchase.status === 'DRAFT'
+                ? 'Mark this purchase as ordered before receiving stock.'
+                : 'This purchase cannot receive more stock.'}</p>
             ) : (
               <form className="stack-form" onSubmit={receiveStock}>
                 {purchase.items.map((item) => <label key={item.id}>
@@ -622,10 +706,10 @@ export function PurchasesPage() {
                     value={receiveTargets[item.id] ?? item.receivedQuantity}
                     onChange={(event) => setReceiveTargets({ ...receiveTargets, [item.id]: Number(event.target.value) })} />
                   <input type="text" maxLength={100} placeholder="Batch number (optional)"
-                    value={receiveBatchNumbers[item.id] ?? ''}
+                    value={receiveBatchNumbers[item.id] ?? item.suggestedBatchNumber ?? ''}
                     onChange={(event) => setReceiveBatchNumbers({ ...receiveBatchNumbers, [item.id]: event.target.value })} />
                   <input type="date" aria-label={`Expiry date for ${item.productName}`}
-                    value={receiveExpiryDates[item.id] ?? ''}
+                    value={receiveExpiryDates[item.id] ?? item.suggestedExpiryDate ?? ''}
                     onChange={(event) => setReceiveExpiryDates({ ...receiveExpiryDates, [item.id]: event.target.value })} />
                 </label>)}
                 <button className="button button-primary" type="submit" disabled={actionBusy}>Confirm received quantities</button>

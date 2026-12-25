@@ -10,7 +10,7 @@ Today, 7 days, 30 days, and 90 days use inclusive calendar dates ending on the d
 
 - **Net sales**: for each completed mock sales line, selling price × (units sold − returned units), less the line discount scaled to the units retained. Returned units and discounts therefore reduce recognized revenue.
 - **Total purchases**: purchase transaction quantity × unit purchase cost during the selected range. This represents purchase expenditure and is **not** used as COGS.
-- **Cost of goods sold (COGS)**: product purchase cost × net units sold (units sold − returned units) in the selected range.
+- **Cost of goods sold (COGS)**: backend reports use the sale-line cost snapshot, calculated from the exact received lots consumed. The standalone mock dashboard continues to use its synthetic product purchase cost × net units sold (units sold − returned units).
 - **Gross profit**: net sales revenue − COGS. It excludes operating expenses and other overhead.
 - **Gross margin**: gross profit ÷ net sales × 100. If net sales are zero, margin is zero rather than an undefined value.
 - Product margin is calculated from that product's net sales and COGS. Products with no net revenue show a zero margin.

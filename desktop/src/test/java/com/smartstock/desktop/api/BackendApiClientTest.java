@@ -5,6 +5,9 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletionException;
@@ -116,6 +119,77 @@ class BackendApiClientTest {
     }
 
     @Test
+    void shopProfileLoadsAndSavesThroughTheAuthenticatedBackend() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> updateBody = new AtomicReference<>();
+        startServer(exchange -> {
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/shop-profile".equals(exchange.getRequestURI().getPath())
+                    && "GET".equals(exchange.getRequestMethod())) {
+                respond(exchange, 200, shopSettingsProfileJson("Corner Shop"));
+            } else if ("/api/v1/shop-profile".equals(exchange.getRequestURI().getPath())
+                    && "PUT".equals(exchange.getRequestMethod())) {
+                updateBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 200, shopSettingsProfileJson("Updated Shop"));
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        assertEquals("Corner Shop", client.shopProfile().get(3, TimeUnit.SECONDS).shopName());
+        assertEquals("Kothrud", client.shopProfile().get(3, TimeUnit.SECONDS).marketArea());
+        ShopSettingsProfile updated = client.updateShopProfile(new UpdateShopProfileRequest(
+                        "Updated Shop", "Updated Owner", "9876543210", "updated@example.com",
+                        "Grocery", "10 Market Road", "Pune", "Maharashtra", "411001"))
+                .get(3, TimeUnit.SECONDS);
+
+        assertEquals("Updated Shop", updated.shopName());
+        assertEquals("Kothrud", updated.marketArea());
+        assertEquals("Asia/Kolkata", updated.timezone());
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertTrue(updateBody.get().contains("\"shopName\":\"Updated Shop\""));
+        assertEquals("Updated Shop", client.currentProfile().orElseThrow().shopName());
+        assertEquals("Updated Owner", client.currentProfile().orElseThrow().ownerName());
+    }
+
+    @org.junit.jupiter.api.Test
+    void invoiceUploadUsesAuthenticatedMultipartRequest() throws Exception {
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> uploadBody = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/purchases/73/invoice".equals(exchange.getRequestURI().getPath())) {
+                authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+                contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+                uploadBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
+                respond(exchange, 201, "{\"purchaseId\":73,\"fileSize\":7}");
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        Path file = Files.createTempFile("invoice", ".pdf");
+        try {
+            Files.write(file, "%PDF-1.4".getBytes(StandardCharsets.US_ASCII));
+            assertEquals(73, client.uploadPurchaseInvoice(73L, file).get(3, TimeUnit.SECONDS)
+                    .path("purchaseId").asLong());
+            assertEquals("Bearer test-access-token", authorization.get());
+            assertTrue(contentType.get().startsWith("multipart/form-data; boundary="));
+            assertTrue(uploadBody.get().contains("name=\"file\"; filename=\"" + file.getFileName() + "\""));
+            assertTrue(uploadBody.get().contains("%PDF-1.4"));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
     void expiredAuthenticationResponseIsNotStored() throws Exception {
         startServer(exchange -> respond(exchange, 200, authResponse(Instant.now().minusSeconds(1))));
         BackendApiClient client = createClient();
@@ -142,7 +216,7 @@ class BackendApiClientTest {
                 respond(exchange, 201, productJson());
             } else if ("/api/v1/products".equals(exchange.getRequestURI().getPath())) {
                 respond(exchange, 200, """
-                        [{"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","unit":"kg",
+                        [{"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","marketCommodity":"Rice","unit":"kg",
                           "purchasePrice":2.5,"sellingPrice":null,"lowStockThreshold":2,
                           "active":true,"currentStock":12.5,"lowStock":false}]
                         """);
@@ -190,6 +264,99 @@ class BackendApiClientTest {
 
         assertEquals("Stock count", movement.reason());
         assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void festivalMarketAndCommodityMappingRequestsUseAuthenticatedShopApis() throws Exception {
+        AtomicReference<String> requestPath = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> marketBody = new AtomicReference<>();
+        startServer(exchange -> {
+            requestPath.set(exchange.getRequestURI().toASCIIString());
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/festival-events".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                respond(exchange, 201, "{\"id\":4,\"eventName\":\"Diwali\",\"productIds\":[7]}");
+            } else if ("/api/v1/festival-events/4/analysis".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "{\"eventName\":\"Diwali\",\"products\":[]}");
+            } else if ("/api/v1/festival-events/4".equals(exchange.getRequestURI().getPath())
+                    && "DELETE".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+            } else if ("/api/v1/market-prices".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                marketBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, "{\"id\":9,\"commodity\":\"Tomato\",\"marketArea\":\"Pune\"}");
+            } else if ("/api/v1/market-prices/locations".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "[]");
+            } else if ("/api/v1/products/7/market-commodity".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, "{\"id\":7,\"name\":\"Tomato\",\"unit\":\"kg\",\"marketCommodity\":\"Tomato\"}");
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        var savedEvent = client.festivalEvents("POST", "", java.util.Map.of("eventName", "Diwali", "productIds", List.of(7)))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals(4, savedEvent.path("id").asInt());
+        assertEquals("Bearer test-access-token", authorization.get());
+        var analysis = client.festivalEvents("GET", "/4/analysis", null).get(3, TimeUnit.SECONDS);
+        assertEquals("Diwali", analysis.path("eventName").asText());
+        assertEquals(null, client.festivalEvents("DELETE", "/4", null).get(3, TimeUnit.SECONDS));
+
+        var savedPrice = client.marketPrices("POST", "", java.util.Map.of("commodity", "Tomato"))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals(9, savedPrice.path("id").asInt());
+        assertTrue(marketBody.get().contains("\"commodity\":\"Tomato\""));
+        client.marketPrices("GET", "/locations?commodity=Tomato", null).get(3, TimeUnit.SECONDS);
+        assertTrue(requestPath.get().contains("commodity=Tomato"));
+
+        ProductInfo mapped = client.mapProductMarketCommodity(7L, "Tomato").get(3, TimeUnit.SECONDS);
+        assertEquals("Tomato", mapped.marketCommodity());
+        assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void supplierQuoteListAndCreateUseAuthenticatedQuoteApi() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        startServer(exchange -> {
+            path.set(exchange.getRequestURI().toASCIIString());
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else if ("/api/v1/supplier-quotes".equals(exchange.getRequestURI().getPath())
+                    && "GET".equals(exchange.getRequestMethod())) {
+                respond(exchange, 200, "[{\"id\":2,\"supplierId\":3,\"supplierName\":\"Fresh Farms\","
+                        + "\"productId\":7,\"supplierActive\":true,\"productName\":\"Tomato\",\"unit\":\"kg\","
+                        + "\"unitPrice\":20,\"availableQuantity\":50,\"leadTimeDays\":2,\"quoteDate\":\"2026-12-13\","
+                        + "\"validUntil\":\"2026-12-20\",\"stale\":false,\"completeDeliveryRate\":90,"
+                        + "\"reliabilitySampleSize\":10,\"reliabilityBasis\":\"completed orders\"}]");
+            } else if ("/api/v1/supplier-quotes".equals(exchange.getRequestURI().getPath())
+                    && "POST".equals(exchange.getRequestMethod())) {
+                body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                respond(exchange, 201, "{\"id\":2,\"supplierName\":\"Fresh Farms\",\"productName\":\"Tomato\",\"unit\":\"kg\","
+                        + "\"unitPrice\":20,\"availableQuantity\":50,\"leadTimeDays\":2,\"quoteDate\":\"2026-12-13\",\"stale\":false}");
+            } else respond(exchange, 404, "{}");
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        List<SupplierQuoteInfo> quotes = client.supplierQuotes(7L).get(3, TimeUnit.SECONDS);
+        assertEquals(1, quotes.size());
+        assertEquals("Fresh Farms", quotes.getFirst().supplierName());
+        assertEquals(90, quotes.getFirst().completeDeliveryRate().intValue());
+        assertEquals("completed orders", quotes.getFirst().reliabilityBasis());
+        assertTrue(path.get().endsWith("?productId=7"));
+
+        SupplierQuoteInfo saved = client.createSupplierQuote(new SupplierQuoteRequest(3L, 7L,
+                new BigDecimal("20"), new BigDecimal("50"), 2, java.time.LocalDate.parse("2026-12-13"), null))
+                .get(3, TimeUnit.SECONDS);
+        assertEquals("Tomato", saved.productName());
+        assertTrue(body.get().contains("\"availableQuantity\":50"));
     }
 
     @Test
@@ -488,7 +655,12 @@ class BackendApiClientTest {
                          "sales":{"revenue":12.3400,"transactionCount":1,"byDay":[],
                           "byPaymentMethod":[],"bestSellers":[]},
                          "purchases":{"expenditure":0,"purchaseCount":0,"byDay":[],"bySupplier":[]},
-                         "costOfGoodsSoldAvailable":false,"profitUnavailableReason":"No sale cost snapshot"}
+                         "costOfGoodsSoldAvailable":true,"profitUnavailableReason":null,
+                         "profitAndLoss":{"revenueExcludingTaxAndDiscount":10.00,
+                          "costOfGoodsSold":4.00,"grossProfit":6.00,"grossProfitMarginPercent":60.00,
+                          "byProduct":[{"productId":7,"name":"Rice","sku":"R-1","quantity":2,
+                           "lineRevenueBeforeInvoiceDiscount":10.00,"costOfGoodsSold":4.00,
+                           "grossProfitBeforeInvoiceDiscount":6.00}]}}
                         """);
             }
         });
@@ -497,7 +669,10 @@ class BackendApiClientTest {
         ReportsInfo result = client.reports(Instant.parse("2026-12-01T00:00:00Z"),
                 Instant.parse("2026-12-02T00:00:00Z")).get(3, TimeUnit.SECONDS);
         assertEquals(new java.math.BigDecimal("12.3400"), result.sales().revenue());
-        assertFalse(result.costOfGoodsSoldAvailable());
+        assertTrue(result.costOfGoodsSoldAvailable());
+        assertEquals(new java.math.BigDecimal("6.00"), result.profitAndLoss().grossProfit());
+        assertEquals(new java.math.BigDecimal("6.00"),
+                result.profitAndLoss().byProduct().getFirst().grossProfitBeforeInvoiceDiscount());
         assertEquals("Bearer test-access-token", authorization.get());
         assertTrue(query.get().contains("from=2026-12-01T00%3A00%3A00Z"));
         assertTrue(query.get().contains("to=2026-12-02T00%3A00%3A00Z"));
@@ -568,6 +743,351 @@ class BackendApiClientTest {
         assertEquals("Bearer test-access-token", authorization.get());
     }
 
+    @Test
+    void createsSaleWithOnlyClientSuppliedInputsAndParsesAuthoritativeResponse() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+                return;
+            }
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            respond(exchange, 201, saleJson());
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        SaleResponse sale = client.createSale(new CreateSaleRequest(
+                        List.of(new SaleItemRequest(7L, new BigDecimal("2"), new BigDecimal("25.00"))),
+                        new BigDecimal("5.00"), new BigDecimal("5.00"), "CASH"))
+                .get(3, TimeUnit.SECONDS);
+
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertTrue(requestBody.get().contains("\"productId\":7"));
+        assertTrue(requestBody.get().contains("\"quantity\":2"));
+        assertTrue(requestBody.get().contains("\"discountAmount\":5.00"));
+        assertTrue(requestBody.get().contains("\"taxRate\":5.00"));
+        assertFalse(requestBody.get().contains("subtotal"));
+        assertFalse(requestBody.get().contains("taxAmount"));
+        assertFalse(requestBody.get().contains("totalAmount"));
+        assertEquals(41L, sale.id());
+        assertEquals(new BigDecimal("47.2500"), sale.totalAmount());
+        assertEquals("Rice", sale.items().get(0).productName());
+    }
+
+    @Test
+    void retrievesSaleDetailAndParsesSalesPageEnvelope() throws Exception {
+        AtomicReference<String> requestedPath = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                requestedPath.set(exchange.getRequestURI().toASCIIString());
+                if ("/api/v1/sales/41".equals(exchange.getRequestURI().getPath())) {
+                    respond(exchange, 200, saleJson());
+                } else {
+                    respond(exchange, 200, """
+                            {"content":[%s],"pageable":{"pageNumber":2,"pageSize":5,"offset":10,"paged":true,"unpaged":false,"sort":{"empty":true}},
+                             "totalElements":11,"totalPages":3,"size":5,"number":2,"numberOfElements":1,
+                             "first":false,"last":true,"empty":false,"sort":{"empty":true}}
+                            """.formatted(saleJson()));
+                }
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        SaleResponse detail = client.getSale(41L).get(3, TimeUnit.SECONDS);
+        assertEquals(41L, detail.id());
+        assertEquals("/api/v1/sales/41", requestedPath.get());
+
+        SalesPageResponse page = client.listSales(2, 5, null, null).get(3, TimeUnit.SECONDS);
+        assertEquals(11L, page.totalElements());
+        assertEquals(3, page.totalPages());
+        assertEquals(5, page.size());
+        assertEquals(2, page.number());
+        assertEquals(2, page.pageable().pageNumber());
+        assertEquals(41L, page.content().get(0).id());
+        assertTrue(requestedPath.get().contains("page=2&size=5"));
+    }
+
+    @Test
+    void missingSaleReturnsBackendNotFoundError() throws Exception {
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                respond(exchange, 404,
+                        "{\"status\":404,\"detail\":\"Sale was not found.\",\"code\":\"SALE_NOT_FOUND\"}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        CompletionException failure = assertThrows(
+                CompletionException.class,
+                () -> client.getSale(999L).join());
+
+        assertTrue(failure.getCause() instanceof ApiException);
+        ApiException apiException = (ApiException) failure.getCause();
+        assertEquals(404, apiException.statusCode());
+        assertEquals("SALE_NOT_FOUND", apiException.code());
+        assertEquals("Sale was not found.", apiException.getMessage());
+    }
+
+    @Test
+    void encodesDateQueryParametersAndParsesSalesSummary() throws Exception {
+        AtomicReference<String> requestedPath = new AtomicReference<>();
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                requestedPath.set(exchange.getRequestURI().toASCIIString());
+                if ("/api/v1/sales/summary".equals(exchange.getRequestURI().getPath())) {
+                    respond(exchange, 200, """
+                            {"subtotal":100.0000,"discountAmount":5.0000,"taxAmount":4.7500,
+                             "totalAmount":99.7500,"saleCount":2}
+                            """);
+                } else {
+                    respond(exchange, 200, """
+                            {"content":[],"pageable":{"pageNumber":0,"pageSize":20,"offset":0,"paged":true,"unpaged":false},
+                             "totalElements":2,"totalPages":1,"size":20,"number":0,"numberOfElements":0,
+                             "first":true,"last":true,"empty":true}
+                            """);
+                }
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        Instant from = Instant.parse("2026-12-01T10:00:00Z");
+        Instant to = Instant.parse("2026-12-02T10:00:00Z");
+
+        SalesPageResponse page = client.listSales(0, 20, from, to).get(3, TimeUnit.SECONDS);
+        assertTrue(requestedPath.get().contains("from=2026-12-01T10%3A00%3A00Z"));
+        assertTrue(requestedPath.get().contains("to=2026-12-02T10%3A00%3A00Z"));
+        assertEquals(2L, page.totalElements());
+
+        SalesSummaryResponse summary = client.getSalesSummary(from, to).get(3, TimeUnit.SECONDS);
+        assertTrue(requestedPath.get().startsWith("/api/v1/sales/summary?"));
+        assertTrue(requestedPath.get().contains("from=2026-12-01T10%3A00%3A00Z"));
+        assertTrue(requestedPath.get().contains("to=2026-12-02T10%3A00%3A00Z"));
+        assertEquals(new BigDecimal("99.7500"), summary.totalAmount());
+        assertEquals(2L, summary.saleCount());
+    }
+
+    @Test
+    void missingSummaryFromReturnsFailedFutureWithoutSendingRequest() throws Exception {
+        AtomicInteger requestCount = new AtomicInteger();
+        startServer(exchange -> {
+            requestCount.incrementAndGet();
+            respond(exchange, 200, "{}");
+        });
+        BackendApiClient client = createClient();
+
+        CompletionException failure = assertThrows(
+                CompletionException.class,
+                () -> client.getSalesSummary(null, Instant.parse("2026-12-02T10:00:00Z")).join());
+
+        assertTrue(failure.getCause() instanceof ApiException);
+        ApiException apiException = (ApiException) failure.getCause();
+        assertEquals("INVALID_DATE_RANGE", apiException.code());
+        assertEquals("Both 'from' and 'to' dates are required for a sales summary.", apiException.getMessage());
+        assertEquals(0, requestCount.get());
+    }
+
+    @Test
+    void missingSummaryToReturnsFailedFutureWithoutSendingRequest() throws Exception {
+        AtomicInteger requestCount = new AtomicInteger();
+        startServer(exchange -> {
+            requestCount.incrementAndGet();
+            respond(exchange, 200, "{}");
+        });
+        BackendApiClient client = createClient();
+
+        CompletionException failure = assertThrows(
+                CompletionException.class,
+                () -> client.getSalesSummary(Instant.parse("2026-12-01T10:00:00Z"), null).join());
+
+        assertTrue(failure.getCause() instanceof ApiException);
+        ApiException apiException = (ApiException) failure.getCause();
+        assertEquals("INVALID_DATE_RANGE", apiException.code());
+        assertEquals("Both 'from' and 'to' dates are required for a sales summary.", apiException.getMessage());
+        assertEquals(0, requestCount.get());
+    }
+
+    @Test
+    void salesErrorsClearUnauthorizedSessionAndPropagateValidationAndStockConflictsWithoutRetry() throws Exception {
+        AtomicInteger salePosts = new AtomicInteger();
+        AtomicInteger responseStatus = new AtomicInteger(401);
+        AtomicReference<String> responseCode = new AtomicReference<>("INVALID_CREDENTIALS");
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                salePosts.incrementAndGet();
+                int status = responseStatus.get();
+                respond(exchange, status, "{\"status\":" + status
+                        + ",\"detail\":\"Sale rejected\",\"code\":\"" + responseCode.get() + "\"}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        CreateSaleRequest request = new CreateSaleRequest(
+                List.of(new SaleItemRequest(7L, BigDecimal.ONE, new BigDecimal("25.00"))),
+                BigDecimal.ZERO, BigDecimal.ZERO, "CASH");
+
+        CompletionException unauthorized = assertThrows(CompletionException.class, () -> client.createSale(request).join());
+        assertEquals(401, ((ApiException) unauthorized.getCause()).statusCode());
+        assertTrue(client.currentProfile().isEmpty());
+        assertEquals(1, salePosts.get());
+
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+        responseStatus.set(400);
+        responseCode.set("VALIDATION_ERROR");
+        CompletionException invalid = assertThrows(CompletionException.class, () -> client.createSale(request).join());
+        assertEquals("VALIDATION_ERROR", ((ApiException) invalid.getCause()).code());
+
+        responseStatus.set(409);
+        responseCode.set("INSUFFICIENT_STOCK");
+        CompletionException stock = assertThrows(CompletionException.class, () -> client.createSale(request).join());
+        assertEquals(409, ((ApiException) stock.getCause()).statusCode());
+        assertEquals(3, salePosts.get());
+    }
+
+    @Test
+    void saleNetworkFailurePropagatesThroughFuture() throws Exception {
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                throw new IOException("simulated connection handler failure");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        CompletionException failure = assertThrows(CompletionException.class, () -> client.getSale(41L).join());
+        assertTrue(failure.getCause() instanceof IOException
+                || failure.getCause() instanceof java.net.http.HttpTimeoutException);
+    }
+
+    @Test
+    void saleRequestTimeoutPropagatesThroughFuture() throws Exception {
+        startServer(exchange -> {
+            if ("/api/v1/auth/login".equals(exchange.getRequestURI().getPath())) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+            } else {
+                try {
+                    Thread.sleep(9_000);
+                    respond(exchange, 200, saleJson());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        CompletionException failure = assertThrows(
+                CompletionException.class,
+                () -> client.getSale(41L).join());
+        assertTrue(failure.getCause() instanceof java.net.http.HttpTimeoutException);
+    }
+
+    @Test
+    void purchaseEndpointsUseAuthenticatedApiAndMapWorkflowPayloads() throws Exception {
+        AtomicReference<String> listPath = new AtomicReference<>();
+        AtomicReference<String> receiveBody = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicInteger callCount = new AtomicInteger();
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String fullUri = exchange.getRequestURI().toASCIIString();
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+                return;
+            }
+            callCount.incrementAndGet();
+            if ("/api/v1/purchases".equals(path) && "GET".equals(exchange.getRequestMethod())) {
+                listPath.set(fullUri);
+                respond(exchange, 200, """
+                        {"content":[{"id":88,"supplierName":"Aarav Foods","invoiceNumber":"INV-88",
+                          "purchasedAt":"2026-12-05T10:00:00Z","itemCount":1,"totalQuantity":10.0000,
+                          "totalAmount":250.0000,"paymentStatus":"UNPAID","status":"ORDERED"}],
+                         "number":0,"size":20,"totalElements":1,"totalPages":1,"last":true}
+                        """);
+            } else if (path.startsWith("/api/v1/purchases")) {
+                if (path.endsWith("/receive")) {
+                    receiveBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                }
+                respond(exchange, "/api/v1/purchases".equals(path) ? 201 : 200, purchaseJson());
+            } else {
+                respond(exchange, 404, "{}");
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!")).get(3, TimeUnit.SECONDS);
+
+        PurchaseRequest req = new PurchaseRequest(12L, Instant.parse("2026-12-05T10:00:00Z"),
+                "INV-88", java.time.LocalDate.of(2026, 12, 5), "UNPAID", "CASH", "Note",
+                BigDecimal.ZERO, List.of(new PurchaseRequest.Item(
+                        7L, new BigDecimal("10"), new BigDecimal("25.00"), BigDecimal.ZERO, BigDecimal.ZERO)));
+        PurchasePage page = client.listPurchases(0, 20, "Aarav", "ORDERED", "UNPAID", null, null, "date_desc")
+                .get(3, TimeUnit.SECONDS);
+        PurchaseInfo created = client.createPurchase(req).get(3, TimeUnit.SECONDS);
+        PurchaseInfo fetched = client.getPurchase(88L).get(3, TimeUnit.SECONDS);
+        PurchaseInfo updated = client.updatePurchaseDraft(88L, req).get(3, TimeUnit.SECONDS);
+        PurchaseInfo ordered = client.orderPurchase(88L).get(3, TimeUnit.SECONDS);
+        PurchaseInfo received = client.receivePurchase(88L, new ReceivePurchaseRequest(List.of(
+                new ReceivePurchaseRequest.Item(101L, new BigDecimal("6"), "BATCH-1",
+                        java.time.LocalDate.of(2027, 6, 30))))).get(3, TimeUnit.SECONDS);
+        PurchaseInfo paid = client.updatePurchasePayment(88L, new UpdatePurchasePaymentRequest("PAID", "UPI"))
+                .get(3, TimeUnit.SECONDS);
+        PurchaseInfo cancelled = client.cancelPurchase(88L).get(3, TimeUnit.SECONDS);
+
+        assertEquals(88L, page.content().getFirst().id());
+        assertTrue(listPath.get().contains("search=Aarav"));
+        assertTrue(listPath.get().contains("status=ORDERED"));
+        assertTrue(listPath.get().contains("paymentStatus=UNPAID"));
+        assertTrue(receiveBody.get().contains("\"batchNumber\":\"BATCH-1\""));
+        assertTrue(receiveBody.get().contains("\"expiryDate\":\"2027-06-30\""));
+        assertEquals(88L, created.id());
+        assertEquals(88L, fetched.id());
+        assertEquals(88L, updated.id());
+        assertEquals(88L, ordered.id());
+        assertEquals(88L, received.id());
+        assertEquals(88L, paid.id());
+        assertEquals(88L, cancelled.id());
+        assertEquals(8, callCount.get());
+        assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    private static String purchaseJson() {
+        return """
+                {"id":88,"supplierId":12,"supplierName":"Aarav Foods",
+                 "purchasedAt":"2026-12-05T10:00:00Z","invoiceNumber":"INV-88",
+                 "invoiceDate":"2026-12-05","paymentStatus":"UNPAID","paymentMethod":"CASH",
+                 "notes":"Note","status":"ORDERED","subtotal":250.0000,"discountAmount":0.0000,
+                 "taxAmount":0.0000,"additionalCharges":0.0000,"totalAmount":250.0000,
+                 "items":[{"id":101,"productId":7,"productName":"Rice","sku":"RICE-1","lineNumber":1,
+                           "quantity":10,"receivedQuantity":6,"remainingQuantity":4,"unit":"kg",
+                           "unitCost":25.00,"discountAmount":0,"taxRate":0,"taxAmount":0,"lineTotal":250.00}],
+                 "createdAt":"2026-12-05T10:00:00Z","updatedAt":"2026-12-05T10:00:00Z"}
+                """;
+    }
+
+    private static String saleJson() {
+        return """
+                {"id":41,"soldAt":"2026-12-01T10:00:00Z","subtotal":50.0000,"discountAmount":5.0000,
+                 "taxRate":5.0000,"taxAmount":2.2500,"totalAmount":47.2500,"paymentMethod":"CASH",
+                 "items":[{"productId":7,"productName":"Rice","lineNumber":1,"quantity":2,
+                           "unit":"kg","unitPrice":25.00,"lineTotal":50.00}]}
+                """;
+    }
+
     private static String productJson() {
         return """
                 {"id":7,"name":"Rice","sku":"RICE-1","category":"Pantry","unit":"kg",
@@ -623,5 +1143,14 @@ class BackendApiClientTest {
                 {"ownerId":10,"ownerName":"Owner Name","ownerEmail":"owner@example.com",
                  "shopId":100,"shopName":"Corner Shop","shopLocation":"Main Street"}
                 """;
+    }
+
+    private static String shopSettingsProfileJson(String shopName) {
+        return """
+                {"ownerId":10,"ownerName":"Updated Owner","emailAddress":"updated@example.com",
+                 "shopId":100,"shopName":"%s","phoneNumber":"9876543210","shopCategory":"Grocery",
+                 "fullAddress":"10 Market Road","city":"Pune","state":"Maharashtra","pinCode":"411001",
+                 "marketArea":"Kothrud","timezone":"Asia/Kolkata","latitude":18.5074,"longitude":73.8077}
+                """.formatted(shopName);
     }
 }

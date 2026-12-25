@@ -172,6 +172,10 @@ public final class SupplierListView extends VBox {
                     return;
                 }
                 status.setText(supplier.status() == SupplierStatus.ACTIVE ? "Deactivate" : "Reactivate");
+                view.setId("supplier-view-" + supplier.id());
+                edit.setId("supplier-edit-" + supplier.id());
+                status.setId("supplier-status-" + supplier.id());
+                delete.setId("supplier-delete-" + supplier.id());
                 status.getStyleClass().removeAll("supplier-row-danger", "supplier-row-secondary");
                 status.getStyleClass().add(supplier.status() == SupplierStatus.ACTIVE
                         ? "supplier-row-danger" : "supplier-row-secondary");

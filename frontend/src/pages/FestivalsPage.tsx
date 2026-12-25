@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import {
+  analyzeFestivalEvent,
+  deleteProductFestivalEvent,
+  getProductFestivalEvents,
+  getProducts,
+  saveProductFestivalEvent,
+  syncProductFestivalEvents,
+} from '../api/client';
+import type { FestivalAnalysis, Product, ProductFestivalEvent, ProductFestivalEventRequest } from '../api/client';
+
+const blank: ProductFestivalEventRequest = {
+  eventName: '', state: '', city: '', startDate: '', endDate: '', productIds: [],
+};
+
+function quantity(value: number | null): string {
+  return value === null ? '—' : Number(value.toFixed(2)).toString();
+}
+
+export function FestivalsPage() {
+  const [items, setItems] = useState<ProductFestivalEvent[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [analyses, setAnalyses] = useState<Record<number, FestivalAnalysis>>({});
+  const [draft, setDraft] = useState<ProductFestivalEventRequest>(blank);
+  const [editing, setEditing] = useState<number | undefined>();
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const activeProducts = useMemo(() => products.filter(product => product.active), [products]);
+
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [events, catalog] = await Promise.all([
+        getProductFestivalEvents(signal), getProducts(signal),
+      ]);
+      setItems(events);
+      setProducts(catalog);
+      const analysisEntries = await Promise.all(events.map(async event => {
+        try { return [event.id, await analyzeFestivalEvent(event.id, signal)] as const; }
+        catch { return null; }
+      }));
+      if (!signal?.aborted) {
+        setAnalyses(Object.fromEntries(analysisEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null)));
+        setError('');
+      }
+    } catch (reason) {
+      if (!signal?.aborted) setError(reason instanceof Error ? reason.message : 'Festival events could not be loaded.');
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
+  }, [reload]);
+
+  function edit(event: ProductFestivalEvent) {
+    setEditing(event.id);
+    setDraft({
+      eventName: event.eventName, state: event.state ?? '', city: event.city ?? '',
+      startDate: event.startDate, endDate: event.endDate,
+      productIds: event.productIds.length ? event.productIds : (event.suggestedProductIds ?? []),
+    });
+  }
+
+  function toggleProduct(productId: number) {
+    setDraft(current => ({
+      ...current,
+      productIds: current.productIds.includes(productId)
+        ? current.productIds.filter(id => id !== productId)
+        : [...current.productIds, productId],
+    }));
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.eventName.trim() || !draft.startDate || draft.endDate < draft.startDate) {
+      setError('Enter an event name and a valid date range.');
+      return;
+    }
+    if (draft.productIds.length === 0) {
+      setError('Select at least one product so demand is analyzed only for relevant items.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await saveProductFestivalEvent({
+        ...draft,
+        eventName: draft.eventName.trim(),
+        state: draft.state?.trim() || undefined,
+        city: draft.city?.trim() || undefined,
+      }, editing);
+      setDraft(blank);
+      setEditing(undefined);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Event could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    if (!window.confirm('Delete this festival event?')) return;
+    try {
+      await deleteProductFestivalEvent(id);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Event could not be deleted.');
+    }
+  }
+
+  async function refreshCalendar() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await syncProductFestivalEvents();
+      await reload();
+      setStatus(`Calendar refreshed. ${result.importedCount} national or matching state dates checked.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Festival calendar could not be refreshed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="workspace">
+    <div className="page-heading"><div>
+      <p className="eyebrow">Evidence-based demand context</p>
+      <h1>Festivals</h1>
+      <p className="intro">Link each event to the products it affects. Historical sales determine product-specific demand changes; no blanket multiplier is applied.</p>
+    </div><button className="button button-secondary" type="button" disabled={busy} onClick={() => void refreshCalendar()}>
+      {busy ? 'Refreshing…' : 'Refresh public calendar'}
+    </button></div>
+    {error && <div className="notice notice-error" role="alert">{error}</div>}
+    {status && <div className="notice notice-info" role="status">{status}</div>}
+    <form className="panel stack-form" onSubmit={submit}>
+      <div className="section-heading"><h2>{editing ? 'Edit event' : 'Add event'}</h2></div>
+      {editing && items.find(item => item.id === editing)?.requiresProductReview &&
+        <p className="notice notice-info">Suggested matches are preselected for review. Saving confirms the products that should be analyzed for this event.</p>}
+      <div className="form-grid">
+        <label>Event name<input required maxLength={120} value={draft.eventName}
+          onChange={e => setDraft({ ...draft, eventName: e.target.value })} /></label>
+        <label>State (for matching past events)<input maxLength={100} value={draft.state ?? ''}
+          onChange={e => setDraft({ ...draft, state: e.target.value })} /></label>
+        <label>City (for matching past events)<input maxLength={100} value={draft.city ?? ''}
+          onChange={e => setDraft({ ...draft, city: e.target.value })} /></label>
+        <label>Start date<input required type="date" value={draft.startDate}
+          onChange={e => setDraft({ ...draft, startDate: e.target.value })} /></label>
+        <label>End date<input required type="date" min={draft.startDate} value={draft.endDate}
+          onChange={e => setDraft({ ...draft, endDate: e.target.value })} /></label>
+      </div>
+      <fieldset className="field-wide">
+        <legend>Products affected</legend>
+        <p>Select products that should be evaluated against prior matching festival periods.</p>
+        {activeProducts.length === 0 ? <p className="empty-state">Add active products before configuring a festival.</p>
+          : <div className="form-grid">{activeProducts.map(product => <label key={product.id}>
+            <input type="checkbox" checked={draft.productIds.includes(product.id)}
+              onChange={() => toggleProduct(product.id)} />
+            {product.name}{product.category ? ` · ${product.category}` : ''}
+          </label>)}</div>}
+      </fieldset>
+      <div className="form-actions">
+        <button className="button button-primary" disabled={busy || activeProducts.length === 0}>
+          {busy ? 'Saving…' : editing ? 'Save event' : 'Add event'}
+        </button>
+        {editing && <button type="button" className="button button-secondary"
+          onClick={() => { setEditing(undefined); setDraft(blank); }}>Cancel edit</button>}
+      </div>
+    </form>
+    <section className="panel"><div className="section-heading"><h2>Saved events and historical demand</h2></div>
+      {items.length === 0 ? <p className="empty-state">No festival events saved yet.</p>
+        : <div className="stack-form">{items.map(item => {
+          const analysis = analyses[item.id];
+          return <article className="panel" key={item.id}>
+            <div className="section-heading"><div><h3>{item.eventName}</h3>
+              <p>{item.startDate} – {item.endDate}{[item.city, item.state].filter(Boolean).length
+                ? ` · ${[item.city, item.state].filter(Boolean).join(', ')}` : ''}</p></div>
+              <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
+                {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
+            </div>
+            {item.automaticallyImported && <p className="notice notice-info" role="status">Suggested by the external festival calendar. Confirm the date for this locality and extend multi-day events before relying on them; this shop's historical sales are required before festival demand uplift is applied. Saving edits makes this event owner-managed.</p>}
+            <p>Products: {item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}</p>
+            {item.sourceName && <p className="notice" role="status">Imported from {item.sourceName}. {item.requiresProductReview
+              ? `Review and link affected products before this event can influence procurement.${item.suggestedProductIds?.length
+                ? ` Suggested matches: ${item.suggestedProductIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}.` : ''}`
+              : 'Owner-linked products are included in historical analysis.'}</p>}
+            {!analysis ? <p role="status">Loading historical comparison…</p>
+              : analysis.dataSufficiency === 'INSUFFICIENT_HISTORY'
+                ? <p className="notice" role="status">Insufficient matching history. At least two prior periods with baseline sales are required before a product uplift is used.</p>
+                : <div className="table-wrap"><table><thead><tr><th>Product</th><th>Normal/day</th><th>Event/day</th><th>Change</th><th>Signal</th><th>Confidence</th></tr></thead>
+                  <tbody>{analysis.products.map(signal => <tr key={signal.productId}>
+                    <td>{signal.productName}</td><td>{quantity(signal.normalDailyQuantity)}</td>
+                    <td>{quantity(signal.eventDailyQuantity)}</td>
+                    <td>{signal.demandChangePercent === null ? '—' : `${signal.demandChangePercent.toFixed(1)}%`}</td>
+                    <td>{signal.direction}</td><td>{signal.confidence}</td>
+                  </tr>)}</tbody></table></div>}
+          </article>;
+        })}</div>}
+    </section>
+  </div>;
+}

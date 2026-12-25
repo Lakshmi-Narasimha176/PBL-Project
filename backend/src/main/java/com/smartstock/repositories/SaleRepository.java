@@ -1,10 +1,12 @@
 package com.smartstock.repositories;
 
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.smartstock.entities.Sale;
@@ -12,6 +14,10 @@ import org.springframework.data.repository.Repository;
 
 public interface SaleRepository extends Repository<Sale, Long> {
     Optional<Sale> findByShop_IdAndId(Long shopId, Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Sale s where s.shop.id = :shopId and s.id = :saleId")
+    Optional<Sale> lockByShopIdAndSaleId(@Param("shopId") Long shopId, @Param("saleId") Long saleId);
 
     List<Sale> findAllByShop_IdOrderBySoldAtDesc(Long shopId);
 

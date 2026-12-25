@@ -1,0 +1,182 @@
+name: Verify
+
+on:
+  push:
+    branches: [main, 'integration/**', 'release/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: smartstock_test
+          MYSQL_USER: ci_test
+          MYSQL_PASSWORD: ci-test-only
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-root-only"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      SMARTSTOCK_TEST_DB_HOST: 127.0.0.1
+      SMARTSTOCK_TEST_DB_PORT: 3306
+      SMARTSTOCK_TEST_DB_USERNAME: ci_test
+      SMARTSTOCK_TEST_DB_PASSWORD: ci-test-only
+      SPRING_PROFILES_ACTIVE: mysql-test
+      SMARTSTOCK_MYSQL_INTEGRATION: 'true'
+      SMARTSTOCK_MYSQL_MIGRATION_UPGRADE: 'true'
+      SMARTSTOCK_V24_MIGRATION_TESTS: 'true'
+      SMARTSTOCK_RESILIENCE_CONTAINERS: 'true'
+      SMARTSTOCK_AI_LIVE_INTEGRATION: 'true'
+      SMARTSTOCK_TEST_AI_URL: http://127.0.0.1:8010
+      SMARTSTOCK_MIGRATION_TEST_HOST: 127.0.0.1
+      SMARTSTOCK_MIGRATION_TEST_PORT: 3306
+      SMARTSTOCK_MIGRATION_TEST_USERNAME: ci_test
+      SMARTSTOCK_MIGRATION_TEST_PASSWORD: ci-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - name: Start isolated FastAPI service for backend integration tests
+        run: |
+          python -m pip install -r ai-service/requirements.txt
+          (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service.log 2>&1 &
+          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
+      - name: Generate test-only signing key
+        shell: bash
+        run: |
+          echo "SMARTSTOCK_JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+          echo "INVOICE_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Grant disposable integration user schema privileges
+        run: mysql -h 127.0.0.1 -uroot -pci-root-only -e "GRANT ALL PRIVILEGES ON *.* TO 'ci_test'@'%'; FLUSH PRIVILEGES;"
+      - run: mvn -f backend/pom.xml test
+
+  ai:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test -- --run
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -- --grep-invert '@live'
+
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: mvn -f desktop/pom.xml test
+
+
+
+  dependency-check-backend:
+    name: OWASP Dependency-Check (backend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Report blocked scan when NVD_API_KEY is unavailable
+        if: ${{ secrets.NVD_API_KEY == '' }}
+        run: echo 'OWASP Dependency-Check blocked: repository secret NVD_API_KEY is not configured.'
+      - name: Run Dependency-Check
+        if: ${{ secrets.NVD_API_KEY != '' }}
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: mvn -f backend/pom.xml --batch-mode org.owasp:dependency-check-maven:check -Dnvd.api.key="$NVD_API_KEY" -DfailBuildOnCVSS=7 -Dformats=HTML,JSON,SARIF
+      - name: Upload backend security reports
+        if: ${{ always() && secrets.NVD_API_KEY != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-backend-reports
+          path: backend/target/dependency-check-report.*
+          if-no-files-found: error
+
+  dependency-check-desktop:
+    name: OWASP Dependency-Check (desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Report blocked scan when NVD_API_KEY is unavailable
+        if: ${{ secrets.NVD_API_KEY == '' }}
+        run: echo 'OWASP Dependency-Check blocked: repository secret NVD_API_KEY is not configured.'
+      - name: Run Dependency-Check
+        if: ${{ secrets.NVD_API_KEY != '' }}
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: mvn -f desktop/pom.xml --batch-mode org.owasp:dependency-check-maven:check -Dnvd.api.key="$NVD_API_KEY" -DfailBuildOnCVSS=7 -Dformats=HTML,JSON,SARIF
+      - name: Upload desktop security reports
+        if: ${{ always() && secrets.NVD_API_KEY != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-desktop-reports
+          path: desktop/target/dependency-check-report.*
+          if-no-files-found: error
+
+  resilience-containers:
+    name: Database outage and recovery (Testcontainers)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Exercise disposable database outage and recovery
+        env:
+          SMARTSTOCK_RESILIENCE_CONTAINERS: 'true'
+        run: mvn --batch-mode -Dtest=DatabaseOutageRecoveryTest test
