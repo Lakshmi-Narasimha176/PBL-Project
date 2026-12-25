@@ -39,8 +39,12 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
       onAuthenticated(response.accessToken, response.shopName);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Google sign-in failed.';
-      setError(message);
-      if (message.includes('No SmartStock account uses this Google email')) setCreatingAccount(true);
+      const accountNotLinked = message.includes('No SmartStock account uses this Google email')
+        || message === 'Email or password is incorrect.';
+      setError(accountNotLinked
+        ? 'No SmartStock account uses this Google email. Create an account with the same email first.'
+        : message);
+      if (accountNotLinked) setCreatingAccount(true);
     } finally {
       setLoading(false);
     }
