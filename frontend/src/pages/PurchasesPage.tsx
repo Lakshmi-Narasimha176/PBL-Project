@@ -292,7 +292,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
   const [supplierId, setSupplierId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
-  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number; sourceName?:string; sourceUnit?:string; batchNumber?:string; expiryDate?:string}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
+  const [lines, setLines] = useState<{productId:string;quantity:number;unitCost:number;discountAmount:number;taxRate:number; sourceName?:string; sourceUnit?:string; batchNumber?:string; expiryDate?:string; matchStatus?:'MATCHED'|'QUARANTINED'; confidence?:'high'|'low'; matchReason?:string}[]>([{productId:'',quantity:1,unitCost:0,discountAmount:0,taxRate:0}]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [ocrStatus, setOcrStatus] = useState('');
@@ -312,7 +312,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       return;
     }
     if (lines.some((line) => !line.productId)) {
-      setError('Match every invoice line to an existing SmartStock product.');
+      setError('Quarantined OCR lines must be matched or explicitly converted into reviewed products before saving.');
       return;
     }
     setBusy(true);
@@ -357,7 +357,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
     ocrController.current = controller;
     setOcrStatus('Reading invoice locally…');
     try {
-      const { invoiceOcrProvider } = await import('../api/invoiceOcr');
+      const { classifyInvoiceProduct, invoiceOcrProvider } = await import('../api/invoiceOcr');
       const extraction = await invoiceOcrProvider.extract(selected, controller.signal, ocrLanguages);
       if (controller.signal.aborted) return;
       if (extraction.invoiceNumber) setInvoiceNumber(extraction.invoiceNumber);
@@ -368,10 +368,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         if (supplier) setSupplierId(String(supplier.id));
       }
       const extractedLines = extraction.items.map(item => {
-        const normalize = (value:string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu,'');
-        const normalizedName=normalize(item.productName);
-        const matches=catalogue.filter(product=>product.active && normalizedName && (normalize(product.name)===normalizedName || (product.sku && normalize(product.sku)===normalizedName)));
-        return {productId:matches.length===1?String(matches[0].id):'',sourceName:item.productName,sourceUnit:item.unit,batchNumber:item.batchNumber,expiryDate:item.expiryDate,quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,taxRate:item.taxRate??0};
+        const match = classifyInvoiceProduct(item.productName, catalogue);
+        return {productId:match.productId === null ? '' : String(match.productId),sourceName:item.productName,sourceUnit:item.unit,batchNumber:item.batchNumber,expiryDate:item.expiryDate,quantity:item.quantity,unitCost:item.unitCost,discountAmount:item.discountAmount??0,taxRate:item.taxRate??0,matchStatus:match.status,confidence:match.confidence,matchReason:match.reason};
       });
       if(extractedLines.length) setLines(extractedLines);
       const fields = [extraction.supplierName, extraction.invoiceNumber, extraction.invoiceDate]
@@ -421,6 +419,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
           <h3>Invoice lines</h3>
           {lines.map((line,index)=><div className="panel stack-form" key={index}><div className="section-heading"><h4>Line {index+1}</h4>{lines.length>1&&<button type="button" className="text-button" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
             {line.sourceName && <p className="field-hint">Invoice description: {line.sourceName}</p>}
+            {line.matchStatus === 'QUARANTINED' && <div className="notice notice-error" role="status">Quarantined for manual review · {line.matchReason} · low confidence. This line cannot be saved until matched.</div>}
             <div className="form-grid">
               <label>Suggested lot<input value={line.batchNumber??''} maxLength={100} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,batchNumber:event.target.value}:item))}/></label>
               <label>Suggested expiry<input type="date" value={line.expiryDate??''} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,expiryDate:event.target.value}:item))}/></label>

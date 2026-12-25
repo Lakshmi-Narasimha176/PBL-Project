@@ -22,6 +22,21 @@ export interface InvoiceOcrExtraction {
   items: ExtractedInvoiceLine[];
 }
 
+export type InvoiceMatchStatus = 'MATCHED' | 'QUARANTINED';
+
+export function classifyInvoiceProduct(productName: string, catalogue: { id: number; name: string; sku?: string | null; active: boolean }[]) {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+  const normalizedName = normalize(productName);
+  const matches = catalogue.filter(product => product.active && normalizedName
+    && (normalize(product.name) === normalizedName || (product.sku && normalize(product.sku) === normalizedName)));
+  return {
+    productId: matches.length === 1 ? matches[0].id : null,
+    status: matches.length === 1 ? 'MATCHED' as const : 'QUARANTINED' as const,
+    confidence: matches.length === 1 ? 'high' as const : 'low' as const,
+    reason: matches.length === 0 ? 'No exact catalogue match.' : 'Multiple exact catalogue matches.'
+  };
+}
+
 export interface InvoiceOcrProvider {
   extract(file: File, signal: AbortSignal, languages?: string): Promise<InvoiceOcrExtraction>;
 }

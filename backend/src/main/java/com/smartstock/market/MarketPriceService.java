@@ -70,6 +70,9 @@ public class MarketPriceService {
                     LocalDate priceDate=parseFlexibleDate(field(row,"arrival_date"));
                     String commName = field(row,"commodity").trim();
                     String marketName = field(row,"market").trim();
+                    if (!sameProviderValue(commName, commodity)
+                            || !matchesOptionalProviderValue(row, "state", state)
+                            || !matchesOptionalProviderValue(row, "district", district)) continue;
                     String sourceName = "data.gov.in AGMARKNET";
                     if (prices.existsEquivalentObservation(account.getShop().getId(), commName, district.trim(), marketName,
                             priceDate, sourceName, "quintal", "INR", "AGMARKNET_MODAL_MANDI_PRICE")) {
@@ -136,6 +139,15 @@ public class MarketPriceService {
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException("Market sync was interrupted."); }
     }
     private static String field(java.util.Map<?,?> row,String key) { Object value=row.get(key); if(value==null||value.toString().isBlank()) throw new IllegalArgumentException(); return value.toString(); }
+    private static boolean matchesOptionalProviderValue(java.util.Map<?, ?> row, String key, String expected) {
+        Object actual = row.get(key);
+        return actual == null || actual.toString().isBlank() || sameProviderValue(actual.toString(), expected);
+    }
+    private static boolean sameProviderValue(String left, String right) {
+        return left != null && right != null
+                && left.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "")
+                    .equals(right.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""));
+    }
     private static BigDecimal optionalDecimal(java.util.Map<?,?> row, String... keys) {
         for (String key : keys) {
             Object v = row.get(key);

@@ -98,4 +98,30 @@ class MarketPriceServiceTest {
         assertEquals(1, service.syncAgmarknet(new ShopOwnerPrincipal(1L, 2L), "Karnataka", "Bengaluru", "Tomato"));
         Mockito.verify(prices).save(Mockito.any());
     }
+
+    @Test
+    void rejectsRowsReturnedForAnUnrelatedCommodityOrDistrict() throws Exception {
+        provider.stop(0);
+        provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/resource/9ef84268-d588-465a-a308-a864a43d0070", exchange -> {
+            byte[] body = ("{\"records\":["
+                    + "{\"arrival_date\":\"2026-12-19\",\"commodity\":\"Onion\",\"market\":\"KR Market\",\"modal_price\":\"2500\",\"state\":\"Karnataka\",\"district\":\"Bengaluru\"},"
+                    + "{\"arrival_date\":\"2026-12-19\",\"commodity\":\"Tomato\",\"market\":\"Other Market\",\"modal_price\":\"1800\",\"state\":\"Karnataka\",\"district\":\"Mysuru\"}]}" )
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var response = exchange.getResponseBody()) { response.write(body); }
+        });
+        provider.start();
+        MarketPriceService service = new MarketPriceService(prices, owners, "test-key",
+                "http://127.0.0.1:" + provider.getAddress().getPort());
+        var shop = new com.smartstock.entities.Shop("Corner", "Address");
+        org.springframework.test.util.ReflectionTestUtils.setField(shop, "id", 2L);
+        var owner = new com.smartstock.entities.ShopOwner(shop, "Owner", "owner@example.test", "hash");
+        Mockito.when(owners.lockByIdAndShopId(1L, 2L)).thenReturn(java.util.Optional.of(owner));
+
+        assertEquals(0, service.syncAgmarknet(new ShopOwnerPrincipal(1L, 2L),
+                "Karnataka", "Bengaluru", "Potato"));
+        Mockito.verify(prices, Mockito.never()).save(Mockito.any());
+    }
 }
