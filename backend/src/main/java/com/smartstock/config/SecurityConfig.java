@@ -46,8 +46,7 @@ public class SecurityConfig {
                             "/actuator/health",
                             "/actuator/health/liveness",
                             "/api/v1/auth/register",
-                            "/api/v1/auth/login",
-                            "/api/v1/auth/google"
+                            "/api/v1/auth/login"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions

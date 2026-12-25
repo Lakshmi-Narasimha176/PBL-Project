@@ -39,7 +39,6 @@ if (-not (Test-Port 8081)) {
     $env:SMARTSTOCK_JWT_SECRET = [Convert]::ToBase64String($jwtBytes)
     $env:SERVER_PORT = '8081'
     $env:AI_SERVICE_URL = 'http://127.0.0.1:8000'
-    $env:FIREBASE_PROJECT_ID = 'smart-stock-2'
     Start-Process -FilePath 'C:\Users\LIKITH RAJ R\.maven\maven-3.9.15\bin\mvn.cmd' `
         -ArgumentList @('spring-boot:run') `
         -WorkingDirectory (Join-Path $root 'backend') `

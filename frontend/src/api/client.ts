@@ -475,10 +475,6 @@ export function login(email: string, password: string): Promise<AuthResponse> {
   return request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
 }
 
-export function loginWithGoogle(idToken: string): Promise<AuthResponse> {
-  return request('/auth/google', { method: 'POST', body: JSON.stringify({ idToken }) });
-}
-
 export function registerOwner(input: {
   shopName: string;
   shopLocation: string;

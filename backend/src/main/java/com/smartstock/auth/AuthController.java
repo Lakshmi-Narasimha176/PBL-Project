@@ -31,11 +31,6 @@ public class AuthController {
         return authService.login(request);
     }
 
-    @PostMapping("/google")
-    public AuthResponse googleLogin(@Valid @RequestBody GoogleLoginRequest request, FirebaseIdTokenVerifier verifier) {
-        return authService.loginWithGoogle(verifier.verify(request.idToken()));
-    }
-
     @GetMapping("/me")
     public CurrentUserResponse currentUser(@AuthenticationPrincipal ShopOwnerPrincipal principal) {
         return authService.currentUser(principal);

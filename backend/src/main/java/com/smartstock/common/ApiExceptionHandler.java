@@ -3,7 +3,6 @@ package com.smartstock.common;
 import com.smartstock.auth.DuplicateOwnerEmailException;
 import com.smartstock.ai.AiIntegrationException;
 import com.smartstock.auth.InvalidCredentialsException;
-import com.smartstock.auth.GoogleAccountNotLinkedException;
 import com.smartstock.auth.RegistrationException;
 import com.smartstock.inventory.InsufficientStockException;
 import com.smartstock.inventory.InvalidStockAdjustmentException;
@@ -206,15 +205,6 @@ public class ApiExceptionHandler {
                 "Authentication failed",
                 "Email or password is incorrect.",
                 "INVALID_CREDENTIALS"));
-    }
-
-    @ExceptionHandler(GoogleAccountNotLinkedException.class)
-    ResponseEntity<ProblemDetail> handleGoogleAccountNotLinked() {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem(
-                HttpStatus.UNAUTHORIZED,
-                "Google account not linked",
-                "No SmartStock account uses this Google email. Create an account with the same email first, then use Google sign-in.",
-                "GOOGLE_ACCOUNT_NOT_LINKED"));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

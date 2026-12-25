@@ -43,8 +43,6 @@ logging:
   level:
     root: INFO
     org.springframework.security: WARN
-firebase:
-  project-id: ${FIREBASE_PROJECT_ID:smart-stock-2}
 smartstock:
   cors:
     allowed-origins: ${SMARTSTOCK_CORS_ALLOWED_ORIGINS:}
