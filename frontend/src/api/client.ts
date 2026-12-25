@@ -109,6 +109,7 @@ export interface ProductFestivalEvent {
   endDate: string;
   productIds: number[];
   automaticallyImported?: boolean;
+  suggestedProducts?: string[];
   sourceName?: string | null;
   requiresProductReview?: boolean;
   suggestedProductIds?: number[];
@@ -427,6 +428,13 @@ export interface PurchaseRequest {
   items: { productId: number; quantity: number; unitCost: number; discountAmount: number; taxRate: number; suggestedBatchNumber?: string; suggestedExpiryDate?: string }[];
 }
 
+export interface InvoiceProcessRequest {
+  supplierId: number | null; purchasedAt: string; invoiceNumber: string | null; invoiceDate: string | null;
+  paymentStatus: PaymentStatus; paymentMethod: string | null; notes: string | null; additionalCharges: number;
+  items: { productId: number | null; productName?: string; unit?: string; quantity: number; unitCost: number;
+    discountAmount: number; taxRate: number; suggestedBatchNumber?: string; suggestedExpiryDate?: string }[];
+}
+
 function authHeaders(): HeadersInit {
   const token = sessionStorage.getItem('smartstock.accessToken');
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -714,6 +722,21 @@ export async function uploadPurchaseInvoice(id: number, file: File): Promise<voi
   const form=new FormData(); form.append('file',file); const token=sessionStorage.getItem('smartstock.accessToken');
   const response=await fetch(`${appConfig.apiBaseUrl}/purchases/${id}/invoice`,{method:'POST',headers:token?{Authorization:`Bearer ${token}`}:{},body:form});
   if(!response.ok){const body=await response.json().catch(()=>null) as {detail?:string}|null;throw new Error(body?.detail??`Invoice upload failed (${response.status})`);}
+}
+
+export async function processPurchaseInvoice(input: InvoiceProcessRequest, file: File): Promise<Purchase> {
+  const form = new FormData();
+  form.append('request', new Blob([JSON.stringify(input)], { type: 'application/json' }));
+  form.append('file', file);
+  const token = sessionStorage.getItem('smartstock.accessToken');
+  const response = await fetch(`${appConfig.apiBaseUrl}/purchases/invoice-process`, {
+    method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: string } | null;
+    throw new Error(body?.detail ?? `Invoice processing failed (${response.status})`);
+  }
+  return response.json() as Promise<Purchase>;
 }
 
 export async function getPurchaseInvoiceFile(id:number):Promise<Blob>{

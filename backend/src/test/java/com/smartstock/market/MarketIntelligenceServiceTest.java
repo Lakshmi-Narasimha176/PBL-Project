@@ -211,6 +211,21 @@ class MarketIntelligenceServiceTest {
         assertEquals("Local Heirloom Tomato", custom.getMarketCommodity());
     }
 
+    @Test
+    void groundnutOilNeverAutoMapsToMustard() {
+        Product groundnutOil = new Product(shop, "Groundnut Oil 1 litre", "SKU-GO", "Oils", "litre",
+                new BigDecimal("120.00"), new BigDecimal("150.00"), new BigDecimal("5.00"));
+        when(products.findAllByShop_IdOrderByNameAsc(100L)).thenReturn(List.of(groundnutOil));
+        when(prices.findAllByShop_IdOrderByPriceDateDesc(100L)).thenReturn(List.of());
+
+        List<MarketIntelligenceDtos.ProductCommodityMatchResponse> matches =
+                intelligenceService.autoMatchProducts(PRINCIPAL, true);
+
+        assertEquals("Groundnut Oil", groundnutOil.getMarketCommodity());
+        assertEquals("Groundnut Oil", matches.getFirst().suggestedCommodity());
+        assertTrue(matches.getFirst().autoApplied());
+    }
+
     private static void respondJson(com.sun.net.httpserver.HttpExchange exchange, int status, String body)
             throws java.io.IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);

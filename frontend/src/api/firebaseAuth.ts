@@ -1,3 +1,6 @@
+import { getApps, getApp, initializeApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
@@ -14,32 +17,34 @@ export interface GoogleIdentity {
 }
 
 export async function signInWithGooglePopup(): Promise<GoogleIdentity> {
-  const missing = Object.entries(firebaseConfig)
-    .filter(([, value]) => !value?.trim())
-    .map(([key]) => key);
+  const requiredConfigKeys = ['apiKey', 'authDomain', 'projectId', 'appId'] as const;
+  const missing = requiredConfigKeys.filter(key => !firebaseConfig[key]?.trim());
   if (missing.length > 0) {
     throw new Error(`Google sign-in is not configured. Missing: ${missing.join(', ')}.`);
   }
 
-  const [appSdk, authSdk] = await Promise.all([
-    import(/* @vite-ignore */ 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
-    import(/* @vite-ignore */ 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js'),
-  ]);
-  const app = appSdk.getApps().length > 0 ? appSdk.getApp() : appSdk.initializeApp(firebaseConfig);
-  const auth = authSdk.getAuth(app);
-  const provider = new authSdk.GoogleAuthProvider();
+  const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   try {
-    const credential = await authSdk.signInWithPopup(auth, provider);
+    const credential = await signInWithPopup(auth, provider);
     return {
       idToken: await credential.user.getIdToken(),
       email: credential.user.email,
       displayName: credential.user.displayName,
     };
   } catch (error) {
-    if (error instanceof Error && 'code' in error
-      && (error as { code?: string }).code === 'auth/popup-closed-by-user') {
+    const code = error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: string }).code ?? '') : '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       throw new Error('Google sign-in was cancelled.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('Google sign-in is not enabled for this website origin. Add the current host under Firebase Authentication → Settings → Authorized domains.');
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error('The browser blocked the Google sign-in popup. Allow popups for this SmartStock site and try again.');
     }
     throw new Error('Google sign-in could not be completed. Please try again.');
   }

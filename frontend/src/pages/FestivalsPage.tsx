@@ -183,6 +183,7 @@ export function FestivalsPage() {
             </div>
             {item.automaticallyImported && <p className="notice notice-info" role="status">Suggested by the external festival calendar. Confirm the date for this locality and extend multi-day events before relying on them; this shop's historical sales are required before festival demand uplift is applied. Saving edits makes this event owner-managed.</p>}
             <p>Products: {item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}</p>
+            {!!item.suggestedProducts?.length && <p className="notice notice-info" role="status">Festival shopping suggestions, including items not currently in this shop: {item.suggestedProducts.join(', ')}.</p>}
             {item.sourceName && <p className="notice" role="status">Imported from {item.sourceName}. {item.requiresProductReview
               ? `Review and link affected products before this event can influence procurement.${item.suggestedProductIds?.length
                 ? ` Suggested matches: ${item.suggestedProductIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}.` : ''}`

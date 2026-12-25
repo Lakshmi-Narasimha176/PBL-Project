@@ -67,6 +67,8 @@ public class MarketIntelligenceService {
             Map.entry("aloo", "Potato"),
             Map.entry("chini", "Sugar"),
             Map.entry("doodh", "Milk"),
+            Map.entry("groundnut oil", "Groundnut Oil"),
+            Map.entry("peanut oil", "Groundnut Oil"),
             Map.entry("sarso", "Mustard"),
             Map.entry("mustard oil", "Mustard Oil"),
             Map.entry("sunflower oil", "Sunflower Oil"),
@@ -718,7 +720,7 @@ public class MarketIntelligenceService {
         }
         String lowerName = cleanName.toLowerCase(Locale.ROOT);
         for (Map.Entry<String, String> alias : RETAIL_COMMODITY_ALIASES.entrySet()) {
-            if (lowerName.contains(alias.getKey())) {
+            if (containsProductPhrase(lowerName, alias.getKey())) {
                 return new MatchCandidate(alias.getValue(), 0.90,
                         "Matched retail term '" + alias.getKey() + "' to commodity '" + alias.getValue() + "'.");
             }
@@ -727,6 +729,9 @@ public class MarketIntelligenceService {
         MatchCandidate best = null;
         for (String candidate : knownCommodities) {
             String lowerCandidate = candidate.toLowerCase(Locale.ROOT);
+            if (incompatibleProcessedCommodity(lowerName, lowerCandidate)) {
+                continue;
+            }
             if (lowerName.equals(lowerCandidate)) {
                 return new MatchCandidate(candidate, 1.0, "Exact product name match.");
             }
@@ -748,6 +753,28 @@ public class MarketIntelligenceService {
             }
         }
         return best;
+    }
+
+    private static boolean containsProductPhrase(String product, String phrase) {
+        String normalizedProduct = " " + product.replaceAll("[^a-z0-9]+", " ").trim() + " ";
+        String normalizedPhrase = " " + phrase.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim() + " ";
+        return normalizedProduct.contains(normalizedPhrase);
+    }
+
+    /** Prevent raw-commodity substring/token matches from crossing processed-product boundaries. */
+    private static boolean incompatibleProcessedCommodity(String product, String commodity) {
+        boolean productIsOil = product.matches(".*\\b(oil|tel)\\b.*");
+        boolean commodityIsOil = commodity.matches(".*\\b(oil|tel)\\b.*");
+        if (productIsOil != commodityIsOil) {
+            return true;
+        }
+        if (product.contains("groundnut") || product.contains("peanut")) {
+            return commodity.contains("mustard") || commodity.contains("sarso");
+        }
+        if (product.contains("mustard") || product.contains("sarso")) {
+            return commodity.contains("groundnut") || commodity.contains("peanut");
+        }
+        return false;
     }
 
     private static String cleanProductTitle(String raw) {

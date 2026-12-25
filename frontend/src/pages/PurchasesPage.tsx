@@ -12,10 +12,10 @@ import {
   getPurchases,
   getSuppliers,
   orderPurchase,
+  processPurchaseInvoice,
   receivePurchase,
   savePurchase,
   updatePurchasePayment,
-  uploadPurchaseInvoice,
 } from '../api/client';
 import type {
   Page,
@@ -23,6 +23,7 @@ import type {
   Product,
   Purchase,
   PurchaseRequest,
+  InvoiceProcessRequest,
   PurchaseStatus,
   PurchaseSummary,
   Supplier,
@@ -280,7 +281,7 @@ function PurchaseForm({ products, suppliers, purchase, onSaved, onCreateSupplier
 interface OCRReviewProps {
   products: Product[];
   suppliers: Supplier[];
-  onCreate: (request: PurchaseRequest, file: File) => Promise<void>;
+  onCreate: (request: InvoiceProcessRequest, file: File) => Promise<void>;
   onBack: () => void;
 }
 
@@ -311,8 +312,8 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
       setError('Choose an invoice file to preview first.');
       return;
     }
-    if (lines.some((line) => !line.productId)) {
-      setError('Match every invoice line to an existing SmartStock product.');
+    if (lines.some((line) => !line.productId && (!line.sourceName?.trim() || !line.sourceUnit?.trim()))) {
+      setError('Every new invoice product needs a clear name and unit before automatic processing.');
       return;
     }
     setBusy(true);
@@ -327,7 +328,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
         paymentMethod: null,
         notes: `Created from manually reviewed invoice file: ${file.name}`,
         additionalCharges: 0,
-        items: lines.map(line => ({ productId:Number(line.productId), quantity:line.quantity, unitCost:line.unitCost, discountAmount:line.discountAmount, taxRate:line.taxRate, suggestedBatchNumber:line.batchNumber || undefined, suggestedExpiryDate:line.expiryDate || undefined })),
+        items: lines.map(line => ({ productId:line.productId ? Number(line.productId) : null, productName:line.sourceName?.trim() || undefined, unit:line.sourceUnit?.trim() || undefined, quantity:line.quantity, unitCost:line.unitCost, discountAmount:line.discountAmount, taxRate:line.taxRate, suggestedBatchNumber:line.batchNumber || undefined, suggestedExpiryDate:line.expiryDate || undefined })),
       },file);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not create the purchase draft.');
@@ -403,7 +404,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
             <option value="eng+tam">English and Tamil</option><option value="eng+tel">English and Telugu</option>
             <option value="eng+kan">English and Kannada</option><option value="eng+mar">English and Marathi</option>
           </select></label>
-          <label className="upload-field">Choose PDF or image<input type="file" accept="application/pdf,image/*" onChange={(event) => void selectFile(event)} /></label>
+          <label className="upload-field">Choose PDF or take a photo<input type="file" accept="application/pdf,image/*" capture="environment" onChange={(event) => void selectFile(event)} /></label>
           {file && <p className="field-hint">{file.name} · {Math.ceil(file.size / 1024)} KB</p>}
           {ocrStatus && <p className="field-hint" role="status">{ocrStatus}</p>}
           {file && previewUrl && file.type.startsWith('image/') && <img className="invoice-preview" src={previewUrl} alt="Selected invoice preview" />}
@@ -450,7 +451,7 @@ function OCRReview({ products, suppliers, onCreate, onBack }: OCRReviewProps) {
             <button type="button" disabled={creatingProduct} onClick={()=>setNewProduct(null)}>Cancel</button>
           </fieldset>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Creating draft…' : 'Confirm details and create draft'}</button>
+          <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Processing invoice…' : 'Process invoice and receive stock'}</button>
         </form>
       </div>
     </section>
@@ -565,10 +566,8 @@ export function PurchasesPage() {
     setRefresh((value) => value + 1);
   }
 
-  async function createFromReview(request: PurchaseRequest, file: File) {
-    const result = await savePurchase(request);
-    try { await uploadPurchaseInvoice(result.id,file); }
-    catch(error) { setFeedback(`Purchase #${result.id} was created, but invoice storage failed: ${error instanceof Error?error.message:'upload failed'}`); setView('history'); navigate(`/purchases/${result.id}`); setRefresh(value=>value+1); throw error; }
+  async function createFromReview(request: InvoiceProcessRequest, file: File) {
+    const result = await processPurchaseInvoice(request, file);
     showPurchase(result);
   }
 

@@ -267,11 +267,19 @@ public class FestivalEventService {
     public record FestivalEventRequest(String eventName, String state, String city,
             LocalDate startDate, LocalDate endDate, List<Long> productIds) { }
     public record FestivalEventResponse(Long id, String eventName, String state, String city,
-            LocalDate startDate, LocalDate endDate, List<Long> productIds, boolean automaticallyImported) {
+            LocalDate startDate, LocalDate endDate, List<Long> productIds, boolean automaticallyImported,
+            List<String> suggestedProducts) {
+        public FestivalEventResponse(Long id, String eventName, String state, String city,
+                LocalDate startDate, LocalDate endDate, List<Long> productIds, boolean automaticallyImported) {
+            this(id, eventName, state, city, startDate, endDate, productIds, automaticallyImported,
+                    FestivalProductMatcher.suggestedProductNames(eventName));
+        }
+
         static FestivalEventResponse from(FestivalEvent event) {
             return new FestivalEventResponse(event.getId(), event.getEventName(), event.getState(), event.getCity(),
                     event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
-                    event.getNotes() != null && event.getNotes().startsWith("AUTO_SOURCE:"));
+                    event.getNotes() != null && event.getNotes().startsWith("AUTO_SOURCE:"),
+                    FestivalProductMatcher.suggestedProductNames(event.getEventName()));
         }
     }
     public record ProductDemandSignal(Long productId, String productName, BigDecimal normalDailyQuantity,

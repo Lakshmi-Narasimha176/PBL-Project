@@ -37,7 +37,25 @@ final class FestivalProductMatcher {
                     return terms.stream().anyMatch(term -> term.contains(" ")
                             ? padded.contains(" " + term + " ")
                             : java.util.Arrays.stream(searchable.split(" ")).anyMatch(token -> token.startsWith(term)));
-                }).map(Product::getId).filter(java.util.Objects::nonNull).distinct().limit(20).toList();
+                }).map(Product::getId).filter(java.util.Objects::nonNull).distinct().toList();
+    }
+
+    static List<String> suggestedProductNames(String eventName) {
+        String event = normalize(eventName);
+        return EVENT_TERMS.entrySet().stream()
+                .filter(entry -> event.contains(entry.getKey()))
+                .flatMap(entry -> entry.getValue().stream())
+                .map(FestivalProductMatcher::displayName)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    private static String displayName(String value) {
+        return java.util.Arrays.stream(value.split(" "))
+                .filter(word -> !word.isBlank())
+                .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
+                .collect(java.util.stream.Collectors.joining(" "));
     }
 
     static String normalize(String value) {

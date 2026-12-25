@@ -135,6 +135,46 @@ public class PurchaseService {
         return details(owner.shopId(), purchase);
     }
 
+    /** Processes a trusted/high-confidence OCR result as one database transaction. */
+    @Transactional
+    public PurchaseResponse processInvoice(ShopOwnerPrincipal owner, InvoiceProcessRequest request) {
+        Shop shop = getOwnerShop(owner);
+        Supplier supplier = findSupplier(owner.shopId(), request.supplierId());
+        String fingerprint = invoiceFingerprint(supplier, request.invoiceNumber());
+        if (fingerprint != null && purchases.existsByShop_IdAndInvoiceFingerprint(owner.shopId(), fingerprint)) {
+            throw new DuplicateInvoiceException();
+        }
+        List<PurchaseRequest.Item> purchaseItems = new ArrayList<>();
+        for (InvoiceProcessRequest.Item input : request.items()) {
+            Long productId = input.productId();
+            if (productId == null) {
+                if (input.productName() == null || input.productName().isBlank()
+                        || input.unit() == null || input.unit().isBlank()) {
+                    throw new InvalidPurchaseException("Every new OCR product requires a name and unit.");
+                }
+                String sku = normalize(input.sku());
+                if (sku != null && products.existsByShop_IdAndSkuIgnoreCase(owner.shopId(), sku)) {
+                    throw new InvalidPurchaseException("The OCR product SKU already exists; match the existing product instead.");
+                }
+                Product product = products.save(new Product(shop, input.productName().trim(), sku,
+                        normalize(input.category()), input.unit().trim(), input.unitCost(), null, BigDecimal.ZERO));
+                productId = product.getId();
+            }
+            purchaseItems.add(new PurchaseRequest.Item(productId, input.quantity(), input.unitCost(),
+                    input.discountAmount(), input.taxRate(), input.suggestedBatchNumber(), input.suggestedExpiryDate()));
+        }
+        PurchaseRequest purchaseRequest = new PurchaseRequest(request.supplierId(), request.purchasedAt(),
+                request.invoiceNumber(), request.invoiceDate(), request.paymentStatus(), request.paymentMethod(),
+                request.notes(), request.additionalCharges(), purchaseItems);
+        PurchaseResponse draft = create(owner, purchaseRequest);
+        PurchaseResponse ordered = markOrdered(owner, draft.id());
+        List<ReceivePurchaseRequest.Item> receipt = ordered.items().stream()
+                .map(item -> new ReceivePurchaseRequest.Item(item.id(), item.quantity(),
+                        item.suggestedBatchNumber(), item.suggestedExpiryDate()))
+                .toList();
+        return receive(owner, ordered.id(), new ReceivePurchaseRequest(receipt));
+    }
+
     @Transactional
     public PurchaseResponse updateDraft(ShopOwnerPrincipal owner, Long purchaseId, PurchaseRequest request) {
         Purchase purchase = lockPurchase(owner.shopId(), purchaseId);

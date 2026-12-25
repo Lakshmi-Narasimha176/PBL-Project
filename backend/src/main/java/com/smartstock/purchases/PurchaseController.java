@@ -21,6 +21,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.MediaType;
 
 @RestController
 @RequestMapping("/api/v1/purchases")
@@ -54,6 +57,24 @@ public class PurchaseController {
     public PurchaseResponse create(
             @AuthenticationPrincipal ShopOwnerPrincipal owner, @Valid @RequestBody PurchaseRequest request) {
         return service.create(owner, request);
+    }
+
+    @PostMapping(value = "/invoice-process", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseResponse processInvoice(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @Valid @RequestPart("request") InvoiceProcessRequest request,
+            @RequestPart("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new InvalidPurchaseException("An invoice document is required.");
+        }
+        PurchaseResponse processed = service.processInvoice(owner, request);
+        try {
+            invoiceDocuments.store(owner, processed.id(), file);
+        } catch (RuntimeException storageFailure) {
+            throw new InvalidPurchaseException("Invoice was processed but could not be stored safely.");
+        }
+        return service.get(owner, processed.id());
     }
 
     @GetMapping

@@ -16,6 +16,7 @@ import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import com.smartstock.repositories.StockMovementRepository;
+import com.smartstock.market.LocalMarketDefaults;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.ZoneId;
@@ -197,6 +198,7 @@ public class AiIntegrationService {
                 : shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId()).orElse(null);
         String marketArea = request == null || request.marketArea() == null || request.marketArea().isBlank()
                 ? (ownerAccount == null ? null : firstLocation(ownerAccount.getShop().getMarketArea(),
+                        LocalMarketDefaults.forCity(ownerAccount.getShop().getCity()),
                         ownerAccount.getShop().getCity(), ownerAccount.getShop().getState()))
                 : request.marketArea().trim();
         ZoneId timezone = shopTimezone(ownerAccount == null ? null : ownerAccount.getShop().getTimezone());
@@ -248,7 +250,10 @@ public class AiIntegrationService {
                             .findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(principal.shopId(), commodity);
                     String city = ownerAccount == null ? null : ownerAccount.getShop().getCity();
                     String state = ownerAccount == null ? null : ownerAccount.getShop().getState();
-                    String bestArea = available.stream().min(java.util.Comparator
+                    String bestArea = available.stream()
+                            .filter(price -> (city == null || city.isBlank()) && (state == null || state.isBlank())
+                                    || localityRank(price.getMarketArea(), marketArea, city, state) <= 1)
+                            .min(java.util.Comparator
                             .comparingInt((com.smartstock.entities.MarketPrice price) -> localityRank(
                                     price.getMarketArea(), marketArea, city, state)))
                             .map(com.smartstock.entities.MarketPrice::getMarketArea).orElse(null);
