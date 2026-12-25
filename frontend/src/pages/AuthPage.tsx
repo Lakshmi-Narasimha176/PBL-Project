@@ -38,7 +38,9 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
       const response = await loginWithGoogle(await getGoogleIdToken());
       onAuthenticated(response.accessToken, response.shopName);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Google sign-in failed.');
+      const message = reason instanceof Error ? reason.message : 'Google sign-in failed.';
+      setError(message);
+      if (message.includes('No SmartStock account uses this Google email')) setCreatingAccount(true);
     } finally {
       setLoading(false);
     }

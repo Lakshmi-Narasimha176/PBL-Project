@@ -80,7 +80,7 @@ public class ShopOwnerAuthService {
     @Transactional(readOnly = true)
     public AuthResponse loginWithGoogle(String verifiedEmail) {
         ShopOwner owner = shopOwnerRepository.findByEmail(normalizeEmail(verifiedEmail))
-                .orElseThrow(InvalidCredentialsException::new);
+                .orElseThrow(GoogleAccountNotLinkedException::new);
         return createResponse(owner);
     }
 
