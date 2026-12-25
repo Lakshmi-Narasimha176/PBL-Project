@@ -77,6 +77,13 @@ public class ShopOwnerAuthService {
     }
 
     @Transactional(readOnly = true)
+    public AuthResponse loginWithGoogle(String verifiedEmail) {
+        return shopOwnerRepository.findByEmail(normalizeEmail(verifiedEmail))
+                .map(this::createResponse)
+                .orElseThrow(GoogleAccountNotLinkedException::new);
+    }
+
+    @Transactional(readOnly = true)
     public CurrentUserResponse currentUser(ShopOwnerPrincipal principal) {
         ShopOwner owner = shopOwnerRepository.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
                 .orElseThrow(InvalidCredentialsException::new);

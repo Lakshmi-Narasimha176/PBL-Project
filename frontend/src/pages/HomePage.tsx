@@ -111,6 +111,7 @@ export function HomePage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [backendStatus, setBackendStatus] = useState('Checking');
   const [selected, setSelected] = useState<DashboardData['recentTransactions'][number] | null>(null);
 
@@ -118,21 +119,25 @@ export function HomePage() {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    Promise.all([getDashboard(days, controller.signal), getBackendHealth(controller.signal)])
-      .then(([dashboard, health]) => {
-        setData(dashboard);
-        setBackendStatus(health.status === 'ok' ? 'Connected' : 'Unavailable');
+    getBackendHealth(controller.signal)
+      .then((health) => {
+        if (!controller.signal.aborted) setBackendStatus(health.status === 'ok' ? 'Connected' : 'Unavailable');
       })
+      .catch(() => {
+        if (!controller.signal.aborted) setBackendStatus('Unavailable');
+      });
+    getDashboard(days, controller.signal)
+      .then(setData)
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setBackendStatus('Unavailable');
+        setData(null);
         setError(reason instanceof Error ? reason.message : 'Dashboard data could not be loaded.');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [days]);
+  }, [days, refreshKey]);
 
   return (
     <div className="workspace">
@@ -142,14 +147,20 @@ export function HomePage() {
           <h1>Dashboard</h1>
           <p className="intro">Current inventory, sales, and purchase activity from your shop records.</p>
         </div>
-        <label className="filter-control">
-          Chart range
-          <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
-            <option value={7}>7 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-          </select>
-        </label>
+        <div className="form-actions">
+          <label className="filter-control">
+            Chart range
+            <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+            </select>
+          </label>
+          <button className="button button-secondary" type="button" aria-label="Refresh dashboard"
+            disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}>
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
       </div>
       <div className="status-row compact" aria-live="polite">
         <span className={`status-dot ${backendStatus === 'Connected' ? 'is-online' : ''}`} />

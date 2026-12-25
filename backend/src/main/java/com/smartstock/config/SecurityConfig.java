@@ -33,6 +33,7 @@ public class SecurityConfig {
                             "/actuator/health/liveness",
                             "/api/v1/auth/register",
                             "/api/v1/auth/login"
+                            ,"/api/v1/auth/google"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)

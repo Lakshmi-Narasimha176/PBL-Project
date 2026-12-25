@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HomePage } from './HomePage';
 
@@ -54,5 +54,38 @@ describe('HomePage', () => {
     expect(await screen.findByText('Backend: Connected')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/v1/dashboard?days=30', expect.any(Object));
     expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.any(Object));
+  });
+
+  it('keeps dashboard data available when the health probe fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).includes('/health')) return Promise.reject(new Error('Health probe unavailable'));
+      return Promise.resolve({ ok: true, json: async () => dashboard });
+    }));
+
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+    expect(await screen.findByText('Backend: Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('₹120.00')).toBeInTheDocument();
+  });
+
+  it('clears stale metrics when a refresh fails', async () => {
+    let dashboardRequests = 0;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      if (String(input).includes('/health')) {
+        return Promise.resolve({ ok: true, json: async () => ({ status: 'ok', service: 'backend' }) });
+      }
+      dashboardRequests += 1;
+      if (dashboardRequests === 1) return Promise.resolve({ ok: true, json: async () => dashboard });
+      return Promise.reject(new Error('Dashboard refresh failed'));
+    }));
+
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
+    expect(await screen.findByText('Active products')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh dashboard' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard refresh failed');
+    expect(screen.queryByText('Active products')).not.toBeInTheDocument();
   });
 });

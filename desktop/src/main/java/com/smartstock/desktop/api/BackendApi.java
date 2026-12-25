@@ -1,9 +1,9 @@
 package com.smartstock.desktop.api;
 
-import java.util.Optional;
-import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 public interface BackendApi {
     CompletableFuture<HealthStatus> checkHealth();
@@ -75,6 +75,32 @@ public interface BackendApi {
 
     default CompletableFuture<SalesPage> listSales(int page, int size) {
         return CompletableFuture.failedFuture(new UnsupportedOperationException("Sales API is unavailable."));
+    }
+
+    default CompletableFuture<PurchasePage> listPurchases(String search, String status, String paymentStatus,
+            int page, int size, String sort) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> getPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> createPurchase(PurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> updatePurchase(Long purchaseId, PurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> orderPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> receivePurchase(Long purchaseId, ReceivePurchaseRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> cancelPurchase(Long purchaseId) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
+    }
+    default CompletableFuture<PurchaseInfo> updatePurchasePayment(Long purchaseId, UpdatePurchasePaymentRequest request) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("Purchases API is unavailable."));
     }
 
     default CompletableFuture<ReportsInfo> reports(Instant from, Instant to) {

@@ -1,13 +1,26 @@
 package com.smartstock.purchases;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import org.mockito.Mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.entities.PaymentStatus;
@@ -23,18 +36,6 @@ import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.ShopRepository;
 import com.smartstock.repositories.StockMovementRepository;
 import com.smartstock.repositories.SupplierRepository;
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class PurchaseServiceTest {
@@ -158,6 +159,26 @@ class PurchaseServiceTest {
     }
 
     @Test
+    void draftPurchaseCannotReceiveStock() {
+        when(purchases.lockByShopIdAndPurchaseId(SHOP_ID, PURCHASE_ID)).thenReturn(Optional.of(purchase));
+
+        org.junit.jupiter.api.Assertions.assertThrows(InvalidPurchaseException.class, () -> service.receive(
+                new ShopOwnerPrincipal(4L, SHOP_ID),
+                PURCHASE_ID,
+                new ReceivePurchaseRequest(List.of(
+                        new ReceivePurchaseRequest.Item(ITEM_ID, new BigDecimal("1.0000"))))));
+
+        verify(items, never()).findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(SHOP_ID, PURCHASE_ID);
+        verify(movements, never()).save(any());
+    }
+
+    @Test
+    void draftPurchaseCannotTransitionDirectlyToReceived() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> purchase.markReceived(PurchaseStatus.RECEIVED));
+    }
+
+    @Test
     void deactivatedSupplierCannotBeSelectedForNewPurchase() {
         ShopOwnerPrincipal owner = new ShopOwnerPrincipal(4L, SHOP_ID);
         Supplier inactive = new Supplier(shop, "Seasonal Supplier");
@@ -176,6 +197,7 @@ class PurchaseServiceTest {
     }
 
     private void setUpReceiveMocks() {
+                purchase.markOrdered();
         when(purchases.lockByShopIdAndPurchaseId(SHOP_ID, PURCHASE_ID)).thenReturn(Optional.of(purchase));
         when(items.findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(SHOP_ID, PURCHASE_ID))
                 .thenReturn(List.of(item));

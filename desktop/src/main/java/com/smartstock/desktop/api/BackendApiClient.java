@@ -1,23 +1,24 @@
 package com.smartstock.desktop.api;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartstock.desktop.config.ApplicationConfig;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.format.DateTimeParseException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.regex.Pattern;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartstock.desktop.config.ApplicationConfig;
 
 public final class BackendApiClient implements BackendApi {
     private static final Pattern HEALTHY_STATUS = Pattern.compile("\"status\"\\s*:\\s*\"ok\"");
@@ -222,6 +223,54 @@ public final class BackendApiClient implements BackendApi {
     public CompletableFuture<SalesPage> listSales(int page, int size) {
         return sendJson("GET", "/api/v1/sales?page=" + page + "&size=" + size,
                 null, SalesPage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchasePage> listPurchases(String search, String status, String paymentStatus,
+            int page, int size, String sort) {
+        StringBuilder path = new StringBuilder("/api/v1/purchases?page=").append(page).append("&size=").append(size);
+        appendQuery(path, "search", search);
+        appendQuery(path, "status", status);
+        appendQuery(path, "paymentStatus", paymentStatus);
+        appendQuery(path, "sort", sort);
+        return sendJson("GET", path.toString(), null, PurchasePage.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> getPurchase(Long purchaseId) {
+        return sendJson("GET", "/api/v1/purchases/" + purchaseId, null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> createPurchase(PurchaseRequest request) {
+        return sendJson("POST", "/api/v1/purchases", request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> updatePurchase(Long purchaseId, PurchaseRequest request) {
+        return sendJson("PUT", "/api/v1/purchases/" + purchaseId, request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> orderPurchase(Long purchaseId) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/order", null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> receivePurchase(Long purchaseId, ReceivePurchaseRequest request) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/receive", request, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> cancelPurchase(Long purchaseId) {
+        return sendJson("POST", "/api/v1/purchases/" + purchaseId + "/cancel", null, PurchaseInfo.class, true);
+    }
+
+    @Override
+    public CompletableFuture<PurchaseInfo> updatePurchasePayment(
+            Long purchaseId, UpdatePurchasePaymentRequest request) {
+        return sendJson("PATCH", "/api/v1/purchases/" + purchaseId + "/payment", request,
+                PurchaseInfo.class, true);
     }
 
     @Override

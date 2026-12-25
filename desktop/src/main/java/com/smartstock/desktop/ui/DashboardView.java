@@ -1,5 +1,16 @@
 package com.smartstock.desktop.ui;
 
+import java.math.BigDecimal;
+import java.net.URL;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletionException;
+
 import com.smartstock.desktop.api.BackendApi;
 import com.smartstock.desktop.api.DashboardInfo;
 import com.smartstock.desktop.api.ShopProfile;
@@ -10,10 +21,12 @@ import com.smartstock.desktop.supplier.service.SupplierService;
 import com.smartstock.desktop.supplier.ui.SupplierManagementView;
 import com.smartstock.desktop.ui.component.BackendConnectionIndicator;
 import com.smartstock.desktop.ui.component.NavigationButton;
+
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.BorderPane;
@@ -22,17 +35,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
-
-import java.math.BigDecimal;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
-import java.net.URL;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.CompletionException;
 
 public final class DashboardView extends BorderPane implements DesktopScreen {
     private final BackendConnectionIndicator connectionIndicator;
@@ -47,9 +49,12 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     private Label overviewSummary;
     private VBox recentActivity;
     private VBox alertList;
+    private VBox unitStock;
     private long overviewRequest;
+    private long overviewDataRequest;
     private boolean closed;
     private SupplierManagementView supplierManagementView;
+    private PurchaseManagementView purchaseManagementView;
     private NotificationsCentreView notificationsCentreView;
     private SettingsView settingsView;
 
@@ -82,6 +87,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
     public void close() {
         closed = true;
         overviewRequest++;
+        overviewDataRequest++;
         connectionIndicator.close();
     }
 
@@ -178,6 +184,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
             showProductInventory();
         } else if ("Sales".equals(selected.getTitle())) {
             showBilling();
+        } else if ("Purchases".equals(selected.getTitle())) {
+            showPurchases();
         } else if ("AI Insights".equals(selected.getTitle())) {
             showAiInsights();
         } else if ("Suppliers".equals(selected.getTitle())) {
@@ -216,6 +224,13 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         BillingView billingView = new BillingView(backendApi);
         VBox.setVgrow(billingView, Priority.ALWAYS);
         pageContent.getChildren().add(billingView);
+    }
+
+    private void showPurchases() {
+        if (purchaseManagementView == null) {
+            purchaseManagementView = new PurchaseManagementView(backendApi);
+        }
+        showIntegratedModule(purchaseManagementView);
     }
 
     private void showReports() {
@@ -277,6 +292,21 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         description.getStyleClass().add("page-description");
 
         VBox intro = new VBox(9, eyebrow, heading, description);
+        ComboBox<Integer> chartRange = new ComboBox<>();
+        chartRange.setId("dashboard-range");
+        chartRange.getItems().setAll(7, 30, 90);
+        chartRange.setValue(30);
+        chartRange.setConverter(new javafx.util.StringConverter<>() {
+            @Override public String toString(Integer days) { return days == null ? "30 days" : days + " days"; }
+            @Override public Integer fromString(String value) { return Integer.valueOf(value.replace(" days", "")); }
+        });
+        Button refreshButton = new Button("Refresh");
+        refreshButton.setId("dashboard-refresh");
+        refreshButton.setOnAction(event -> loadOverview(requestId, chartRange.getValue()));
+        chartRange.setOnAction(event -> loadOverview(requestId, chartRange.getValue()));
+        HBox controls = new HBox(8, new Label("Chart range"), chartRange, refreshButton);
+        controls.setAlignment(Pos.CENTER_LEFT);
+        intro.getChildren().add(controls);
         TilePane metrics = new TilePane();
         metrics.getStyleClass().add("metric-grid");
         metrics.setHgap(16);
@@ -288,9 +318,15 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
                 createMetricCard("products", "PRODUCTS", "Active products"),
                 createMetricCard("inventory-value", "INVENTORY VALUE", "Recorded purchase cost"),
                 createMetricCard("sales-today", "SALES TODAY", "Completed transactions"),
+                createMetricCard("sales-month", "SALES THIS MONTH", "Completed sales total"),
                 createMetricCard("purchases-today", "PURCHASES TODAY", "Recorded purchase total"),
+                createMetricCard("purchases-month", "PURCHASES THIS MONTH", "Non-cancelled records"),
+                createMetricCard("purchase-count", "PURCHASE RECORDS", "Non-cancelled invoices"),
+                createMetricCard("pending-receipts", "PENDING RECEIPTS", "Ordered or partly received"),
+                createMetricCard("selling-potential", "SELLING POTENTIAL", "Not realized revenue"),
                 createMetricCard("low-stock", "LOW STOCK", "At or below threshold"),
-                createMetricCard("out-of-stock", "OUT OF STOCK", "Requires replenishment"));
+                createMetricCard("out-of-stock", "OUT OF STOCK", "Requires replenishment"),
+                createMetricCard("missing-cost", "MISSING COST", "Stocked products without cost"));
 
         overviewStatus = new Label("Loading live shop data…");
         overviewStatus.setId("dashboard-status");
@@ -305,14 +341,18 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         recentActivity.setId("dashboard-recent-activity");
         alertList = new VBox(8);
         alertList.setId("dashboard-alerts");
+        unitStock = new VBox(8);
+        unitStock.setId("dashboard-stock-by-unit");
         HBox recentCard = createOverviewCard("Recent activity", recentActivity);
         HBox alertsCard = createOverviewCard("Alerts", alertList);
+        HBox unitsCard = createOverviewCard("Inventory by unit", unitStock);
         HBox.setHgrow(recentCard, Priority.ALWAYS);
         HBox.setHgrow(alertsCard, Priority.ALWAYS);
-        HBox activity = new HBox(16, recentCard, alertsCard);
+        HBox.setHgrow(unitsCard, Priority.ALWAYS);
+        HBox activity = new HBox(16, recentCard, alertsCard, unitsCard);
         activity.setFillHeight(true);
         pageContent.getChildren().addAll(intro, overviewStatus, metrics, summaryCard, activity);
-        loadOverview(requestId);
+        loadOverview(requestId, chartRange.getValue());
     }
 
     private VBox createMetricCard(String key, String label, String detail) {
@@ -341,10 +381,17 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         return card;
     }
 
-    private void loadOverview(long requestId) {
+    private void loadOverview(long requestId, int days) {
+        long dataRequestId = ++overviewDataRequest;
+        overviewValues.values().forEach(value -> value.setText("--"));
+        overviewSummary.setText("Loading authenticated shop summary…");
+        overviewStatus.setText("Loading live shop data…");
+        recentActivity.getChildren().clear();
+        alertList.getChildren().clear();
+        unitStock.getChildren().clear();
         try {
-            backendApi.dashboard(30).whenComplete((data, error) -> Platform.runLater(() -> {
-                if (closed || requestId != overviewRequest) return;
+            backendApi.dashboard(days).whenComplete((data, error) -> Platform.runLater(() -> {
+                if (closed || requestId != overviewRequest || dataRequestId != overviewDataRequest) return;
                 if (error != null || data == null) {
                     String message = error == null ? "The backend returned no dashboard data." : describe(error);
                     overviewStatus.setText("Dashboard unavailable: " + message);
@@ -360,6 +407,7 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
                 renderOverview(data);
             }));
         } catch (RuntimeException error) {
+            if (closed || requestId != overviewRequest || dataRequestId != overviewDataRequest) return;
             overviewStatus.setText("Dashboard unavailable: " + describe(error));
             overviewStatus.setStyle("-fx-text-fill: #a75434;");
         }
@@ -369,10 +417,17 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
         overviewValues.get("products").setText(Long.toString(data.inventory().totalProducts()));
         overviewValues.get("inventory-value").setText(money(data.inventory().purchaseCostInventoryValue()));
         overviewValues.get("sales-today").setText(money(data.sales().todaySales()));
+        overviewValues.get("sales-month").setText(money(data.sales().monthlySales()));
         overviewValues.get("purchases-today").setText(money(data.purchases().todayAmount()));
+        overviewValues.get("purchases-month").setText(money(data.purchases().monthlyAmount()));
+        overviewValues.get("purchase-count").setText(Long.toString(data.purchases().invoiceCount()));
+        overviewValues.get("pending-receipts").setText(Long.toString(data.purchases().pendingReceipts()));
+        overviewValues.get("selling-potential").setText(money(data.inventory().sellingPricePotentialValue()));
         overviewValues.get("low-stock").setText(Long.toString(data.inventory().lowStockProducts()));
         overviewValues.get("out-of-stock").setText(Long.toString(data.inventory().outOfStockProducts()));
-        overviewStatus.setText("Updated from your authenticated shop records.");
+        overviewValues.get("missing-cost").setText(Long.toString(data.inventory().productsWithoutPurchaseCost()));
+        overviewStatus.setText("Updated from authenticated shop records at "
+            + java.time.LocalTime.now().withNano(0) + ".");
         overviewStatus.setStyle("");
 
         String costNote = data.inventory().productsWithoutPurchaseCost() == 0
@@ -387,6 +442,8 @@ public final class DashboardView extends BorderPane implements DesktopScreen {
                         + " · " + item.status()).toList(), "No recent transactions.");
         fillRows(alertList, data.alerts().stream()
                 .map(alert -> alert.title() + " — " + alert.detail()).toList(), "No active business alerts.");
+        fillRows(unitStock, data.inventory().stockByUnit().stream()
+            .map(item -> item.quantity().toPlainString() + " " + item.unit()).toList(), "No inventory quantities.");
     }
 
     private static void fillRows(VBox target, List<String> rows, String emptyMessage) {

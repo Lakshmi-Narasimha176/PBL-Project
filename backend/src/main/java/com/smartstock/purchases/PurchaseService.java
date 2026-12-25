@@ -1,6 +1,24 @@
 package com.smartstock.purchases;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.smartstock.auth.ShopOwnerPrincipal;
+import com.smartstock.entities.InventoryBatch;
 import com.smartstock.entities.PaymentStatus;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Purchase;
@@ -12,29 +30,13 @@ import com.smartstock.entities.StockMovementType;
 import com.smartstock.entities.Supplier;
 import com.smartstock.notifications.NotificationService;
 import com.smartstock.products.ProductNotFoundException;
+import com.smartstock.repositories.InventoryBatchRepository;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.PurchaseItemRepository;
 import com.smartstock.repositories.PurchaseRepository;
 import com.smartstock.repositories.ShopRepository;
 import com.smartstock.repositories.StockMovementRepository;
-import com.smartstock.repositories.InventoryBatchRepository;
-import com.smartstock.entities.InventoryBatch;
 import com.smartstock.repositories.SupplierRepository;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PurchaseService {
@@ -162,8 +164,10 @@ public class PurchaseService {
     public PurchaseResponse receive(ShopOwnerPrincipal owner, Long purchaseId, ReceivePurchaseRequest request) {
         Purchase purchase = lockPurchase(owner.shopId(), purchaseId);
         PurchaseStatus previousStatus = purchase.getStatus();
-        if (purchase.getStatus() == PurchaseStatus.CANCELLED) {
-            throw new InvalidPurchaseException("This purchase cannot receive additional stock.");
+        if (purchase.getStatus() != PurchaseStatus.ORDERED
+                && purchase.getStatus() != PurchaseStatus.PARTIALLY_RECEIVED
+                && purchase.getStatus() != PurchaseStatus.RECEIVED) {
+            throw new InvalidPurchaseException("Only an ordered purchase can receive stock.");
         }
         List<PurchaseItem> purchaseItems = items.findAllByShop_IdAndPurchase_IdOrderByLineNumberAsc(
                 owner.shopId(), purchaseId);

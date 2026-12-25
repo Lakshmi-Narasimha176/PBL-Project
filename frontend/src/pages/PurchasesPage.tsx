@@ -400,6 +400,7 @@ export function PurchasesPage() {
     recentlyReceived: { id: number; supplierName: string | null; amount: number; purchasedAt: string; status: string }[];
   } | null>(null);
   const [view, setView] = useState<'history' | 'create' | 'ocr'>('history');
+  const [editingDraft, setEditingDraft] = useState(false);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
@@ -470,7 +471,10 @@ export function PurchasesPage() {
     getPurchases({ search, status, paymentStatus, from, to, page: pageIndex, sort }, controller.signal)
       .then(setPage)
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Purchase history could not be loaded.');
+        if (!controller.signal.aborted) {
+          setPage(null);
+          setError(reason instanceof Error ? reason.message : 'Purchase history could not be loaded.');
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -487,6 +491,7 @@ export function PurchasesPage() {
   function showPurchase(result: Purchase) {
     setFeedback(`Purchase #${result.id} saved as ${result.status.toLowerCase().replaceAll('_', ' ')}.`);
     setView('history');
+    setEditingDraft(false);
     navigate(`/purchases/${result.id}`);
     setRefresh((value) => value + 1);
   }
@@ -540,12 +545,18 @@ export function PurchasesPage() {
     if (loading && !purchase) return <div className="workspace"><p className="loading-panel">Loading purchase details…</p></div>;
     if (!purchase) return <div className="workspace"><div className="notice notice-error" role="alert">{error || 'Purchase not found.'}</div>
       <button className="button button-secondary" onClick={() => navigate('/purchases')}>Back to history</button></div>;
+    if (editingDraft && purchase.status === 'DRAFT') {
+      return <PurchaseForm products={products} suppliers={suppliers} purchase={purchase}
+        onSaved={showPurchase} onCreateSupplier={addSupplier} onCancel={() => setEditingDraft(false)} />;
+    }
     return (
       <section className="workspace">
         <div className="page-heading">
           <div><p className="eyebrow">Purchase details</p><h1>Purchase #{purchase.id}</h1>
             <p className="intro">{purchase.supplierName ?? 'No supplier'} · {new Date(purchase.purchasedAt).toLocaleString()}</p></div>
           <div className="form-actions">
+            {purchase.status === 'DRAFT' && <button className="button button-secondary"
+              onClick={() => setEditingDraft(true)}>Edit draft</button>}
             <button className="button button-secondary" onClick={() => window.print()}>Print / Save PDF</button>
             <button className="button button-secondary" onClick={() => navigate('/purchases')}>Purchase history</button>
           </div>
@@ -632,9 +643,17 @@ export function PurchasesPage() {
             </form>
             <div className="action-buttons">
               {purchase.status === 'DRAFT' && <button className="button button-secondary" disabled={actionBusy}
-                onClick={() => performAction(() => orderPurchase(purchase.id), () => 'Purchase marked as ordered.')}>Mark as ordered</button>}
+                onClick={() => {
+                  if (window.confirm(`Mark purchase #${purchase.id} as ordered? Draft editing will no longer be available.`)) {
+                    void performAction(() => orderPurchase(purchase.id), () => 'Purchase marked as ordered.');
+                  }
+                }}>Mark as ordered</button>}
               {(purchase.status === 'DRAFT' || purchase.status === 'ORDERED') && <button className="button button-danger" disabled={actionBusy}
-                onClick={() => performAction(() => cancelPurchase(purchase.id), () => 'Purchase cancelled.')}>Cancel purchase</button>}
+                onClick={() => {
+                  if (window.confirm(`Cancel purchase #${purchase.id}? This cannot be undone.`)) {
+                    void performAction(() => cancelPurchase(purchase.id), () => 'Purchase cancelled.');
+                  }
+                }}>Cancel purchase</button>}
             </div>
           </section>
         </div>

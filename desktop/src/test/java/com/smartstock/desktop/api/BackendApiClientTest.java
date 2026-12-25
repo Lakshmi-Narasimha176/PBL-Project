@@ -1,27 +1,28 @@
 package com.smartstock.desktop.api;
 
-import com.smartstock.desktop.config.ApplicationConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.List;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 
+import org.junit.jupiter.api.AfterEach;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartstock.desktop.config.ApplicationConfig;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 
 class BackendApiClientTest {
     private HttpServer server;
@@ -323,6 +324,80 @@ class BackendApiClientTest {
         assertTrue(saleBody.get().contains("\"taxRate\":7.5"));
         assertTrue(saleBody.get().contains("\"unitPrice\":50"));
         assertEquals("Bearer test-access-token", authorization.get());
+    }
+
+    @Test
+    void purchaseLifecycleUsesAuthenticatedEndpointsAndPreservesDecimalPayloads() throws Exception {
+        AtomicInteger authenticatedCalls = new AtomicInteger();
+        AtomicReference<String> listQuery = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> createBody = new AtomicReference<>();
+        String purchaseJson = """
+                {"id":42,"supplierId":12,"supplierName":"Aarav Foods","purchasedAt":"2026-12-05T10:00:00Z",
+                 "invoiceNumber":"INV-42","invoiceDate":"2026-12-05","paymentStatus":"UNPAID",
+                 "paymentMethod":"CASH","notes":null,"status":"ORDERED","subtotal":12.5000,
+                 "discountAmount":0.2500,"taxAmount":0.9188,"additionalCharges":1.0000,"totalAmount":14.1688,
+                 "items":[{"id":71,"productId":7,"productName":"Rice","sku":"RICE-1","lineNumber":1,
+                   "quantity":2.5000,"receivedQuantity":1.2500,"remainingQuantity":1.2500,"unit":"kg",
+                   "unitCost":5.0000,"discountAmount":0.2500,"taxRate":7.5000,"taxAmount":0.9188,
+                   "lineTotal":13.1688,"stockMovements":[{"movementId":90,"quantityAdded":1.2500,
+                     "recordedAt":"2026-12-05T11:00:00Z"}]}]}
+                """;
+        startServer(exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if ("/api/v1/auth/login".equals(path)) {
+                respond(exchange, 200, authResponse(Instant.now().plusSeconds(600)));
+                return;
+            }
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            authenticatedCalls.incrementAndGet();
+            if ("/api/v1/purchases".equals(path) && "GET".equals(exchange.getRequestMethod())) {
+                listQuery.set(exchange.getRequestURI().getRawQuery());
+                respond(exchange, 200, """
+                        {"content":[{"id":42,"supplierName":"Aarav Foods","invoiceNumber":"INV-42",
+                          "purchasedAt":"2026-12-05T10:00:00Z","itemCount":1,"totalQuantity":2.5000,
+                          "totalAmount":14.1688,"paymentStatus":"UNPAID","status":"ORDERED"}],
+                         "totalElements":1,"totalPages":1,"number":0,"size":20}
+                        """);
+            } else {
+                if ("POST".equals(exchange.getRequestMethod()) && "/api/v1/purchases".equals(path)) {
+                    createBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                } else if (exchange.getRequestBody().available() > 0) {
+                    exchange.getRequestBody().readAllBytes();
+                }
+                respond(exchange, 200, purchaseJson);
+            }
+        });
+        BackendApiClient client = createClient();
+        client.login(new LoginRequest("owner@example.com", "StrongPassword1!" )).get(3, TimeUnit.SECONDS);
+
+        PurchasePage page = client.listPurchases("INV-42", "ORDERED", "UNPAID", 0, 20, "date_desc")
+                .get(3, TimeUnit.SECONDS);
+        PurchaseInfo details = client.getPurchase(42L).get(3, TimeUnit.SECONDS);
+        PurchaseRequest request = new PurchaseRequest(12L, Instant.parse("2026-12-05T10:00:00Z"), "INV-42",
+                java.time.LocalDate.of(2026, 12, 5), "UNPAID", "CASH", null,
+                new java.math.BigDecimal("1.0000"), List.of(new PurchaseRequest.Item(7L,
+                        new java.math.BigDecimal("2.5000"), new java.math.BigDecimal("5.0000"),
+                        new java.math.BigDecimal("0.2500"), new java.math.BigDecimal("7.5000"))));
+        client.createPurchase(request).get(3, TimeUnit.SECONDS);
+        client.updatePurchase(42L, request).get(3, TimeUnit.SECONDS);
+        client.orderPurchase(42L).get(3, TimeUnit.SECONDS);
+        client.receivePurchase(42L, new ReceivePurchaseRequest(List.of(new ReceivePurchaseRequest.Item(
+                71L, new java.math.BigDecimal("1.2500"), "BATCH-1", java.time.LocalDate.of(2027, 1, 1)))))
+                .get(3, TimeUnit.SECONDS);
+        client.updatePurchasePayment(42L, new UpdatePurchasePaymentRequest("PARTIAL", "CASH"))
+                .get(3, TimeUnit.SECONDS);
+        client.cancelPurchase(42L).get(3, TimeUnit.SECONDS);
+
+        assertEquals(1L, page.totalElements());
+        assertEquals(new java.math.BigDecimal("14.1688"), page.content().getFirst().totalAmount());
+        assertEquals(new java.math.BigDecimal("1.2500"), details.items().getFirst().stockMovements().getFirst().quantityAdded());
+        assertTrue(listQuery.get().contains("search=INV-42"));
+        assertTrue(listQuery.get().contains("status=ORDERED"));
+        assertTrue(createBody.get().contains("\"quantity\":2.5000"));
+        assertTrue(createBody.get().contains("\"unitCost\":5.0000"));
+        assertEquals("Bearer test-access-token", authorization.get());
+        assertEquals(8, authenticatedCalls.get());
     }
 
     @Test

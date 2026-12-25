@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { login, registerOwner } from '../api/client';
+import { login, loginWithGoogle, registerOwner } from '../api/client';
+import { getGoogleIdToken } from '../config/firebase';
 
 interface AuthPageProps {
   onAuthenticated: (token: string, shopName: string) => void;
@@ -33,6 +34,13 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function signInWithGoogle() {
+    setError(''); setLoading(true);
+    try { const response = await loginWithGoogle(await getGoogleIdToken()); onAuthenticated(response.accessToken, response.shopName); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to sign in with Google.'); }
+    finally { setLoading(false); }
   }
 
   return (
@@ -89,6 +97,10 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           {loading ? 'Please wait…' : creatingAccount ? 'Create account' : 'Sign in'}
         </button>
       </form>
+      {!creatingAccount && <>
+        <div className="auth-divider">or</div>
+        <button className="button button-secondary" type="button" disabled={loading} onClick={signInWithGoogle}>Continue with Google</button>
+      </>}
       <button className="text-button" type="button" onClick={() => {
         setError('');
         setCreatingAccount(!creatingAccount);

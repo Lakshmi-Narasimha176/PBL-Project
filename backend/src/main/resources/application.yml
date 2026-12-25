@@ -38,6 +38,8 @@ logging:
   level:
     root: INFO
     org.springframework.security: WARN
+firebase:
+  project-id: ${FIREBASE_PROJECT_ID:smart-stock-2}
 smartstock:
   jwt:
     secret: ${SMARTSTOCK_JWT_SECRET:}

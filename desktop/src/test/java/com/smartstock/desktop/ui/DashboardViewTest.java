@@ -1,23 +1,5 @@
 package com.smartstock.desktop.ui;
 
-import com.smartstock.desktop.api.ShopProfile;
-import com.smartstock.desktop.api.BackendApi;
-import com.smartstock.desktop.api.DashboardInfo;
-import com.smartstock.desktop.api.ProductInfo;
-import com.smartstock.desktop.api.ReportsInfo;
-import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
-import javafx.application.Platform;
-import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
-import javafx.scene.control.Button;
-import javafx.scene.control.RadioButton;
-import javafx.scene.control.TextField;
-import javafx.scene.control.Label;
-import javafx.stage.Stage;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,6 +7,25 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import com.smartstock.desktop.api.BackendApi;
+import com.smartstock.desktop.api.DashboardInfo;
+import com.smartstock.desktop.api.ProductInfo;
+import com.smartstock.desktop.api.ReportsInfo;
+import com.smartstock.desktop.api.ShopProfile;
+import com.smartstock.desktop.settings.model.ApplicationSettings.Theme;
+
+import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.TextField;
+import javafx.stage.Stage;
 
 class DashboardViewTest {
     @BeforeAll
@@ -63,10 +64,15 @@ class DashboardViewTest {
                 new DashboardInfo.BusinessSummary("Sales summary.", "Inventory summary.",
                         "Purchase summary.", "Best seller summary."),
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
+            AtomicReference<Integer> requestedDays = new AtomicReference<>();
         BackendApi api = (BackendApi) java.lang.reflect.Proxy.newProxyInstance(
-                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) ->
-                        method.getName().equals("dashboard")
-                                ? java.util.concurrent.CompletableFuture.completedFuture(data) : null);
+                BackendApi.class.getClassLoader(), new Class<?>[] {BackendApi.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("dashboard")) {
+                    requestedDays.set((Integer) args[0]);
+                    return java.util.concurrent.CompletableFuture.completedFuture(data);
+                    }
+                    return null;
+                });
         AtomicReference<DashboardView> view = new AtomicReference<>();
         AtomicReference<Stage> stage = new AtomicReference<>();
         runOnFxThread(() -> {
@@ -92,6 +98,13 @@ class DashboardViewTest {
                 assertTrue(hasText(dashboard, "SALE · Rice · ₹120.50 · COMPLETED"));
                 assertTrue(hasText(dashboard, "Low stock: Rice — Available 1; minimum threshold 5."));
                 assertTrue(((Label) findNode(dashboard, "dashboard-status")).getText().contains("Updated"));
+                assertNotNull(findNode(dashboard, "dashboard-refresh"));
+                javafx.scene.control.ComboBox<Integer> range = (javafx.scene.control.ComboBox<Integer>)
+                    findNode(dashboard, "dashboard-range");
+                assertEquals(30, range.getValue());
+                range.setValue(7);
+                range.fireEvent(new javafx.event.ActionEvent());
+                assertEquals(7, requestedDays.get());
             });
         } finally {
             runOnFxThread(() -> {
@@ -162,6 +175,8 @@ class DashboardViewTest {
                                         new DashboardInfo.BusinessSummary("", "", "", ""),
                                         java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of()));
                         if (method.getName().equals("listProducts")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<ProductInfo>of());
+                        if (method.getName().equals("listPurchases")) return java.util.concurrent.CompletableFuture.completedFuture(
+                            new com.smartstock.desktop.api.PurchasePage(java.util.List.of(), 0L, 0, 0, 20, null));
                         if (method.getName().equals("listSuppliers")) return java.util.concurrent.CompletableFuture.completedFuture(java.util.List.of());
                         if (method.getName().equals("listNotifications")) return java.util.concurrent.CompletableFuture.completedFuture(
                                 new com.smartstock.desktop.api.NotificationPage(java.util.List.of(), 0L, 0, 0, 20, null));
@@ -235,7 +250,8 @@ class DashboardViewTest {
                 assertNotNull(findNode(dashboard, "settings-root"));
 
                 ((Button) findNode(dashboard, "workspace-nav-purchases")).fire();
-                assertTrue(hasText(dashboard, "Purchases workspace"));
+                assertNotNull(findNode(dashboard, "purchase-root"));
+                assertNotNull(findNode(dashboard, "purchase-table"));
                 ((Button) findNode(dashboard, "workspace-nav-reports")).fire();
                 assertTrue(hasText(dashboard, "Reports"));
             } finally {

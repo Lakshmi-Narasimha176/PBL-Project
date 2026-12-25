@@ -1,0 +1,209 @@
+diff --git a/frontend/src/pages/AuthPage.tsx b/frontend/src/pages/AuthPage.tsx
+index 25de6f9..f7b3fc3 100644
+--- a/frontend/src/pages/AuthPage.tsx
++++ b/frontend/src/pages/AuthPage.tsx
+@@ -1,6 +1,12 @@
+ import { useState } from 'react';
+ import type { FormEvent } from 'react';
+ import { login, registerOwner } from '../api/client';
++import './auth.css';
++
++const shelf = [
++  { name: 'Rice', level: 82 }, { name: 'Atta', level: 64 }, { name: 'Sugar', level: 71 },
++  { name: 'Toor dal', level: 14, low: true }, { name: 'Oil', level: 56 }, { name: 'Tea', level: 90 },
++];
+ 
+ interface AuthPageProps {
+   onAuthenticated: (token: string, shopName: string) => void;
+@@ -10,6 +16,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
+   const [creatingAccount, setCreatingAccount] = useState(false);
+   const [error, setError] = useState('');
+   const [loading, setLoading] = useState(false);
++  const [showPassword, setShowPassword] = useState(false);
+   const [values, setValues] = useState({
+     shopName: '',
+     shopLocation: '',
+@@ -36,65 +43,88 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
+   }
+ 
+   return (
+-    <section className="auth-card" aria-labelledby="auth-heading">
+-      <p className="eyebrow">Private shop workspace</p>
+-      <h1 id="auth-heading">{creatingAccount ? 'Create your SmartStock account' : 'Welcome back'}</h1>
+-      <p className="intro">
+-        {creatingAccount
+-          ? 'Create an owner account to keep your inventory and purchasing data private.'
+-          : 'Sign in to see your shop dashboard and manage purchases.'}
+-      </p>
+-      <form className="stack-form" onSubmit={submit}>
+-        {creatingAccount && (
+-          <>
+-            <label>
+-              Shop name
+-              <input required maxLength={150} value={values.shopName}
+-                onChange={(event) => setValues({ ...values, shopName: event.target.value })} />
+-            </label>
+-            <label>
+-              Shop location
+-              <input required maxLength={255} value={values.shopLocation}
+-                onChange={(event) => setValues({ ...values, shopLocation: event.target.value })} />
+-            </label>
+-            <label>
+-              Owner name
+-              <input required maxLength={150} value={values.ownerName}
+-                onChange={(event) => setValues({ ...values, ownerName: event.target.value })} />
+-            </label>
+-          </>
+-        )}
+-        <label>
+-          Email
+-          <input required type="email" autoComplete="email" value={values.email}
+-            onChange={(event) => setValues({ ...values, email: event.target.value })} />
+-        </label>
+-        <label>
+-          Password
+-          <input required type="password" autoComplete={creatingAccount ? 'new-password' : 'current-password'}
+-            value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
+-        </label>
+-        {creatingAccount && (
+-          <>
+-            <p className="field-hint">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
+-            <label>
+-              Confirm password
+-              <input required type="password" autoComplete="new-password" value={values.passwordConfirmation}
+-                onChange={(event) => setValues({ ...values, passwordConfirmation: event.target.value })} />
+-            </label>
+-          </>
+-        )}
+-        {error && <p className="form-error" role="alert">{error}</p>}
+-        <button className="button button-primary" type="submit" disabled={loading}>
+-          {loading ? 'Please wait…' : creatingAccount ? 'Create account' : 'Sign in'}
++    <div className="auth-screen">
++      <div className="auth-hero">
++        <p className="auth-brand">
++          <svg width="44" height="44" viewBox="0 0 120 120" aria-hidden="true"><path d="M101.6 36 60 12 18.4 36 60 60l41.6 24L60 108 18.4 84" fill="none" stroke="#F2B33D" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round" /></svg>
++          SmartStock
++        </p>
++        <h2>Restock before the shelf goes empty.</h2>
++        <p className="auth-lead">Billing, purchases and stock for your shop, in one place.</p>
++        <figure className="auth-shelf">
++          <ul>
++            {shelf.map((item) => (
++              <li key={item.name} className={item.low ? 'is-low' : undefined}>
++                <span className="auth-jar"><i style={{ height: `${item.level}%` }} /></span>
++                {item.name}
++              </li>
++            ))}
++          </ul>
++          <figcaption><strong>Example:</strong> toor dal is running low. Time to reorder.</figcaption>
++        </figure>
++      </div>
++      <section className="auth-panel" aria-labelledby="auth-heading">
++        <h1 id="auth-heading">{creatingAccount ? 'Create your SmartStock account' : 'Welcome back'}</h1>
++        <p className="intro">
++          {creatingAccount
++            ? 'Create an owner account to keep your inventory and purchasing data private.'
++            : 'Sign in to see your shop dashboard and manage purchases.'}
++        </p>
++        <form className="stack-form" onSubmit={submit}>
++          {creatingAccount && (
++            <>
++              <label>
++                Shop name
++                <input required maxLength={150} value={values.shopName}
++                  onChange={(event) => setValues({ ...values, shopName: event.target.value })} />
++              </label>
++              <label>
++                Shop location
++                <input required maxLength={255} value={values.shopLocation}
++                  onChange={(event) => setValues({ ...values, shopLocation: event.target.value })} />
++              </label>
++              <label>
++                Owner name
++                <input required maxLength={150} value={values.ownerName}
++                  onChange={(event) => setValues({ ...values, ownerName: event.target.value })} />
++              </label>
++            </>
++          )}
++          <label>
++            Email
++            <input required type="email" autoComplete="email" value={values.email}
++              onChange={(event) => setValues({ ...values, email: event.target.value })} />
++          </label>
++          <label>
++            Password
++            <input required type={showPassword ? 'text' : 'password'} autoComplete={creatingAccount ? 'new-password' : 'current-password'}
++              value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
++          </label>
++          <button className="auth-peek" type="button" onClick={() => setShowPassword(!showPassword)}>
++            {showPassword ? 'Hide' : 'Show'} what I typed
++          </button>
++          {creatingAccount && (
++            <>
++              <p className="field-hint">Use 12+ characters with uppercase, lowercase, a number, and a symbol.</p>
++              <label>
++                Confirm password
++                <input required type="password" autoComplete="new-password" value={values.passwordConfirmation}
++                  onChange={(event) => setValues({ ...values, passwordConfirmation: event.target.value })} />
++              </label>
++            </>
++          )}
++          {error && <p className="form-error" role="alert">{error}</p>}
++          <button className="button button-primary" type="submit" disabled={loading}>
++            {loading ? 'Please wait…' : creatingAccount ? 'Create account' : 'Sign in'}
++          </button>
++        </form>
++        <button className="text-button" type="button" onClick={() => {
++          setError('');
++          setCreatingAccount(!creatingAccount);
++        }}>
++          {creatingAccount ? 'Already have an account? Sign in' : 'New to SmartStock? Create an account'}
+         </button>
+-      </form>
+-      <button className="text-button" type="button" onClick={() => {
+-        setError('');
+-        setCreatingAccount(!creatingAccount);
+-      }}>
+-        {creatingAccount ? 'Already have an account? Sign in' : 'New to SmartStock? Create an account'}
+-      </button>
+-    </section>
++      </section>
++    </div>
+   );
+ }
+diff --git a/frontend/src/pages/auth.css b/frontend/src/pages/auth.css
+new file mode 100644
+index 0000000..354db21
+--- /dev/null
++++ b/frontend/src/pages/auth.css
+@@ -0,0 +1,30 @@
++@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap');
++
++.auth-screen { position: fixed; inset: 0; z-index: 50; display: grid; grid-template-columns: 1.3fr 1fr; overflow-y: auto; background: #fffdf7; color: #12251e; }
++.auth-hero { display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: clamp(28px, 5vw, 80px); background: radial-gradient(circle at 15% 0%, #1b6a50, #0e3b2e 60%); color: #eef5f0; }
++.auth-brand { display: flex; align-items: center; gap: 12px; margin: 0; font: 800 1.4rem 'Bricolage Grotesque', system-ui, sans-serif; }
++.auth-hero h2 { margin: 0; max-width: 12ch; font: 800 clamp(2.4rem, 5vw, 4.8rem)/0.98 'Bricolage Grotesque', system-ui, sans-serif; letter-spacing: -0.03em; }
++.auth-lead { margin: 0; font-size: 1.15rem; color: #bcd8ca; }
++.auth-shelf { margin: 16px 0 0; max-width: 620px; }
++.auth-shelf ul { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin: 0; padding: 0 0 12px; list-style: none; border-bottom: 10px solid #c98b4a; border-radius: 4px; }
++.auth-shelf li { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.85rem; white-space: nowrap; }
++.auth-jar { display: flex; align-items: flex-end; width: 100%; height: 120px; overflow: hidden; border: 2px solid #ffffff55; border-top-width: 8px; border-radius: 14px; background: #ffffff10; }
++.auth-jar i { display: block; width: 100%; background: #8fd3ae; }
++.is-low { color: #f2b33d; font-weight: 700; }
++.is-low .auth-jar { border-color: #f2b33d; }
++.is-low .auth-jar i { background: #f2b33d; animation: restock 5s ease-in-out infinite; }
++.auth-shelf figcaption { margin-top: 14px; color: #bcd8ca; }
++@keyframes restock { 0%, 35% { height: 14%; } 60%, 85% { height: 88%; } 100% { height: 14%; } }
++.auth-panel { align-self: center; justify-self: center; width: min(420px, 100%); box-sizing: border-box; padding: 32px 24px; }
++.auth-panel h1 { font-family: 'Bricolage Grotesque', system-ui, sans-serif; }
++.auth-panel .button-primary { width: 100%; background: #0e3b2e; }
++.auth-peek { align-self: flex-start; border: 0; background: none; padding: 0; color: #27714b; cursor: pointer; }
++.auth-screen :focus-visible { outline: 3px solid #f2b33d; outline-offset: 2px; }
++@media (max-width: 860px) {
++  .auth-screen { display: block; }
++  .auth-hero { gap: 16px; }
++  .auth-shelf ul { gap: 6px; }
++  .auth-shelf li { font-size: 0.7rem; }
++  .auth-jar { height: 70px; }
++}
++@media (prefers-reduced-motion: reduce) { .is-low .auth-jar i { animation: none; } }

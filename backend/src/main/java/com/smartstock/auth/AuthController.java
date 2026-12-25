@@ -14,9 +14,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
     private final ShopOwnerAuthService authService;
+    private final FirebaseIdTokenVerifier firebaseIdTokenVerifier;
 
-    public AuthController(ShopOwnerAuthService authService) {
+    public AuthController(ShopOwnerAuthService authService, FirebaseIdTokenVerifier firebaseIdTokenVerifier) {
         this.authService = authService;
+        this.firebaseIdTokenVerifier = firebaseIdTokenVerifier;
     }
 
     @PostMapping("/register")
@@ -28,6 +30,11 @@ public class AuthController {
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
+    }
+
+    @PostMapping("/google")
+    public AuthResponse loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request) {
+        return authService.loginWithGoogle(firebaseIdTokenVerifier.verifyEmail(request.idToken()));
     }
 
     @GetMapping("/me")

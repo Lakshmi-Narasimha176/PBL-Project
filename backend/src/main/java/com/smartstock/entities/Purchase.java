@@ -4,6 +4,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
+
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,8 +23,6 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "purchases")
@@ -172,8 +174,8 @@ public class Purchase {
     }
 
     public void markReceived(PurchaseStatus newStatus) {
-        if (status == PurchaseStatus.CANCELLED || status == PurchaseStatus.RECEIVED) {
-            throw new IllegalStateException("This purchase cannot receive additional stock.");
+        if (status != PurchaseStatus.ORDERED && status != PurchaseStatus.PARTIALLY_RECEIVED) {
+            throw new IllegalStateException("Only an ordered purchase can receive stock.");
         }
         if (newStatus != PurchaseStatus.PARTIALLY_RECEIVED && newStatus != PurchaseStatus.RECEIVED) {
             throw new IllegalArgumentException("Invalid receiving status.");
