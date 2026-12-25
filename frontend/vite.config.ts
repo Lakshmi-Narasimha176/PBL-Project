@@ -7,7 +7,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
-      host: '127.0.0.1',
+      host: 'localhost',
       proxy: {
         '/api': {
           target: env.VITE_BACKEND_URL ?? 'http://127.0.0.1:8080',
