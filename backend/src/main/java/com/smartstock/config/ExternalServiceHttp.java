@@ -14,4 +14,12 @@ public final class ExternalServiceHttp {
         factory.setReadTimeout(Duration.ofSeconds(5));
         return factory;
     }
+
+    /** Longer bounded timeouts for high-latency government open-data endpoints (e.g. data.gov.in). */
+    public static ClientHttpRequestFactory agmarknetRequestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setReadTimeout(Duration.ofSeconds(25));
+        return factory;
+    }
 }

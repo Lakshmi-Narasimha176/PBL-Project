@@ -219,6 +219,7 @@ export interface MarketPrice {
   id: number; commodity: string; marketArea: string; marketName: string; price: number; unit: string;
   priceDate: string; source: string; sourceTimestamp: string; stale: boolean;
   changeFromPrevious: number | null; changePercent: number | null;
+  state?: string | null; currency?: string | null; minPrice?: number | null; maxPrice?: number | null;
 }
 
 export interface MarketLocation {
@@ -486,8 +487,11 @@ export function getMarketLocations(commodity: string, signal?: AbortSignal): Pro
 export function getMarketProviderStatuses(signal?: AbortSignal): Promise<MarketProviderStatus[]> {
   return request('/market-prices/providers', { signal });
 }
-export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'>): Promise<MarketPrice> {
+export function createMarketPrice(input: Omit<MarketPrice, 'id'|'sourceTimestamp'|'stale'|'changeFromPrevious'|'changePercent'|'state'|'currency'|'minPrice'|'maxPrice'>): Promise<MarketPrice> {
   return request('/market-prices', { method: 'POST', body: JSON.stringify(input) });
+}
+export function syncAllMarketSources(): Promise<{ agmarknetImported: number; cedaImported: number; providerNotes: string[] }> {
+  return request('/market-prices/sync-all', { method: 'POST' });
 }
 export async function importMarketPriceCsv(file: File): Promise<number> {
   const form = new FormData(); form.append('file', file);

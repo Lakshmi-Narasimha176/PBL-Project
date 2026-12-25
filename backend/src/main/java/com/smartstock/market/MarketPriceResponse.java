@@ -9,4 +9,4 @@ public record MarketPriceResponse(Long id, String commodity, String marketArea, 
         boolean stale, BigDecimal changeFromPrevious, BigDecimal changePercent,
         BigDecimal normalizedPrice, String normalizedUnit, BigDecimal normalizationFactor,
         String normalizationRuleVersion, String sourceRecordId, String priceDefinition,
-        String state, String currency) { }
+        String state, String currency, BigDecimal minPrice, BigDecimal maxPrice) { }

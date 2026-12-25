@@ -10,6 +10,8 @@ import {
 } from '../api/client';
 import type { FestivalAnalysis, Product, ProductFestivalEvent, ProductFestivalEventRequest } from '../api/client';
 
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
 const blank: ProductFestivalEventRequest = {
   eventName: '', state: '', city: '', startDate: '', endDate: '', productIds: [],
 };
@@ -183,36 +185,35 @@ export function FestivalsPage() {
           onClick={() => { setEditing(undefined); setDraft(blank); }}>Cancel edit</button>}
       </div>
     </form>
-    <section className="panel"><div className="section-heading"><h2>Saved events and historical demand</h2></div>
-      {items.length === 0 ? <p className="empty-state">No festival events saved yet.</p>
-        : <div className="stack-form">{items.map(item => {
+    <section className="panel"><div className="section-heading"><h2>Upcoming festivals</h2></div>
+      {(() => {
+        const upcoming = items.filter(item => item.endDate >= today()).sort((a, b) => a.startDate.localeCompare(b.startDate));
+        if (upcoming.length === 0) return <p className="empty-state">No festival events saved yet.</p>;
+        return <div className="stack-form">{upcoming.map(item => {
           const analysis = analyses[item.id];
+          const linkedNames = item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`);
+          const suggestedNames = (item.suggestedProductIds ?? [])
+            .filter(id => !item.productIds.includes(id))
+            .map(id => products.find(product => product.id === id)?.name ?? `#${id}`);
           return <article className="panel" key={item.id}>
             <div className="section-heading"><div><h3>{item.eventName}</h3>
-              <p>{item.startDate} – {item.endDate}{[item.city, item.state].filter(Boolean).length
-                ? ` · ${[item.city, item.state].filter(Boolean).join(', ')}` : ''}</p></div>
+              <p>{item.startDate} – {item.endDate}</p></div>
               <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
-            <p>Products: {item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}</p>
-            {item.sourceName && <p className="notice" role="status">Imported from {item.sourceName}. {item.requiresProductReview
-              ? `Review and link affected products before this event can influence procurement.${item.suggestedProductIds?.length
-                ? ` Suggested matches: ${item.suggestedProductIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`).join(', ')}.` : ''}`
-              : 'Owner-linked products are included in historical analysis.'}
-              {' '}Date confidence is {item.dateConfidence ?? 'UNRATED'}{item.dateTentative ? ' and tentative' : ''}.
-              {item.calendarDateNotes ? ` ${item.calendarDateNotes}` : ''}</p>}
-            {!analysis ? <p role="status">Loading historical comparison…</p>
-              : analysis.dataSufficiency === 'INSUFFICIENT_HISTORY'
-                ? <p className="notice" role="status">Insufficient matching history. At least two prior periods with baseline sales are required before a product uplift is used.</p>
-                : <div className="table-wrap"><table><thead><tr><th>Product</th><th>Normal/day</th><th>Event/day</th><th>Change</th><th>Signal</th><th>Confidence</th></tr></thead>
-                  <tbody>{analysis.products.map(signal => <tr key={signal.productId}>
-                    <td>{signal.productName}</td><td>{quantity(signal.normalDailyQuantity)}</td>
-                    <td>{quantity(signal.eventDailyQuantity)}</td>
-                    <td>{signal.demandChangePercent === null ? '—' : `${signal.demandChangePercent.toFixed(1)}%`}</td>
-                    <td>{signal.direction}</td><td>{signal.confidence}</td>
-                  </tr>)}</tbody></table></div>}
+            {suggestedNames.length > 0 && <p>Suggested products: {suggestedNames.join(', ')}</p>}
+            {linkedNames.length > 0 && <p>Products: {linkedNames.join(', ')}</p>}
+            {analysis && analysis.dataSufficiency !== 'INSUFFICIENT_HISTORY' && analysis.products.length > 0 &&
+              <div className="table-wrap"><table><thead><tr><th>Product</th><th>Normal/day</th><th>Event/day</th><th>Change</th><th>Signal</th><th>Confidence</th></tr></thead>
+                <tbody>{analysis.products.map(signal => <tr key={signal.productId}>
+                  <td>{signal.productName}</td><td>{quantity(signal.normalDailyQuantity)}</td>
+                  <td>{quantity(signal.eventDailyQuantity)}</td>
+                  <td>{signal.demandChangePercent === null ? '—' : `${signal.demandChangePercent.toFixed(1)}%`}</td>
+                  <td>{signal.direction}</td><td>{signal.confidence}</td>
+                </tr>)}</tbody></table></div>}
           </article>;
-        })}</div>}
+        })}</div>;
+      })()}
     </section>
   </div>;
 }

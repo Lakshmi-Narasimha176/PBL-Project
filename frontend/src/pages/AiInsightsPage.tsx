@@ -5,6 +5,11 @@ import type { AiInventoryInsights, AiProcurementInsights, ProductFestivalEvent, 
 const money = (value: number | null | undefined) => value == null ? '—' : `₹${value.toFixed(2)}`;
 const quantity = (value: number | null | undefined, unit: string) => value == null ? '—' : `${Number(value.toFixed(2))} ${unit}`;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const addDays = (isoDate: string, days: number) => {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 const forecastModels = [
   { key: 'trailing_7_day_mean', label: 'Trailing 7-day average' },
   { key: 'weekly_seasonal_naive', label: 'Weekly seasonal pattern' },
@@ -81,8 +86,15 @@ export function AiInsightsPage() {
   const productById = useMemo(() => new Map(products.map(product => [product.id, product])), [products]);
   const relevantEvents = (productId: number) => events.filter(event => event.productIds?.includes(productId)
     && event.endDate >= today()).sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const upcomingByDays = useMemo(() => events.filter(event => event.endDate >= today())
-    .sort((a, b) => a.startDate.localeCompare(b.startDate)), [events]);
+  const upcomingByDays = useMemo(() => {
+    const start = today();
+    const cutoff = addDays(start, 45);
+    return events
+      .filter(event => event.endDate >= start && event.startDate <= cutoff
+        && ((event.productIds?.length ?? 0) > 0 || (event.suggestedProductIds?.length ?? 0) > 0))
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      .slice(0, 5);
+  }, [events]);
 
   return <div className="workspace">
     <div className="page-heading"><div><p className="eyebrow">Decision support</p><h1>AI Insights</h1>
@@ -190,9 +202,19 @@ export function AiInsightsPage() {
         </tbody></table></div> : inventory && <div className="empty-state"><strong>No inventory risks reported</strong><p>{inventory.product_count} products analyzed; no actionable risks were returned.</p></div>}
     </section>
 
-    <section className="panel"><div className="section-heading"><div><h2>Upcoming linked events</h2><p>Only owner-entered events linked to products are shown here.</p></div></div>
-      {upcomingByDays.length ? <ul className="event-list">{upcomingByDays.map(event => <li key={event.id}><strong>{event.eventName}</strong><span>{event.startDate} to {event.endDate}</span><small>{event.productIds.length} linked product(s)</small></li>)}</ul>
-        : <div className="empty-state"><strong>No upcoming product-linked festivals</strong><p>Add events and link relevant products in Festival Intelligence.</p></div>}
+    <section className="panel"><div className="section-heading"><div><h2>Nearest upcoming festivals</h2></div></div>
+      {upcomingByDays.length ? <ul className="event-list">{upcomingByDays.map(event => {
+        const linkedNames = (event.productIds ?? []).map(id => productById.get(id)?.name).filter((name): name is string => Boolean(name));
+        const suggestedNames = (event.suggestedProductIds ?? []).filter(id => !(event.productIds ?? []).includes(id))
+          .map(id => productById.get(id)?.name).filter((name): name is string => Boolean(name));
+        return <li key={event.id}>
+          <strong>{event.eventName}</strong>
+          <span>{event.startDate === event.endDate ? event.startDate : `${event.startDate} to ${event.endDate}`}</span>
+          {suggestedNames.length > 0 && <small>Suggested to buy: {suggestedNames.join(', ')}</small>}
+          {linkedNames.length > 0 && <small>Linked products: {linkedNames.join(', ')}</small>}
+        </li>;
+      })}</ul>
+        : <div className="empty-state"><strong>No upcoming festivals with product suggestions</strong></div>}
     </section>
   </div>;
 }

@@ -74,7 +74,11 @@ public class MarketIntelligenceService {
             Map.entry("sunflower oil", "Sunflower Oil"),
             Map.entry("haldi", "Turmeric"),
             Map.entry("mirch", "Chilli Red"),
-            Map.entry("jeera", "Cummin Seed(Jeera)"));
+            Map.entry("jeera", "Cummin Seed(Jeera)"),
+            Map.entry("soybean", "Soyabean"),
+            Map.entry("soyabean", "Soyabean"),
+            Map.entry("corn", "Maize"),
+            Map.entry("maize", "Maize"));
 
     private final MarketPriceRepository prices;
     private final MarketBulletinRepository bulletins;
@@ -178,6 +182,7 @@ public class MarketIntelligenceService {
         String status;
         if (!configured) status = provider.contains("AGMARKNET") ? "MISSING_CREDENTIALS" : "NOT_CONFIGURED";
         else if (latest == null) status = "CONFIGURED_NOT_TESTED";
+        else if (latest.getDetailMessage() != null && latest.getDetailMessage().contains("HTTP 401")) status = "INVALID_CREDENTIALS";
         else if (latest.getDetailMessage() != null && (latest.getDetailMessage().contains("resource's API is activated")
                 || provider.contains("AGMARKNET") && latest.getDetailMessage().contains("invalid response"))) status = "AWAITING_RESOURCE_ACTIVATION";
         else if (latest.getDetailMessage() != null && latest.getDetailMessage().contains("endpoint was not found")) status = "MISCONFIGURED";
@@ -344,23 +349,34 @@ public class MarketIntelligenceService {
         }
         if (shop.getState() != null && !shop.getState().isBlank()
                 && (shop.getCity() != null && !shop.getCity().isBlank())) {
+            List<String> agmarknetNotes = new ArrayList<>();
             for (String commodity : targetCommodities) {
                 try {
                     agmarknetImported += marketPriceService.syncAgmarknet(owner, shop.getState(), shop.getCity(), commodity);
                 } catch (RuntimeException ex) {
-                    notes.add("AGMARKNET (" + commodity + "): " + ex.getMessage());
+                    agmarknetNotes.add("AGMARKNET (" + commodity + "): " + ex.getMessage());
                     if (ex.getMessage() != null && ex.getMessage().contains("DATA_GOV_IN_API_KEY")) {
                         break;
                     }
                 }
             }
-            recordSyncLog(shop, "data.gov.in AGMARKNET", mode,
-                    notes.isEmpty() ? "SUCCESS" : (agmarknetImported > 0 ? "PARTIAL"
-                            : notes.getFirst().contains("DATA_GOV_IN_API_KEY") ? "SKIPPED" : "FAILED"),
-                    agmarknetImported, 0, matchedCount,
-                    notes.isEmpty() ? "Synchronized AGMARKNET commodities for " + shop.getCity() : notes.getFirst());
+            notes.addAll(agmarknetNotes);
+            String agmarknetStatus = agmarknetNotes.isEmpty() ? "SUCCESS"
+                    : (agmarknetImported > 0 ? "PARTIAL"
+                    : agmarknetNotes.getFirst().contains("DATA_GOV_IN_API_KEY") ? "SKIPPED" : "FAILED");
+            String agmarknetDetail = agmarknetNotes.isEmpty()
+                    ? (agmarknetImported > 0
+                            ? "Imported " + agmarknetImported + " AGMARKNET observations for " + shop.getCity()
+                            : "AGMARKNET returned no matching observations for " + shop.getCity() + " (empty dataset or already up to date).")
+                    : agmarknetNotes.getFirst();
+            recordSyncLog(shop, "data.gov.in AGMARKNET", mode, agmarknetStatus,
+                    agmarknetImported, 0, matchedCount, agmarknetDetail);
         } else {
-            notes.add("AGMARKNET skipped: configure Shop City and State in Settings.");
+            String missingLocation = "AGMARKNET skipped: configure Shop City and State in Settings.";
+            notes.add(missingLocation);
+            if (marketPriceService.isDataGovConfigured()) {
+                recordSyncLog(shop, "data.gov.in AGMARKNET", mode, "SKIPPED", 0, 0, matchedCount, missingLocation);
+            }
         }
 
         int secondaryImported = syncExternalJsonFeed(shop, secondaryClient, secondaryFeedUrl, "Secondary Wholesale Feed", "COMMODITY", mode, notes);

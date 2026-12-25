@@ -48,4 +48,31 @@ class MarketPriceServiceTest {
                 failure.getMessage());
         Mockito.verifyNoInteractions(owners, prices);
     }
+
+    @Test
+    void missingApiKeyAndAuthErrorsGiveDistinctMessages() throws Exception {
+        MarketPriceService unconfigured = new MarketPriceService(prices, owners, "",
+                "http://127.0.0.1:" + provider.getAddress().getPort());
+        IllegalStateException missing = assertThrows(IllegalStateException.class,
+                () -> unconfigured.syncAgmarknet(new ShopOwnerPrincipal(1L, 2L), "Karnataka", "Bengaluru", "Tomato"));
+        assertEquals("Set DATA_GOV_IN_API_KEY to enable official AGMARKNET synchronization.", missing.getMessage());
+
+        HttpServer authServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        authServer.createContext("/resource/9ef84268-d588-465a-a308-a864a43d0070", exchange -> {
+            byte[] body = "{\"status\":\"error\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(403, body.length);
+            try (var response = exchange.getResponseBody()) { response.write(body); }
+        });
+        authServer.start();
+        try {
+            MarketPriceService forbidden = new MarketPriceService(prices, owners, "test-key",
+                    "http://127.0.0.1:" + authServer.getAddress().getPort());
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> forbidden.syncAgmarknet(new ShopOwnerPrincipal(1L, 2L), "Karnataka", "Bengaluru", "Tomato"));
+            assertEquals("AGMARKNET rejected access (HTTP 403). Verify DATA_GOV_IN_API_KEY and confirm that this resource's API is activated.",
+                    failure.getMessage());
+        } finally {
+            authServer.stop(0);
+        }
+    }
 }
