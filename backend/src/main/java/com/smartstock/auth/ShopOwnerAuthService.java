@@ -77,11 +77,25 @@ public class ShopOwnerAuthService {
         return createResponse(owner.orElseThrow());
     }
 
-    @Transactional(readOnly = true)
-    public AuthResponse loginWithGoogle(String verifiedEmail) {
-        ShopOwner owner = shopOwnerRepository.findByEmail(normalizeEmail(verifiedEmail))
-                .orElseThrow(GoogleAccountNotLinkedException::new);
-        return createResponse(owner);
+    @Transactional
+    public AuthResponse loginWithGoogle(FirebaseGoogleIdentity identity) {
+        String email = normalizeEmail(identity.email());
+        Optional<ShopOwner> existingOwner = shopOwnerRepository.findByEmail(email);
+        if (existingOwner.isPresent()) return createResponse(existingOwner.get());
+
+        String ownerName = trimToLength(
+                identity.displayName() == null || identity.displayName().isBlank()
+                        ? email.substring(0, email.indexOf('@'))
+                        : identity.displayName().trim(),
+                150);
+        String shopName = trimToLength(ownerName + "'s Shop", 150);
+        Shop shop = shopRepository.save(new Shop(shopName, "Not specified"));
+        ShopOwner owner = new ShopOwner(
+                shop,
+                ownerName,
+                email,
+                passwordEncoder.encode("google-only-" + UUID.randomUUID()));
+        return createResponse(shopOwnerRepository.saveAndFlush(owner));
     }
 
     @Transactional(readOnly = true)
@@ -153,6 +167,10 @@ public class ShopOwnerAuthService {
 
     private static String trimOrNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private static String trimToLength(String value, int maxLength) {
+        return value.length() <= maxLength ? value : value.substring(0, maxLength).trim();
     }
 
     private AuthResponse createResponse(ShopOwner owner) {

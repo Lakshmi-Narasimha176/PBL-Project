@@ -64,7 +64,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           <button className="button button-secondary" type="button" disabled={loading} onClick={signInWithGoogle}>
             {loading ? 'Please wait…' : 'Continue with Google'}
           </button>
-          <p className="field-hint">Use the Google account linked to your existing SmartStock account.</p>
+          <p className="field-hint">Use any Google account. A private SmartStock workspace is created automatically on first sign-in.</p>
         </>
       )}
       <form className="stack-form" onSubmit={submit}>

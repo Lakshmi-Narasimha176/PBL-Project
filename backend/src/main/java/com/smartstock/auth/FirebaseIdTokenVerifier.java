@@ -29,14 +29,14 @@ public class FirebaseIdTokenVerifier {
         this.decoder = firebaseDecoder;
     }
 
-    public String verify(String idToken) {
+    public FirebaseGoogleIdentity verify(String idToken) {
         if (idToken == null || idToken.isBlank()) throw new InvalidCredentialsException();
         try {
             Jwt jwt = decoder.decode(idToken);
             String email = jwt.getClaimAsString("email");
             Boolean verified = jwt.getClaim("email_verified");
             if (email == null || !Boolean.TRUE.equals(verified)) throw new InvalidCredentialsException();
-            return email;
+            return new FirebaseGoogleIdentity(email, jwt.getClaimAsString("name"));
         } catch (JwtException exception) {
             throw new InvalidCredentialsException();
         }
