@@ -1,5 +1,7 @@
 ALTER TABLE purchases
-    ADD COLUMN invoice_fingerprint CHAR(64) NULL,
+    ADD COLUMN invoice_fingerprint CHAR(64) NULL;
+
+ALTER TABLE purchases
     ADD UNIQUE KEY uq_purchases_shop_invoice_fingerprint (shop_id, invoice_fingerprint);
 
 CREATE TABLE invoice_documents (

@@ -1,5 +1,7 @@
 ALTER TABLE sale_items
-    ADD COLUMN returned_quantity DECIMAL(19, 4) NOT NULL DEFAULT 0.0000 AFTER quantity,
+    ADD COLUMN returned_quantity DECIMAL(19, 4) NOT NULL DEFAULT 0.0000 AFTER quantity;
+
+ALTER TABLE sale_items
     ADD CONSTRAINT chk_sale_items_returned_quantity_bounds CHECK (returned_quantity >= 0.0000 AND returned_quantity <= quantity);
 
 CREATE TABLE sale_returns (
