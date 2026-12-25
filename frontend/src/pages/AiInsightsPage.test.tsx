@@ -3,6 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { AiInsightsPage } from './AiInsightsPage';
 
+const isoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const addDays = (iso: string, days: number) => {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
 describe('AiInsightsPage', () => {
@@ -27,7 +34,10 @@ describe('AiInsightsPage', () => {
       if (url.endsWith('/shop-profile')) return { ok: true, status: 200, json: async () => ({ ownerId: 1, ownerName: 'Owner',
         emailAddress: 'owner@example.com', shopId: 2, shopName: 'Local Shop', phoneNumber: null, shopCategory: 'Grocery',
         fullAddress: 'Address', city: 'Bengaluru', state: 'Karnataka', pinCode: null, marketArea: 'KR Market', timezone: 'Asia/Kolkata' }) } as Response;
-      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [{ id: 3, eventName: 'Deepavali', state: 'Karnataka', city: 'Bengaluru', startDate: '2026-12-20', endDate: '2026-12-21', productIds: [5] }] } as Response;
+      const festivalStart = addDays(isoToday(), 2);
+      const festivalEnd = addDays(isoToday(), 3);
+      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => [{ id: 3, eventName: 'Deepavali', state: 'Karnataka', city: 'Bengaluru', startDate: festivalStart, endDate: festivalEnd, productIds: [5] }] } as Response;
+      if (url.includes('/market-prices/product-prices')) return { ok: true, status: 200, json: async () => [] } as Response;
       if (url.endsWith('/ai/inventory-insights')) return { ok: true, status: 200, json: async () => ({ analyzed_at: '2026-12-13T10:00:00Z',
         product_count: 1, low_stock_count: 1, out_of_stock_count: 0, risks: [{ product_id: 5, product_name: 'Tomato', sku: 'TOM',
           unit: 'kg', current_stock: 3, low_stock_threshold: 4, risk_type: 'approaching_threshold', stock_coverage_days: 5,
@@ -46,7 +56,7 @@ describe('AiInsightsPage', () => {
 
     expect(await screen.findByText('Stock may not cover forecast demand; local market prices are rising.')).toBeInTheDocument();
     expect(screen.getByText('Suggested supplier').parentElement).toHaveTextContent(/Fresh Farms · ₹20\.00 \/ kg · 2 day lead time/);
-    expect(screen.getByText(/Deepavali: 2026-12-20 to 2026-12-21/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Deepavali: ${addDays(isoToday(), 2)} to ${addDays(isoToday(), 3)}`))).toBeInTheDocument();
     const marketHistory = screen.getByText('Observed market history (not a price forecast):').parentElement;
     expect(marketHistory).not.toBeNull();
     expect(marketHistory).toHaveTextContent(/Tomato at KR Wholesale, KR Market: ₹22.00 \/ kg on 2026-12-12/);

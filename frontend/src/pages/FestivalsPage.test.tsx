@@ -3,6 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { FestivalsPage } from './FestivalsPage';
 
+const isoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const addDays = (iso: string, days: number) => {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.restoreAllMocks(); });
 
 describe('FestivalsPage', () => {
@@ -11,7 +18,8 @@ describe('FestivalsPage', () => {
     const product = { id: 7, name: 'Rice', sku: 'RICE', category: 'Grains', unit: 'kg',
       purchasePrice: 10, sellingPrice: 15, lowStockThreshold: 2, active: true, currentStock: 20, lowStock: false };
     let events: Array<Record<string, unknown>> = [];
-    const analysis = { eventId: 1, eventName: 'Ugadi', startDate: '2027-04-01', endDate: '2027-04-01',
+    const start = addDays(isoToday(), 2);
+    const analysis = { eventId: 1, eventName: 'Ugadi', startDate: start, endDate: start,
       historicalOccurrencesUsed: 2, dataSufficiency: 'SUFFICIENT', products: [{ productId: 7,
         productName: 'Rice', normalDailyQuantity: 1, eventDailyQuantity: 2, demandChangePercent: 100,
         direction: 'INCREASE', historicalOccurrencesUsed: 2, confidence: 'low',
@@ -42,15 +50,15 @@ describe('FestivalsPage', () => {
     render(<MemoryRouter><FestivalsPage /></MemoryRouter>);
 
     fireEvent.change(await screen.findByLabelText('Event name'), { target: { value: 'Ugadi' } });
-    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2027-04-01' } });
-    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2027-04-01' } });
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: start } });
+    fireEvent.change(screen.getByLabelText('End date'), { target: { value: start } });
     fireEvent.click(screen.getByLabelText('Rice · Grains'));
     fireEvent.click(screen.getByRole('button', { name: 'Add event' }));
 
     expect(await screen.findByRole('heading', { name: 'Ugadi' })).toBeInTheDocument();
     expect(await screen.findByText('100.0%')).toBeInTheDocument();
     const createCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
-    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({ productIds: [7], startDate: '2027-04-01' });
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({ productIds: [7], startDate: start });
     expect(screen.queryByLabelText('Demand multiplier')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -61,7 +69,7 @@ describe('FestivalsPage', () => {
 
     vi.stubGlobal('confirm', () => true);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(screen.getByText('No festival events saved yet.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No festivals in the next 7 days.')).toBeInTheDocument());
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
   });
 });
