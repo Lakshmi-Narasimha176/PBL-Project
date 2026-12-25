@@ -15,8 +15,8 @@ Completed in code and automated tests:
 Evidence from this checkout:
 
 - `mvn -q "-Dtest=MarketPriceServiceTest,CedaMarketPriceServiceTest" test` — passed.
-- The live environment had no `DATA_GOV_IN_API_KEY` or `CEDA_API_TOKEN`; values were not printed or written.
-- An unauthenticated live request to the configured Data.gov.in resource on 2026-12-25 returned HTTP 400. This is not evidence of authenticated access or usable AGMARKNET data. The official resource API page currently states that the API for resource `9ef84268-d588-465a-a308-a864a43d0070` does not exist and offers a request action: https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070
+- The local validation shell had no `DATA_GOV_IN_API_KEY` or `CEDA_API_TOKEN`; values were not printed or written. A deployment environment may still provide these values independently.
+- An unauthenticated live request to the configured Data.gov.in resource on 2026-12-25 returned HTTP 400. This is not evidence of authenticated access or usable AGMARKNET data. The official resource API page must be checked from the credential-owning deployment account: https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070
 - Bengaluru/KR Market live validation, authenticated import, real provider freshness, and live provider outage/recovery remain operator-gated until an activated provider credential and a real response containing the intended market are supplied.
 
 ## Invoice OCR end-to-end

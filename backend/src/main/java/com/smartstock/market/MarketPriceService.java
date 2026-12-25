@@ -30,16 +30,27 @@ public class MarketPriceService {
             @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-base-url:https://api.data.gov.in}") String dataGovBaseUrl) {
         this.prices = prices;
         this.owners = owners;
-        this.dataGovApiKey = dataGovApiKey;
+        this.dataGovApiKey = dataGovApiKey == null ? "" : dataGovApiKey.trim();
         this.resourceId = "9ef84268-d588-465a-a308-a864a43d0070";
         this.dataGov = org.springframework.web.client.RestClient.builder()
-                .baseUrl(dataGovBaseUrl)
+                .baseUrl(dataGovBaseUrl == null || dataGovBaseUrl.isBlank() ? "https://api.data.gov.in" : dataGovBaseUrl.trim())
                 .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
                 .build();
     }
     public MarketPriceService(MarketPriceRepository prices, ShopOwnerRepository owners, String apiKey, String baseUrl, String resourceId) {
-        this(prices, owners, apiKey, baseUrl);
+        this.prices = prices;
+        this.owners = owners;
+        this.dataGovApiKey = apiKey == null ? "" : apiKey.trim();
         this.resourceId = resourceId == null || resourceId.isBlank() ? "9ef84268-d588-465a-a308-a864a43d0070" : resourceId.trim();
+        this.dataGov = org.springframework.web.client.RestClient.builder()
+                .baseUrl(baseUrl == null || baseUrl.isBlank() ? "https://api.data.gov.in" : baseUrl.trim())
+                .requestFactory(com.smartstock.config.ExternalServiceHttp.boundedRequestFactory())
+                .build();
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${smartstock.market.data-gov-resource-id:9ef84268-d588-465a-a308-a864a43d0070}")
+    void configureResourceId(String configuredResourceId) {
+        if (configuredResourceId != null && !configuredResourceId.isBlank()) this.resourceId = configuredResourceId.trim();
     }
 
     public boolean isDataGovConfigured() { return dataGovApiKey != null && !dataGovApiKey.isBlank(); }
