@@ -33,10 +33,12 @@ services:
       - key: AI_SERVICE_TOKEN
         sync: false
       - key: AI_REQUEST_TIMEOUT
-        value: 15s
+        value: 60s
       - key: INVOICE_ENCRYPTION_KEY
         sync: false
       - key: DATA_GOV_IN_API_KEY
         sync: false
       - key: CEDA_API_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
         sync: false

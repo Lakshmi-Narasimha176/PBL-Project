@@ -60,6 +60,9 @@ smartstock:
     ceda-api-token: ${CEDA_API_TOKEN:${CEDA_API_KEY:}}
     ceda-base-url: ${CEDA_API_BASE_URL:https://api.ceda.ashoka.edu.in/v1}
     ceda-lookback-days: ${CEDA_LOOKBACK_DAYS:30}
+    gemini-api-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GEMINI_MODEL:gemini-2.5-flash}
+    gemini-base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
     secondary-feed-url: ${MARKET_SECONDARY_FEED_URL:}
     packaged-feed-url: ${PACKAGED_GROCERY_FEED_URL:}
     open-food-facts-url: ${OPEN_FOOD_FACTS_BASE_URL:https://world.openfoodfacts.org}

@@ -21,15 +21,22 @@ import org.springframework.web.multipart.MultipartFile;
 public class MarketPriceController {
     private final MarketPriceService service;
     private final MarketIntelligenceService intelligenceService;
+    private final GeminiWebPriceService geminiWebPriceService;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService) {
+    public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService,
+            GeminiWebPriceService geminiWebPriceService) {
         this.service = service;
         this.intelligenceService = intelligenceService;
+        this.geminiWebPriceService = geminiWebPriceService;
+    }
+
+    public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService) {
+        this(service, intelligenceService, null);
     }
 
     public MarketPriceController(MarketPriceService service) {
-        this(service, null);
+        this(service, null, null);
     }
 
     @GetMapping public List<MarketPriceResponse> history(@AuthenticationPrincipal ShopOwnerPrincipal owner,
@@ -41,6 +48,15 @@ public class MarketPriceController {
             @AuthenticationPrincipal ShopOwnerPrincipal owner,
             @RequestParam(required = false) String search) {
         return intelligenceService == null ? List.of() : intelligenceService.productWisePrices(owner, search);
+    }
+    @GetMapping("/web-price")
+    public GeminiWebPriceService.WebPriceResponse webPrice(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam Long productId) {
+        if (geminiWebPriceService == null) {
+            throw new IllegalStateException("Gemini web price lookup is not available.");
+        }
+        return geminiWebPriceService.lookupProductPrice(owner, productId);
     }
     @GetMapping("/discovered-markets")
     public List<MarketLocationResponse> discoveredMarkets(@AuthenticationPrincipal ShopOwnerPrincipal owner,

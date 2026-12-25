@@ -242,6 +242,28 @@ export interface ProductMarketPrice {
   sourceTimestamp: string | null; stale: boolean;
 }
 
+export interface WebMarketPriceCitation {
+  title: string;
+  url: string;
+}
+
+export interface WebMarketPrice {
+  productId: number;
+  productName: string;
+  matchedProductName: string | null;
+  packSize: string | null;
+  price: number | null;
+  currency: string;
+  unit: string;
+  priceType: string;
+  sourceName: string | null;
+  observedDate: string | null;
+  retrievedAt: string;
+  verificationStatus: 'VERIFIED_WEB_SOURCE' | 'ESTIMATE_UNVERIFIED' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'AUTH_FAILED' | 'RATE_LIMITED';
+  notes: string | null;
+  citations: WebMarketPriceCitation[];
+}
+
 export interface MarketProviderStatus {
   provider: string; status: string; configured: boolean; lastAttemptAt: string | null;
   lastSuccessAt: string | null; nextScheduledAttemptAt: string | null;
@@ -507,6 +529,9 @@ export function syncAllMarketSources(): Promise<{ agmarknetImported: number; ced
 export function getProductWiseMarketPrices(search?: string, signal?: AbortSignal): Promise<ProductMarketPrice[]> {
   const query = search?.trim() ? `?${new URLSearchParams({ search: search.trim() })}` : '';
   return request(`/market-prices/product-prices${query}`, { signal });
+}
+export function lookupWebMarketPrice(productId: number, signal?: AbortSignal): Promise<WebMarketPrice> {
+  return request(`/market-prices/web-price?${new URLSearchParams({ productId: String(productId) })}`, { signal });
 }
 export async function importMarketPriceCsv(file: File): Promise<number> {
   const form = new FormData(); form.append('file', file);
