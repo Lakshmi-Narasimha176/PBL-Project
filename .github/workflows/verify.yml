@@ -141,7 +141,9 @@ jobs:
           cache-dependency-path: ai-service/requirements.txt
       - name: Start isolated FastAPI and Spring Boot services
         working-directory: .
+        shell: bash
         run: |
+          set -euo pipefail
           export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
           export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
           export AI_SERVICE_TOKEN="$(openssl rand -base64 48)"
@@ -149,10 +151,26 @@ jobs:
           printf 'INVOICE_ENCRYPTION_KEY=%s\n' "$INVOICE_ENCRYPTION_KEY" >> "$GITHUB_ENV"
           printf 'AI_SERVICE_TOKEN=%s\n' "$AI_SERVICE_TOKEN" >> "$GITHUB_ENV"
           python -m pip install -r ai-service/requirements.txt
+          : > ai-service-live.log
+          : > backend-live.log
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service-live.log 2>&1 &
-          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
+          ai_pid=$!
+          ai_ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8010/health >/dev/null; then ai_ready=true; break; fi
+            if ! kill -0 "$ai_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ai_ready" != true ]; then echo 'FastAPI did not become healthy'; tail -n 200 ai-service-live.log; exit 1; fi
           mvn -f backend/pom.xml spring-boot:run > backend-live.log 2>&1 &
-          for attempt in {1..60}; do curl --fail --silent http://127.0.0.1:8080/actuator/health && break; sleep 2; done
+          backend_pid=$!
+          backend_ready=false
+          for attempt in {1..90}; do
+            if curl --fail --silent http://127.0.0.1:8080/actuator/health >/dev/null; then backend_ready=true; break; fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$backend_ready" != true ]; then echo 'Spring Boot did not become healthy'; tail -n 250 backend-live.log; exit 1; fi
       - run: npm ci
       - run: npm test -- --run
       - run: npm run build
@@ -167,11 +185,12 @@ jobs:
           path: |
             frontend/test-results/**
             frontend/playwright-report/**
-            frontend/ai-service-live.log
-            frontend/backend-live.log
+            ai-service-live.log
+            backend-live.log
 
   desktop:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       mysql:
         image: mysql:8.0
@@ -205,7 +224,11 @@ jobs:
           cache: pip
           cache-dependency-path: ai-service/requirements.txt
       - name: Start isolated FastAPI and Spring Boot services
+        shell: bash
         run: |
+          set -euo pipefail
+          : > ai-service-live.log
+          : > backend-live.log
           export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
           export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
           export AI_SERVICE_TOKEN="$(openssl rand -base64 48)"
@@ -214,15 +237,30 @@ jobs:
           printf 'AI_SERVICE_TOKEN=%s\n' "$AI_SERVICE_TOKEN" >> "$GITHUB_ENV"
           python -m pip install -r ai-service/requirements.txt
           (cd ai-service && python -m uvicorn app.main:app --host 127.0.0.1 --port 8010) > ai-service-live.log 2>&1 &
-          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8010/health && break; sleep 1; done
+          ai_pid=$!
+          ai_ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8010/health >/dev/null; then ai_ready=true; break; fi
+            if ! kill -0 "$ai_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ai_ready" != true ]; then echo 'FastAPI did not become healthy'; tail -n 200 ai-service-live.log; exit 1; fi
           mvn -f backend/pom.xml spring-boot:run > backend-live.log 2>&1 &
-          for attempt in {1..60}; do curl --fail --silent http://127.0.0.1:8080/actuator/health && break; sleep 2; done
+          backend_pid=$!
+          backend_ready=false
+          for attempt in {1..90}; do
+            if curl --fail --silent http://127.0.0.1:8080/actuator/health >/dev/null; then backend_ready=true; break; fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [ "$backend_ready" != true ]; then echo 'Spring Boot did not become healthy'; tail -n 250 backend-live.log; exit 1; fi
       - name: Run desktop tests
         shell: bash
         run: |
+          set -euo pipefail
           export SMARTSTOCK_JWT_SECRET="$(openssl rand -base64 48)"
           export INVOICE_ENCRYPTION_KEY="$(openssl rand -base64 32)"
-          mvn -f desktop/pom.xml test
+          timeout 35m mvn --batch-mode -f desktop/pom.xml test
       - name: Upload desktop test diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -232,8 +270,8 @@ jobs:
           path: |
             desktop/target/surefire-reports/**
             desktop/target/*.dump*
-            desktop/ai-service-live.log
-            desktop/backend-live.log
+            ai-service-live.log
+            backend-live.log
 
 
 
