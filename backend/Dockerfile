@@ -1,10 +1,10 @@
-FROM maven:3.9.9-eclipse-temurin-25 AS build
+FROM maven:3.10.2-eclipse-temurin-25-noble AS build
 WORKDIR /workspace/backend
 COPY backend/pom.xml ./pom.xml
 COPY backend/src ./src
 RUN mvn -B -Dmaven.test.skip=true package
 
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:25-jre-noble
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gosu \
     && rm -rf /var/lib/apt/lists/* \
