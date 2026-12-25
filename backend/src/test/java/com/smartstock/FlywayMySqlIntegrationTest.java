@@ -57,8 +57,8 @@ class FlywayMySqlIntegrationTest {
     void migrationRunsBeforeHibernateValidationAndCreatesTheSchema() {
         MigrationInfo currentMigration = flyway.info().current();
         assertNotNull(currentMigration);
-        assertEquals("34", currentMigration.getVersion().getVersion());
-        assertEquals(java.util.stream.IntStream.rangeClosed(1, 34).mapToObj(String::valueOf).toList(),
+        assertEquals("35", currentMigration.getVersion().getVersion());
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 35).mapToObj(String::valueOf).toList(),
                 java.util.Arrays.stream(flyway.info().applied())
                         .map(info -> info.getVersion().getVersion())
                         .toList());

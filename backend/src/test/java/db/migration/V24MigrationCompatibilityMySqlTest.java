@@ -27,7 +27,7 @@ class V24MigrationCompatibilityMySqlTest {
         String db = createSchema("smartstock_v24_fresh");
         try {
             Flyway f = current(db); f.migrate();
-            assertEquals("27", f.info().current().getVersion().getVersion());
+            assertEquals("35", f.info().current().getVersion().getVersion());
             assertUnique(db,"sale_items","uq_sale_items_shop_id");
             assertUnique(db,"inventory_batches","uq_inventory_batches_shop_id");
             assertUnique(db,"sale_batch_allocations","uq_sale_batch_allocations_shop_id");
