@@ -72,4 +72,40 @@ describe('FestivalsPage', () => {
     await waitFor(() => expect(screen.getByText('No festivals in the selected window.')).toBeInTheDocument());
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
   });
+
+  it('defaults to the next 7 days and renders all three festival recommendation sections', async () => {
+    sessionStorage.setItem('smartstock.accessToken', 'token');
+    const product = { id: 1, name: 'Cakes', sku: 'CAKE', category: 'Bakery', unit: 'pcs',
+      purchasePrice: 120, sellingPrice: 160, lowStockThreshold: 5, active: true, currentStock: 2, lowStock: true };
+    const soon = addDays(isoToday(), 6);
+    const later = addDays(isoToday(), 25);
+    const events = [
+      { id: 10, eventName: "New Year's Day", state: null, city: null, startDate: soon, endDate: soon, productIds: [],
+        recommendedProducts: [
+          { name: 'Cakes', category: 'Bakery', reason: 'Popular New Year celebration item.', inShop: true },
+          { name: 'Party Snacks', category: 'Snacks', reason: 'High demand for New Year gatherings.', inShop: false },
+        ] },
+      { id: 11, eventName: 'Republic Day', state: null, city: null, startDate: later, endDate: later, productIds: [],
+        recommendedProducts: [] },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/products')) return { ok: true, status: 200, json: async () => [product] } as Response;
+      if (url.endsWith('/festival-events')) return { ok: true, status: 200, json: async () => events } as Response;
+      if (url.endsWith('/analysis')) return { ok: true, status: 200, json: async () => ({ eventId: 10, eventName: "New Year's Day", startDate: soon, endDate: soon, historicalOccurrencesUsed: 0, dataSufficiency: 'INSUFFICIENT_HISTORY', products: [] }) } as Response;
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<MemoryRouter><FestivalsPage /></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: "New Year's Day" })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Republic Day' })).not.toBeInTheDocument();
+    expect(screen.getByText('A. Upcoming festival opportunities')).toBeInTheDocument();
+    expect(screen.getByText("B. My shop's stock readiness")).toBeInTheDocument();
+    expect(screen.getByText('C. Owner action recommendations')).toBeInTheDocument();
+    expect(screen.getByText('Low stock')).toBeInTheDocument();
+    expect(screen.getByText('New product opportunity')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next 12 months' }));
+    expect(await screen.findByRole('heading', { name: 'Republic Day' })).toBeInTheDocument();
+  });
 });

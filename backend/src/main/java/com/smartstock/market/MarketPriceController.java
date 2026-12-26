@@ -100,12 +100,15 @@ public class MarketPriceController {
                     changePercent = row.changePercent();
                 }
                 String src = row.source() == null ? "" : row.source().toLowerCase(java.util.Locale.ROOT);
+                boolean isGemini = src.contains("gemini web search");
                 String freshness = row.stale() ? "STALE"
                         : src.contains("ceda") ? "HISTORICAL"
                         : src.contains("agmarknet") ? "DAILY_MARKET"
+                        : isGemini ? "RECENT"
                         : "RECENT";
                 String verification = src.contains("agmarknet") || src.contains("ceda")
-                        ? "VERIFIED_OFFICIAL" : "OWNER_OBSERVED";
+                        ? "VERIFIED_OFFICIAL"
+                        : isGemini ? "VERIFIED_WEB_SOURCE" : "OWNER_OBSERVED";
                 obsPoints.add(new MarketIntelligenceDtos.IntradayMarketObservationPoint(
                         row.marketName(), row.marketArea(), row.state(), row.price(),
                         row.normalizedPrice(), row.unit(), row.normalizedUnit(),

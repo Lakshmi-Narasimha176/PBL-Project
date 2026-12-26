@@ -218,4 +218,67 @@ class GeminiWebPriceServiceTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void persistsVerifiedWebPriceAndReturnsCachedObservationOnHttp429() throws Exception {
+        java.util.List<com.smartstock.entities.MarketPrice> savedRows = new java.util.ArrayList<>();
+        com.smartstock.repositories.MarketPriceRepository marketPrices = mock(com.smartstock.repositories.MarketPriceRepository.class);
+        org.mockito.Mockito.when(marketPrices.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            com.smartstock.entities.MarketPrice mp = inv.getArgument(0);
+            savedRows.add(mp);
+            return mp;
+        });
+        org.mockito.Mockito.when(marketPrices.findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(
+                org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(inv -> new java.util.ArrayList<>(savedRows));
+
+        java.util.concurrent.atomic.AtomicInteger callCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1beta/models/gemini-2.5-flash:generateContent", exchange -> {
+            int n = callCount.incrementAndGet();
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            if (n == 1) {
+                String json = """
+                        {"candidates":[{"content":{"parts":[{"text":"{\\"productName\\":\\"Fresh Onion\\",\\"packSize\\":\\"1 kg\\",\\"price\\":44.5,\\"currency\\":\\"INR\\",\\"unit\\":\\"kg\\",\\"priceType\\":\\"RETAIL_ONLINE\\",\\"sourceName\\":\\"BigBasket\\",\\"observedDate\\":\\"2026-12-26\\"}"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://www.bigbasket.com/onion","title":"BigBasket"}}]}}]}
+                        """;
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (var os = exchange.getResponseBody()) { os.write(bytes); }
+            } else {
+                exchange.getResponseHeaders().set("Retry-After", "60");
+                byte[] bytes = "{\"error\":{\"message\":\"Quota exceeded\"}}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(429, bytes.length);
+                try (var os = exchange.getResponseBody()) { os.write(bytes); }
+            }
+        });
+        server.start();
+        try {
+            Shop shop = new Shop("Test Shop", "Bengaluru");
+            ReflectionTestUtils.setField(shop, "id", 1L);
+            Product product = new Product(shop, "Onion", "ONI-1", "Vegetables", "kg",
+                    new BigDecimal("25.00"), new BigDecimal("35.00"), new BigDecimal("5.00"));
+            ReflectionTestUtils.setField(product, "id", 14L);
+            ShopOwner owner = new ShopOwner(shop, "Owner", "owner@example.test", "hash");
+            ProductRepository products = mock(ProductRepository.class);
+            ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+            when(products.findByShop_IdAndId(1L, 14L)).thenReturn(Optional.of(product));
+            when(owners.findByIdAndShop_Id(2L, 1L)).thenReturn(Optional.of(owner));
+
+            GeminiWebPriceService service = new GeminiWebPriceService(products, owners, marketPrices,
+                    "test-key", "gemini-2.5-flash", "http://127.0.0.1:" + server.getAddress().getPort());
+
+            GeminiWebPriceService.WebPriceResponse live = service.lookupProductPrice(new ShopOwnerPrincipal(2L, 1L), 14L);
+            assertEquals("VERIFIED_WEB_SOURCE", live.verificationStatus());
+            assertEquals(1, savedRows.size(), "Verified web price must be persisted to market_prices");
+            assertEquals("Gemini Web Search", savedRows.getFirst().getSource());
+
+            GeminiWebPriceService.WebPriceResponse fallback = service.lookupProductPrice(new ShopOwnerPrincipal(2L, 1L), 14L);
+            assertEquals("CACHED_WEB_SOURCE", fallback.verificationStatus());
+            assertEquals("CACHED", fallback.freshnessStatus());
+            assertEquals(new BigDecimal("44.5"), fallback.price());
+            assertTrue(fallback.notes().contains("cached"));
+        } finally {
+            server.stop(0);
+        }
+    }
 }

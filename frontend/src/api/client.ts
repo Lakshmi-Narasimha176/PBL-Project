@@ -267,8 +267,8 @@ export interface WebMarketPrice {
   sourceName: string | null;
   observedDate: string | null;
   retrievedAt: string;
-  verificationStatus: 'VERIFIED_WEB_SOURCE' | 'ESTIMATE_UNVERIFIED' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'AUTH_FAILED' | 'RATE_LIMITED' | 'CIRCUIT_OPEN' | 'BAD_REQUEST' | 'MODEL_NOT_FOUND';
-  freshnessStatus?: 'LIVE_FEED' | 'RECENT' | 'DAILY_MARKET' | 'HISTORICAL' | 'ESTIMATE_UNVERIFIED' | 'STALE' | 'UNAVAILABLE';
+  verificationStatus: 'VERIFIED_WEB_SOURCE' | 'CACHED_WEB_SOURCE' | 'ESTIMATE_UNVERIFIED' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'AUTH_FAILED' | 'RATE_LIMITED' | 'CIRCUIT_OPEN' | 'BAD_REQUEST' | 'MODEL_NOT_FOUND';
+  freshnessStatus?: 'LIVE_FEED' | 'RECENT' | 'DAILY_MARKET' | 'HISTORICAL' | 'ESTIMATE_UNVERIFIED' | 'CACHED' | 'STALE' | 'UNAVAILABLE';
   notes: string | null;
   citations: WebMarketPriceCitation[];
 }

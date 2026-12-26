@@ -34,7 +34,7 @@ export function FestivalsPage() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [windowDays, setWindowDays] = useState<7 | 365>(365);
+  const [windowDays, setWindowDays] = useState<7 | 365>(7);
   const activeProducts = useMemo(() => products.filter(product => product.active), [products]);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -207,33 +207,72 @@ export function FestivalsPage() {
             .filter(id => !item.productIds.includes(id))
             .map(id => products.find(product => product.id === id)?.name ?? `#${id}`);
           const recs = item.recommendedProducts ?? [];
-          const inShopRecs = recs.filter(r => r.inShop);
-          const newOppRecs = recs.filter(r => !r.inShop);
+          const findShopProduct = (name: string) => {
+            const needle = name.trim().toLowerCase();
+            return products.find(p => {
+              const pname = p.name.trim().toLowerCase();
+              return pname === needle || pname.includes(needle) || needle.includes(pname);
+            });
+          };
+          const readinessFor = (product: Product | undefined) => {
+            if (!product) return 'New product opportunity';
+            if (product.currentStock <= 0) return 'Out of stock';
+            if (product.lowStock || product.currentStock <= product.lowStockThreshold) return 'Low stock';
+            return 'Already stocked';
+          };
           return <article className="panel" key={item.id}>
             <div className="section-heading"><div><h3>{item.eventName}</h3>
-              <p>{item.startDate} – {item.endDate} · {daysAway <= 0 ? 'Today' : daysAway === 1 ? 'In 1 day' : `In ${daysAway} days`}{item.state ? ` · ${item.state}` : ' · National'}{item.dateTentative ? ' · Tentative date' : ''}</p></div>
+              <p>{item.startDate} – {item.endDate} · {daysAway <= 0 ? 'Today' : daysAway === 1 ? 'In 1 day' : `In ${daysAway} days`}{item.state ? ` · ${item.state}` : ' · National'}{item.dateTentative ? ' · Tentative date' : ''}{item.dateConfidence ? ` · Confidence: ${item.dateConfidence}` : ''}</p></div>
               <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
             {recs.length > 0 && (
-              <div className="form-grid">
+              <div className="stack-form">
                 <div>
-                  <h4>Festival consumer purchase opportunities</h4>
+                  <h4>A. Upcoming festival opportunities</h4>
+                  <p className="field-hint">Products consumers typically purchase for {item.eventName}, independent of your current shop inventory.</p>
                   <ul>
-                    {newOppRecs.map((rec) => (
-                      <li key={rec.name}><strong>{rec.name}</strong> ({rec.category}) — {rec.reason} <small>[New opportunity]</small></li>
+                    {recs.map((rec) => (
+                      <li key={rec.name}><strong>{rec.name}</strong> ({rec.category}) — {rec.reason}</li>
                     ))}
-                    {newOppRecs.length === 0 && <li><small>All standard festival categories are already in your shop.</small></li>}
                   </ul>
                 </div>
                 <div>
-                  <h4>My shop inventory matches</h4>
-                  <ul>
-                    {inShopRecs.map((rec) => (
-                      <li key={rec.name}><strong>{rec.name}</strong> ({rec.category}) — {rec.reason} <small>[In shop]</small></li>
-                    ))}
-                    {inShopRecs.length === 0 && <li><small>No matching products currently stocked for this festival.</small></li>}
-                  </ul>
+                  <h4>B. My shop's stock readiness</h4>
+                  <div className="table-wrap"><table><thead><tr><th>Item</th><th>Category</th><th>Status</th><th>On hand</th></tr></thead>
+                    <tbody>{recs.map((rec) => {
+                      const matched = findShopProduct(rec.name);
+                      const readiness = readinessFor(matched);
+                      return <tr key={rec.name}>
+                        <td><strong>{rec.name}</strong>{matched && matched.name.toLowerCase() !== rec.name.toLowerCase() ? <small>Matched: {matched.name}</small> : null}</td>
+                        <td>{rec.category}</td>
+                        <td>{readiness}</td>
+                        <td>{matched ? `${quantity(matched.currentStock)} ${matched.unit}` : '—'}</td>
+                      </tr>;
+                    })}</tbody>
+                  </table></div>
+                </div>
+                <div>
+                  <h4>C. Owner action recommendations</h4>
+                  <div className="table-wrap"><table><thead><tr><th>Product</th><th>Festival &amp; date</th><th>Reason</th><th>Existing qty</th><th>Suggested qty</th><th>Est. cost</th><th>Evidence &amp; confidence</th></tr></thead>
+                    <tbody>{recs.map((rec) => {
+                      const matched = findShopProduct(rec.name);
+                      const signal = matched ? analysis?.products.find(s => s.productId === matched.id) : undefined;
+                      const hasEvidence = signal && signal.suggestedAdditionalQuantity !== null && signal.direction === 'INCREASE';
+                      const estCost = hasEvidence && matched?.purchasePrice != null
+                        ? signal.suggestedAdditionalQuantity! * matched.purchasePrice
+                        : null;
+                      return <tr key={rec.name}>
+                        <td><strong>{rec.name}</strong></td>
+                        <td>{item.eventName}<small>{item.startDate}</small></td>
+                        <td>{rec.reason}</td>
+                        <td>{matched ? `${quantity(matched.currentStock)} ${matched.unit}` : 'Not stocked'}</td>
+                        <td>{hasEvidence ? `${quantity(signal.suggestedAdditionalQuantity)} ${matched?.unit ?? ''}` : '—'}</td>
+                        <td>{estCost !== null ? `₹${estCost.toFixed(2)}` : '—'}</td>
+                        <td>{hasEvidence ? `Historical sales (${signal.confidence})` : 'Festival pattern (no shop sales history)'}</td>
+                      </tr>;
+                    })}</tbody>
+                  </table></div>
                 </div>
               </div>
             )}

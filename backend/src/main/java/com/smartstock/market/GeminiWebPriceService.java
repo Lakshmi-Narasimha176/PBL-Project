@@ -4,14 +4,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.smartstock.auth.ShopOwnerPrincipal;
 import com.smartstock.config.ExternalServiceHttp;
+import com.smartstock.entities.MarketPrice;
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
 import com.smartstock.entities.ShopOwner;
+import com.smartstock.repositories.MarketPriceRepository;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +49,7 @@ public class GeminiWebPriceService {
 
     private final ProductRepository products;
     private final ShopOwnerRepository owners;
+    private final MarketPriceRepository marketPrices;
     private final String apiKey;
     private final String model;
     private final RestClient client;
@@ -51,16 +57,29 @@ public class GeminiWebPriceService {
     private final AtomicReference<Instant> circuitOpenUntil = new AtomicReference<>(Instant.EPOCH);
     private static final int CIRCUIT_BREAKER_THRESHOLD = 2;
     private static final long MAX_BACKOFF_SECONDS = 600L;
+    public static final String GEMINI_SOURCE = "Gemini Web Search";
+    private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
+
+    public GeminiWebPriceService(
+            ProductRepository products,
+            ShopOwnerRepository owners,
+            String apiKey,
+            String model,
+            String baseUrl) {
+        this(products, owners, null, apiKey, model, baseUrl);
+    }
 
     @Autowired
     public GeminiWebPriceService(
             ProductRepository products,
             ShopOwnerRepository owners,
+            @Autowired(required = false) MarketPriceRepository marketPrices,
             @Value("${smartstock.market.gemini-api-key:}") String apiKey,
             @Value("${smartstock.market.gemini-model:gemini-2.5-flash}") String model,
             @Value("${smartstock.market.gemini-base-url:https://generativelanguage.googleapis.com}") String baseUrl) {
         this.products = products;
         this.owners = owners;
+        this.marketPrices = marketPrices;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = (model == null || model.isBlank()) ? "gemini-2.5-flash" : model.trim();
         this.client = RestClient.builder()
@@ -75,7 +94,7 @@ public class GeminiWebPriceService {
         return !apiKey.isBlank();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public WebPriceResponse lookupProductPrice(ShopOwnerPrincipal owner, Long productId) {
         Product product = products.findByShop_IdAndId(owner.shopId(), productId)
                 .orElseThrow(() -> new IllegalArgumentException("Product not found for this shop."));
@@ -84,10 +103,106 @@ public class GeminiWebPriceService {
                 .orElse(null);
         String location = buildLocation(shop);
         if (!isConfigured()) {
-            return unavailable(product, "UNCONFIGURED",
+            return cachedOrUnavailable(shop, product, "UNCONFIGURED",
                     "GEMINI_API_KEY is not configured on the backend service.");
         }
-        return queryGemini(product, location);
+        WebPriceResponse response = queryGemini(product, location);
+        if ("VERIFIED_WEB_SOURCE".equals(response.verificationStatus()) && response.price() != null
+                && response.price().signum() > 0) {
+            persistVerifiedObservation(shop, product, response);
+            return response;
+        }
+        if (response.price() == null) {
+            return cachedOrUnavailable(shop, product, response.verificationStatus(), response.notes());
+        }
+        return response;
+    }
+
+    private void persistVerifiedObservation(Shop shop, Product product, WebPriceResponse response) {
+        if (marketPrices == null || shop == null) return;
+        try {
+            String commodity = (product.getMarketCommodity() != null && !product.getMarketCommodity().isBlank())
+                    ? product.getMarketCommodity().trim() : product.getName().trim();
+            String marketArea = (shop.getMarketArea() != null && !shop.getMarketArea().isBlank())
+                    ? shop.getMarketArea().trim()
+                    : (shop.getCity() != null && !shop.getCity().isBlank() ? shop.getCity().trim() : "India");
+            String marketName = (response.sourceName() != null && !response.sourceName().isBlank())
+                    ? truncate(response.sourceName().trim(), 150) : "Web source";
+            String unit = (response.unit() != null && !response.unit().isBlank())
+                    ? truncate(response.unit().trim(), 32) : product.getUnit();
+            LocalDate obsDate = parseDateOrToday(response.observedDate());
+            String currency = (response.currency() != null && !response.currency().isBlank())
+                    ? response.currency().trim().toUpperCase(java.util.Locale.ROOT) : "INR";
+            String priceDef = "WEB_SEARCH_VERIFIED";
+            if (marketPrices.existsEquivalentObservation(shop.getId(), commodity, marketArea, marketName,
+                    obsDate, GEMINI_SOURCE, unit, currency, priceDef)) {
+                return;
+            }
+            MarketPrice entity = new MarketPrice(shop, truncate(commodity, 150), truncate(marketArea, 120),
+                    marketName, response.price(), unit, obsDate, GEMINI_SOURCE, response.retrievedAt());
+            entity.enrichDetails(null, null, null, null, "RETAIL_WEB", null,
+                    response.packSize() == null ? null : truncate(response.packSize().trim(), 64));
+            String citationUrl = response.citations().isEmpty() ? null
+                    : truncate(response.citations().getFirst().url(), 200);
+            entity.recordSourceDetails(citationUrl, priceDef, shop.getState(), currency);
+            marketPrices.save(entity);
+        } catch (RuntimeException ex) {
+            log.warn("Could not persist Gemini verified web price for product {}: {}", product.getId(), ex.getMessage());
+        }
+    }
+
+    private WebPriceResponse cachedOrUnavailable(Shop shop, Product product, String status, String reason) {
+        if (marketPrices != null && shop != null) {
+            try {
+                String commodity = (product.getMarketCommodity() != null && !product.getMarketCommodity().isBlank())
+                        ? product.getMarketCommodity().trim() : product.getName().trim();
+                List<MarketPrice> rows = marketPrices.findAllByShop_IdAndCommodityIgnoreCaseOrderByPriceDateDesc(
+                        shop.getId(), commodity);
+                MarketPrice cached = rows.stream()
+                        .filter(row -> GEMINI_SOURCE.equalsIgnoreCase(row.getSource()))
+                        .max(Comparator.comparing(MarketPrice::getPriceDate)
+                                .thenComparing(MarketPrice::getSourceTimestamp))
+                        .orElse(null);
+                if (cached != null && cached.getPrice() != null && cached.getPrice().signum() > 0) {
+                    List<Citation> citations = (cached.getSourceRecordId() != null
+                            && (cached.getSourceRecordId().startsWith("https://")
+                                || cached.getSourceRecordId().startsWith("http://")))
+                            ? List.of(new Citation(cached.getMarketName(), cached.getSourceRecordId()))
+                            : List.of();
+                    return new WebPriceResponse(
+                            product.getId(),
+                            product.getName(),
+                            product.getName(),
+                            cached.getPackSize(),
+                            cached.getPrice(),
+                            cached.getCurrency() == null ? "INR" : cached.getCurrency(),
+                            cached.getUnit(),
+                            "RETAIL_ONLINE",
+                            cached.getMarketName(),
+                            cached.getPriceDate().toString(),
+                            cached.getSourceTimestamp(),
+                            "CACHED_WEB_SOURCE",
+                            "CACHED",
+                            "Showing previously saved web price (cached). Live refresh status: " + reason,
+                            citations);
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Cached Gemini web price lookup failed for product {}: {}", product.getId(), ex.getMessage());
+            }
+        }
+        return unavailable(product, status, reason);
+    }
+
+    private static LocalDate parseDateOrToday(String value) {
+        if (value != null && !value.isBlank()) {
+            try { return LocalDate.parse(value.trim()); } catch (RuntimeException ignored) { }
+        }
+        return LocalDate.now(INDIA_ZONE);
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) return null;
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     private WebPriceResponse queryGemini(Product product, String location) {
