@@ -22,21 +22,30 @@ public class MarketPriceController {
     private final MarketPriceService service;
     private final MarketIntelligenceService intelligenceService;
     private final GeminiWebPriceService geminiWebPriceService;
+    private final com.smartstock.purchases.SupplierQuoteService supplierQuoteService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService,
-            GeminiWebPriceService geminiWebPriceService) {
+            GeminiWebPriceService geminiWebPriceService,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.smartstock.purchases.SupplierQuoteService supplierQuoteService) {
         this.service = service;
         this.intelligenceService = intelligenceService;
         this.geminiWebPriceService = geminiWebPriceService;
+        this.supplierQuoteService = supplierQuoteService;
+    }
+
+    public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService,
+            GeminiWebPriceService geminiWebPriceService) {
+        this(service, intelligenceService, geminiWebPriceService, null);
     }
 
     public MarketPriceController(MarketPriceService service, MarketIntelligenceService intelligenceService) {
-        this(service, intelligenceService, null);
+        this(service, intelligenceService, null, null);
     }
 
     public MarketPriceController(MarketPriceService service) {
-        this(service, null, null);
+        this(service, null, null, null);
     }
 
     @GetMapping public List<MarketPriceResponse> history(@AuthenticationPrincipal ShopOwnerPrincipal owner,
@@ -57,6 +66,88 @@ public class MarketPriceController {
             throw new IllegalStateException("Gemini web price lookup is not available.");
         }
         return geminiWebPriceService.lookupProductPrice(owner, productId);
+    }
+    @GetMapping("/intraday-comparison")
+    public MarketIntelligenceDtos.IntradayPriceComparisonResponse intradayComparison(
+            @AuthenticationPrincipal ShopOwnerPrincipal owner,
+            @RequestParam Long productId) {
+        if (intelligenceService == null) {
+            throw new IllegalStateException("Market intelligence service is not available.");
+        }
+        List<MarketIntelligenceDtos.ProductMarketPriceResponse> productList = intelligenceService.productWisePrices(owner, null);
+        MarketIntelligenceDtos.ProductMarketPriceResponse productRow = productList.stream()
+                .filter(p -> productId.equals(p.productId()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Product not found for this shop."));
+
+        List<MarketIntelligenceDtos.IntradaySupplierQuotePoint> quotePoints = new java.util.ArrayList<>();
+        if (supplierQuoteService != null) {
+            for (var q : supplierQuoteService.list(owner, productId)) {
+                String freshness = q.stale() ? "STALE" : "RECENT";
+                quotePoints.add(new MarketIntelligenceDtos.IntradaySupplierQuotePoint(
+                        q.supplierId(), q.supplierName(), q.unitPrice(), q.unit(), "INR",
+                        q.leadTimeDays(), q.quoteDate(), q.validUntil(), q.stale(), freshness));
+            }
+        }
+
+        List<MarketIntelligenceDtos.IntradayMarketObservationPoint> obsPoints = new java.util.ArrayList<>();
+        java.math.BigDecimal changePercent = null;
+        if (productRow.mappedCommodity() != null && productRow.marketArea() != null) {
+            List<MarketPriceResponse> history = service.history(owner, productRow.mappedCommodity(),
+                    productRow.marketArea(), null, null);
+            for (MarketPriceResponse row : history.stream().limit(10).toList()) {
+                if (changePercent == null && row.changePercent() != null) {
+                    changePercent = row.changePercent();
+                }
+                String src = row.source() == null ? "" : row.source().toLowerCase(java.util.Locale.ROOT);
+                String freshness = row.stale() ? "STALE"
+                        : src.contains("ceda") ? "HISTORICAL"
+                        : src.contains("agmarknet") ? "DAILY_MARKET"
+                        : "RECENT";
+                String verification = src.contains("agmarknet") || src.contains("ceda")
+                        ? "VERIFIED_OFFICIAL" : "OWNER_OBSERVED";
+                obsPoints.add(new MarketIntelligenceDtos.IntradayMarketObservationPoint(
+                        row.marketName(), row.marketArea(), row.state(), row.price(),
+                        row.normalizedPrice(), row.unit(), row.normalizedUnit(),
+                        row.currency() == null ? "INR" : row.currency(),
+                        row.priceDate(), row.sourceTimestamp(), row.source(),
+                        verification, freshness));
+            }
+        } else if (productRow.observationDate() != null) {
+            String freshness = productRow.stale() ? "STALE" : "DAILY_MARKET";
+            obsPoints.add(new MarketIntelligenceDtos.IntradayMarketObservationPoint(
+                    productRow.marketName(), productRow.marketArea(), productRow.state(),
+                    productRow.modalPrice(), productRow.normalizedModalPrice(),
+                    productRow.sourceUnit(), productRow.normalizedUnit(),
+                    productRow.currency() == null ? "INR" : productRow.currency(),
+                    productRow.observationDate(), productRow.sourceTimestamp(),
+                    productRow.source(), "VERIFIED_OFFICIAL", freshness));
+        }
+
+        List<java.math.BigDecimal> comparable = new java.util.ArrayList<>();
+        for (var q : quotePoints) {
+            if (!q.stale() && q.unitPrice() != null && q.unitPrice().signum() > 0) comparable.add(q.unitPrice());
+        }
+        for (var o : obsPoints) {
+            if (!"STALE".equals(o.freshnessStatus()) && o.normalizedPrice() != null
+                    && o.normalizedUnit() != null && o.normalizedUnit().equalsIgnoreCase(productRow.unit())) {
+                comparable.add(o.normalizedPrice());
+            }
+        }
+        java.math.BigDecimal lowest = comparable.stream().min(java.math.BigDecimal::compareTo).orElse(null);
+        java.math.BigDecimal highest = comparable.stream().max(java.math.BigDecimal::compareTo).orElse(null);
+        java.math.BigDecimal savings = (lowest != null && highest != null) ? highest.subtract(lowest) : null;
+
+        String overallFreshness = quotePoints.stream().anyMatch(q -> !q.stale()) ? "RECENT"
+                : obsPoints.stream().anyMatch(o -> "DAILY_MARKET".equals(o.freshnessStatus())) ? "DAILY_MARKET"
+                : obsPoints.stream().anyMatch(o -> "HISTORICAL".equals(o.freshnessStatus())) ? "HISTORICAL"
+                : (!obsPoints.isEmpty() || !quotePoints.isEmpty()) ? "STALE"
+                : "UNAVAILABLE";
+
+        return new MarketIntelligenceDtos.IntradayPriceComparisonResponse(
+                productRow.productId(), productRow.productName(), productRow.unit(),
+                productRow.mappedCommodity(), overallFreshness,
+                lowest, highest, savings, changePercent, quotePoints, obsPoints);
     }
     @GetMapping("/discovered-markets")
     public List<MarketLocationResponse> discoveredMarkets(@AuthenticationPrincipal ShopOwnerPrincipal owner,

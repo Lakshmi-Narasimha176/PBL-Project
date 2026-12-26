@@ -85,6 +85,13 @@ export interface AiProcurementInsights {
   analyzed_at: string; recommendations: AiProcurementRecommendation[];
 }
 
+export interface FestivalRecommendedProduct {
+  name: string;
+  category: string;
+  reason: string;
+  inShop: boolean;
+}
+
 export interface ProductFestivalEvent {
   id: number;
   eventName: string;
@@ -102,6 +109,7 @@ export interface ProductFestivalEvent {
   calendarDateNotes?: string | null;
   requiresProductReview?: boolean;
   suggestedProductIds?: number[];
+  recommendedProducts?: FestivalRecommendedProduct[];
 }
 
 export interface ProductFestivalEventRequest {
@@ -259,9 +267,53 @@ export interface WebMarketPrice {
   sourceName: string | null;
   observedDate: string | null;
   retrievedAt: string;
-  verificationStatus: 'VERIFIED_WEB_SOURCE' | 'ESTIMATE_UNVERIFIED' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'AUTH_FAILED' | 'RATE_LIMITED';
+  verificationStatus: 'VERIFIED_WEB_SOURCE' | 'ESTIMATE_UNVERIFIED' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'AUTH_FAILED' | 'RATE_LIMITED' | 'CIRCUIT_OPEN' | 'BAD_REQUEST' | 'MODEL_NOT_FOUND';
+  freshnessStatus?: 'LIVE_FEED' | 'RECENT' | 'DAILY_MARKET' | 'HISTORICAL' | 'ESTIMATE_UNVERIFIED' | 'STALE' | 'UNAVAILABLE';
   notes: string | null;
   citations: WebMarketPriceCitation[];
+}
+
+export interface IntradaySupplierQuotePoint {
+  supplierId: number;
+  supplierName: string;
+  unitPrice: number;
+  unit: string;
+  currency: string;
+  leadTimeDays: number | null;
+  quoteDate: string;
+  validUntil: string | null;
+  stale: boolean;
+  freshnessStatus: string;
+}
+
+export interface IntradayMarketObservationPoint {
+  marketName: string;
+  marketArea: string;
+  state: string | null;
+  price: number;
+  normalizedPrice: number | null;
+  unit: string;
+  normalizedUnit: string | null;
+  currency: string;
+  observationDate: string;
+  retrievedAt: string;
+  source: string;
+  verificationStatus: string;
+  freshnessStatus: string;
+}
+
+export interface IntradayPriceComparison {
+  productId: number;
+  productName: string;
+  unit: string;
+  mappedCommodity: string | null;
+  freshnessStatus: string;
+  lowestVerifiedPrice: number | null;
+  highestVerifiedPrice: number | null;
+  potentialSavingsPerUnit: number | null;
+  priceChangePercent: number | null;
+  supplierQuotes: IntradaySupplierQuotePoint[];
+  marketObservations: IntradayMarketObservationPoint[];
 }
 
 export interface MarketProviderStatus {
@@ -532,6 +584,9 @@ export function getProductWiseMarketPrices(search?: string, signal?: AbortSignal
 }
 export function lookupWebMarketPrice(productId: number, signal?: AbortSignal): Promise<WebMarketPrice> {
   return request(`/market-prices/web-price?${new URLSearchParams({ productId: String(productId) })}`, { signal });
+}
+export function getIntradayPriceComparison(productId: number, signal?: AbortSignal): Promise<IntradayPriceComparison> {
+  return request(`/market-prices/intraday-comparison?${new URLSearchParams({ productId: String(productId) })}`, { signal });
 }
 export async function importMarketPriceCsv(file: File): Promise<number> {
   const form = new FormData(); form.append('file', file);

@@ -10,11 +10,15 @@ import com.smartstock.entities.ShopOwner;
 import com.smartstock.repositories.ProductRepository;
 import com.smartstock.repositories.ShopOwnerRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -43,6 +47,10 @@ public class GeminiWebPriceService {
     private final String apiKey;
     private final String model;
     private final RestClient client;
+    private final AtomicInteger consecutiveQuotaFailures = new AtomicInteger(0);
+    private final AtomicReference<Instant> circuitOpenUntil = new AtomicReference<>(Instant.EPOCH);
+    private static final int CIRCUIT_BREAKER_THRESHOLD = 2;
+    private static final long MAX_BACKOFF_SECONDS = 600L;
 
     @Autowired
     public GeminiWebPriceService(
@@ -83,6 +91,13 @@ public class GeminiWebPriceService {
     }
 
     private WebPriceResponse queryGemini(Product product, String location) {
+        Instant openUntil = circuitOpenUntil.get();
+        Instant now = Instant.now();
+        if (openUntil.isAfter(now)) {
+            long waitSeconds = Math.max(1L, Duration.between(now, openUntil).getSeconds());
+            return unavailable(product, "CIRCUIT_OPEN",
+                    "Gemini is temporarily paused after repeated quota/rate-limit errors. Retry in " + waitSeconds + "s. Other market price sources remain available.");
+        }
         String prompt = buildPrompt(product, location);
         Map<String, Object> body = Map.of(
                 "contents", List.of(Map.of(
@@ -92,35 +107,106 @@ public class GeminiWebPriceService {
                         "temperature", 0.1,
                         "maxOutputTokens", 512));
 
-        String rawResponse;
-        try {
-            rawResponse = client.post()
-                    .uri("/v1beta/models/{model}:generateContent", model)
-                    .header("x-goog-api-key", apiKey)
-                    .header("Content-Type", "application/json")
-                    .body(body)
-                    .retrieve()
-                    .body(String.class);
-        } catch (RestClientResponseException ex) {
-            int code = ex.getStatusCode().value();
-            log.warn("Gemini web price lookup failed with HTTP {} for product {}", code, product.getId());
-            if (code == 401 || code == 403) {
-                return unavailable(product, "AUTH_FAILED",
-                        "Gemini API rejected the request (HTTP " + code + "). Check GEMINI_API_KEY.");
+        String rawResponse = null;
+        List<String> modelsToTry = new ArrayList<>();
+        modelsToTry.add(model);
+        for (String fallback : List.of("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest")) {
+            if (!modelsToTry.contains(fallback)) {
+                modelsToTry.add(fallback);
             }
-            if (code == 429) {
-                return unavailable(product, "RATE_LIMITED",
-                        "Gemini API rate limit reached. Retry shortly.");
+        }
+        int lastCode = 0;
+        String lastSanitizedError = null;
+        for (String candidateModel : modelsToTry) {
+            try {
+                rawResponse = client.post()
+                        .uri("/v1beta/models/{model}:generateContent", candidateModel)
+                        .header("x-goog-api-key", apiKey)
+                        .header("Content-Type", "application/json")
+                        .body(body)
+                        .retrieve()
+                        .body(String.class);
+                consecutiveQuotaFailures.set(0);
+                circuitOpenUntil.set(Instant.EPOCH);
+                if (!candidateModel.equals(model)) {
+                    log.info("Gemini web price lookup succeeded using fallback model {} (configured model was {})", candidateModel, model);
+                }
+                break;
+            } catch (RestClientResponseException ex) {
+                lastCode = ex.getStatusCode().value();
+                lastSanitizedError = sanitizeErrorBody(ex.getResponseBodyAsString());
+                log.warn("Gemini web price lookup failed: model={} status={} product={} detail={}",
+                        candidateModel, lastCode, product.getId(), lastSanitizedError);
+                if (lastCode == 404) {
+                    continue;
+                }
+                if (lastCode == 400) {
+                    return unavailable(product, "BAD_REQUEST",
+                            "Gemini API rejected the request format (HTTP 400). Verify GEMINI_MODEL and tool configuration.");
+                }
+                if (lastCode == 401 || lastCode == 403) {
+                    return unavailable(product, "AUTH_FAILED",
+                            "Gemini API rejected access (HTTP " + lastCode + "). Check GEMINI_API_KEY and billing/quota.");
+                }
+                if (lastCode == 429) {
+                    String retryAfter = ex.getResponseHeaders() == null
+                            ? null : ex.getResponseHeaders().getFirst("Retry-After");
+                    long backoffSeconds = recordQuotaFailureAndComputeBackoff(retryAfter);
+                    return unavailable(product, "RATE_LIMITED",
+                            "Gemini API rate limit reached (HTTP 429). Retry after " + backoffSeconds
+                                    + "s. Other market price sources remain available.");
+                }
+                return unavailable(product, "UNAVAILABLE",
+                        "Gemini web price service returned HTTP " + lastCode + ".");
+            } catch (RestClientException ex) {
+                log.warn("Gemini web price lookup unreachable: model={} product={} error={}",
+                        candidateModel, product.getId(), ex.getClass().getSimpleName());
+                return unavailable(product, "UNAVAILABLE",
+                        "Gemini web price service is temporarily unreachable or timed out.");
             }
-            return unavailable(product, "UNAVAILABLE",
-                    "Gemini web price service returned HTTP " + code + ".");
-        } catch (RestClientException ex) {
-            log.warn("Gemini web price lookup unreachable for product {}: {}", product.getId(), ex.getMessage());
-            return unavailable(product, "UNAVAILABLE",
-                    "Gemini web price service is temporarily unreachable or timed out.");
+        }
+        if (rawResponse == null) {
+            return unavailable(product, "MODEL_NOT_FOUND",
+                    "Configured Gemini model returned HTTP " + lastCode
+                            + (lastSanitizedError == null || lastSanitizedError.isBlank() ? "." : ": " + lastSanitizedError));
         }
 
         return parseResponse(product, rawResponse);
+    }
+
+    private long recordQuotaFailureAndComputeBackoff(String retryAfterHeader) {
+        int failures = consecutiveQuotaFailures.incrementAndGet();
+        Long parsedRetryAfter = parseRetryAfterSeconds(retryAfterHeader);
+        long baseBackoff = Math.min(MAX_BACKOFF_SECONDS, 30L << Math.min(4, Math.max(0, failures - 1)));
+        long jitter = ThreadLocalRandom.current().nextLong(0, 10);
+        long backoff = parsedRetryAfter != null ? Math.min(MAX_BACKOFF_SECONDS, Math.max(1L, parsedRetryAfter)) : baseBackoff + jitter;
+        if (failures >= CIRCUIT_BREAKER_THRESHOLD || parsedRetryAfter != null) {
+            circuitOpenUntil.set(Instant.now().plusSeconds(backoff));
+        }
+        return backoff;
+    }
+
+    private static Long parseRetryAfterSeconds(String header) {
+        if (header == null || header.isBlank()) return null;
+        try {
+            return Long.parseLong(header.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static String sanitizeErrorBody(String body) {
+        if (body == null || body.isBlank()) return "";
+        try {
+            JsonNode err = MAPPER.readTree(body).path("error");
+            String msg = err.path("message").asText("").trim();
+            if (!msg.isEmpty()) {
+                String redacted = msg.replaceAll("AIza[0-9A-Za-z_-]{10,}", "[REDACTED]");
+                return redacted.substring(0, Math.min(200, redacted.length()));
+            }
+        } catch (Exception ignored) { }
+        String compact = body.replaceAll("\\s+", " ").replaceAll("AIza[0-9A-Za-z_-]{10,}", "[REDACTED]").trim();
+        return compact.substring(0, Math.min(200, compact.length()));
     }
 
     WebPriceResponse parseResponse(Product product, String rawResponse) {
@@ -150,15 +236,19 @@ public class GeminiWebPriceService {
             String notes = textOrNull(parsed, "notes");
 
             String status;
+            String freshnessStatus;
             if (price == null || price.signum() <= 0) {
                 status = "UNAVAILABLE";
+                freshnessStatus = "UNAVAILABLE";
                 if (notes == null) {
                     notes = "No current web price found with sufficient certainty.";
                 }
             } else if (!citations.isEmpty()) {
                 status = "VERIFIED_WEB_SOURCE";
+                freshnessStatus = "RECENT";
             } else {
                 status = "ESTIMATE_UNVERIFIED";
+                freshnessStatus = "ESTIMATE_UNVERIFIED";
             }
 
             return new WebPriceResponse(
@@ -174,6 +264,7 @@ public class GeminiWebPriceService {
                     observedDate,
                     retrievedAt,
                     status,
+                    freshnessStatus,
                     notes,
                     citations);
         } catch (Exception ex) {
@@ -294,6 +385,7 @@ public class GeminiWebPriceService {
                 null,
                 Instant.now(),
                 status,
+                "UNAVAILABLE",
                 notes,
                 List.of());
     }
@@ -313,6 +405,7 @@ public class GeminiWebPriceService {
             String observedDate,
             Instant retrievedAt,
             String verificationStatus,
+            String freshnessStatus,
             String notes,
             List<Citation> citations) { }
 }

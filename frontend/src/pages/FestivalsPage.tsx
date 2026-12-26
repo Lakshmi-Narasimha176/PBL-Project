@@ -210,6 +210,16 @@ export function FestivalsPage() {
               <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
+            {item.recommendedProducts && item.recommendedProducts.length > 0 && (
+              <ul>
+                {item.recommendedProducts.map((rec) => (
+                  <li key={rec.name}>
+                    <strong>{rec.name}</strong> ({rec.category}) — {rec.reason}{' '}
+                    <small>[{rec.inShop ? 'In shop' : 'New opportunity'}]</small>
+                  </li>
+                ))}
+              </ul>
+            )}
             {suggestedNames.length > 0 && <p>Suggested products: {suggestedNames.join(', ')}</p>}
             {linkedNames.length > 0 && <p>Products: {linkedNames.join(', ')}</p>}
             {analysis && analysis.dataSufficiency !== 'INSUFFICIENT_HISTORY' && analysis.products.length > 0 &&

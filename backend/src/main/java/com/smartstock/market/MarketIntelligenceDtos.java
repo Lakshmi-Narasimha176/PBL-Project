@@ -205,4 +205,47 @@ public final class MarketIntelligenceDtos {
             Instant sourceTimestamp,
             boolean stale) {
     }
+
+    public record IntradaySupplierQuotePoint(
+            Long supplierId,
+            String supplierName,
+            BigDecimal unitPrice,
+            String unit,
+            String currency,
+            Integer leadTimeDays,
+            LocalDate quoteDate,
+            LocalDate validUntil,
+            boolean stale,
+            String freshnessStatus) {
+    }
+
+    public record IntradayMarketObservationPoint(
+            String marketName,
+            String marketArea,
+            String state,
+            BigDecimal price,
+            BigDecimal normalizedPrice,
+            String unit,
+            String normalizedUnit,
+            String currency,
+            LocalDate observationDate,
+            Instant retrievedAt,
+            String source,
+            String verificationStatus,
+            String freshnessStatus) {
+    }
+
+    public record IntradayPriceComparisonResponse(
+            Long productId,
+            String productName,
+            String unit,
+            String mappedCommodity,
+            String freshnessStatus,
+            BigDecimal lowestVerifiedPrice,
+            BigDecimal highestVerifiedPrice,
+            BigDecimal potentialSavingsPerUnit,
+            BigDecimal priceChangePercent,
+            List<IntradaySupplierQuotePoint> supplierQuotes,
+            List<IntradayMarketObservationPoint> marketObservations) {
+    }
 }

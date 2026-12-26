@@ -241,13 +241,19 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ProblemDetail> handleUnexpected(Exception exception) {
-        log.error("Unhandled API request failure", exception);
-        return ResponseEntity.internalServerError().body(problem(
+    ResponseEntity<ProblemDetail> handleUnexpected(Exception exception,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String correlationId = java.util.UUID.randomUUID().toString().substring(0, 8);
+        String path = request == null ? "unknown" : request.getRequestURI();
+        log.error("Unhandled API failure correlationId={} path={} status=500 exception={}",
+                correlationId, path, exception.getClass().getSimpleName(), exception);
+        ProblemDetail detail = problem(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Internal server error",
-                "The request could not be completed.",
-                "INTERNAL_ERROR"));
+                "The request could not be completed. (ref: " + correlationId + ")",
+                "INTERNAL_ERROR");
+        detail.setProperty("correlationId", correlationId);
+        return ResponseEntity.internalServerError().body(detail);
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail, String code) {

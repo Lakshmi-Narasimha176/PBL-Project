@@ -1,6 +1,8 @@
 package com.smartstock.festival;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.smartstock.entities.Product;
 import com.smartstock.entities.Shop;
@@ -11,16 +13,37 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 class FestivalProductMatcherTest {
     @Test
-    void proposesRelevantProductsWithoutActivatingForecastAssociations() {
-        Shop shop = new Shop("Shop", "Address");
-        Product rice = new Product(shop, "Sona Masoori Rice", "RICE", "Grains", "kg",
-                BigDecimal.TEN, BigDecimal.valueOf(12), BigDecimal.ONE);
-        Product priceTag = new Product(shop, "Price label", "TAG", "Office", "piece",
-                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO);
-        ReflectionTestUtils.setField(rice, "id", 11L);
-        ReflectionTestUtils.setField(priceTag, "id", 12L);
+    void newYearRecommendsCelebrationItemsIndependentlyAndExcludesUnrelatedVegetables() {
+        Shop shop = new Shop("Local Kirana", "Bengaluru");
+        Product onion = new Product(shop, "Onion", "ONI-1", "Vegetable", "kg",
+                new BigDecimal("25.00"), new BigDecimal("40.00"), new BigDecimal("5.00"));
+        ReflectionTestUtils.setField(onion, "id", 1L);
+        Product chilli = new Product(shop, "Green Chilli", "CHL-1", "Vegetable", "kg",
+                new BigDecimal("40.00"), new BigDecimal("60.00"), new BigDecimal("2.00"));
+        ReflectionTestUtils.setField(chilli, "id", 2L);
 
-        assertEquals(List.of(11L), FestivalProductMatcher.suggestions("Diwali", List.of(rice, priceTag)));
-        assertEquals(List.of(), FestivalProductMatcher.suggestions("Republic Day", List.of(rice, priceTag)));
+        List<Long> matchedIds = FestivalProductMatcher.suggestions("New Year's Day", List.of(onion, chilli));
+        assertTrue(matchedIds.isEmpty(), "New Year must not match unrelated vegetables like Onion or Green Chilli");
+
+        List<FestivalProductMatcher.FestivalProductRecommendation> recs =
+                FestivalProductMatcher.recommendedProducts("New Year's Day", List.of(onion, chilli));
+        assertFalse(recs.isEmpty());
+        assertTrue(recs.stream().anyMatch(r -> r.name().contains("Cakes") && !r.inShop()));
+        assertTrue(recs.stream().anyMatch(r -> r.name().contains("Chocolates") && !r.inShop()));
+        assertTrue(recs.stream().anyMatch(r -> r.name().contains("Cold Drinks") && !r.inShop()));
+        assertTrue(recs.stream().noneMatch(r -> r.name().toLowerCase().contains("onion") || r.name().toLowerCase().contains("chilli")));
+    }
+
+    @Test
+    void marksStockedFestivalItemsAsInShop() {
+        Shop shop = new Shop("Local Kirana", "Bengaluru");
+        Product gulal = new Product(shop, "Herbal Gulal", "GUL-1", "Seasonal", "pack",
+                new BigDecimal("20.00"), new BigDecimal("40.00"), new BigDecimal("10.00"));
+        ReflectionTestUtils.setField(gulal, "id", 5L);
+
+        List<FestivalProductMatcher.FestivalProductRecommendation> recs =
+                FestivalProductMatcher.recommendedProducts("Holi", List.of(gulal));
+        assertTrue(recs.stream().anyMatch(r -> r.name().contains("Colours") && r.inShop()));
+        assertEquals(List.of(5L), FestivalProductMatcher.suggestions("Holi", List.of(gulal)));
     }
 }

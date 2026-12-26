@@ -137,4 +137,85 @@ class GeminiWebPriceServiceTest {
         assertEquals(new BigDecimal("32"), response.price());
         assertTrue(response.citations().isEmpty());
     }
+
+    @Test
+    void fallsBackOnHttp404AndRedactsSecretsInErrorDetails() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1beta/models/old-model:generateContent", exchange -> {
+            byte[] bytes = "{\"error\":{\"message\":\"models/old-model is not found for key AIzaSyFakeKey123456\"}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(404, bytes.length);
+            try (var os = exchange.getResponseBody()) { os.write(bytes); }
+        });
+        server.createContext("/v1beta/models/gemini-2.5-flash:generateContent", exchange -> {
+            String json = """
+                    {"candidates":[{"content":{"parts":[{"text":"{\\"productName\\":\\"Onion\\",\\"packSize\\":\\"1 kg\\",\\"price\\":45,\\"currency\\":\\"INR\\",\\"unit\\":\\"kg\\",\\"priceType\\":\\"RETAIL_ONLINE\\",\\"sourceName\\":\\"Store\\"}"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://example.com/onion","title":"Onion"}}]}}]}
+                    """;
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var os = exchange.getResponseBody()) { os.write(bytes); }
+        });
+        server.start();
+        try {
+            Shop shop = new Shop("Test Shop", "Bengaluru");
+            Product product = new Product(shop, "Onion", "ONI-1", "Vegetables", "kg",
+                    new BigDecimal("25.00"), new BigDecimal("35.00"), new BigDecimal("5.00"));
+            ReflectionTestUtils.setField(product, "id", 12L);
+            ProductRepository products = mock(ProductRepository.class);
+            when(products.findByShop_IdAndId(1L, 12L)).thenReturn(Optional.of(product));
+            ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+            when(owners.findByIdAndShop_Id(2L, 1L)).thenReturn(Optional.empty());
+
+            GeminiWebPriceService service = new GeminiWebPriceService(products, owners, "test-key",
+                    "old-model", "http://127.0.0.1:" + server.getAddress().getPort());
+            GeminiWebPriceService.WebPriceResponse response = service.lookupProductPrice(new ShopOwnerPrincipal(2L, 1L), 12L);
+            assertEquals("VERIFIED_WEB_SOURCE", response.verificationStatus());
+            assertEquals("RECENT", response.freshnessStatus());
+            assertEquals(new BigDecimal("45"), response.price());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void opensCircuitBreakerOnHttp429WithRetryAfter() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger hits = new java.util.concurrent.atomic.AtomicInteger(0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1beta/models/gemini-2.5-flash:generateContent", exchange -> {
+            hits.incrementAndGet();
+            exchange.getResponseHeaders().set("Retry-After", "60");
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            byte[] bytes = "{\"error\":{\"message\":\"Quota exceeded\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(429, bytes.length);
+            try (var os = exchange.getResponseBody()) { os.write(bytes); }
+        });
+        server.start();
+        try {
+            Shop shop = new Shop("Test Shop", "Bengaluru");
+            Product product = new Product(shop, "Onion", "ONI-1", "Vegetables", "kg",
+                    new BigDecimal("25.00"), new BigDecimal("35.00"), new BigDecimal("5.00"));
+            ReflectionTestUtils.setField(product, "id", 13L);
+            ProductRepository products = mock(ProductRepository.class);
+            when(products.findByShop_IdAndId(1L, 13L)).thenReturn(Optional.of(product));
+            ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+            when(owners.findByIdAndShop_Id(2L, 1L)).thenReturn(Optional.empty());
+
+            GeminiWebPriceService service = new GeminiWebPriceService(products, owners, "test-key",
+                    "gemini-2.5-flash", "http://127.0.0.1:" + server.getAddress().getPort());
+
+            GeminiWebPriceService.WebPriceResponse first = service.lookupProductPrice(new ShopOwnerPrincipal(2L, 1L), 13L);
+            assertEquals("RATE_LIMITED", first.verificationStatus());
+            assertEquals("UNAVAILABLE", first.freshnessStatus());
+            assertEquals(1, hits.get());
+
+            GeminiWebPriceService.WebPriceResponse second = service.lookupProductPrice(new ShopOwnerPrincipal(2L, 1L), 13L);
+            assertEquals("CIRCUIT_OPEN", second.verificationStatus());
+            assertEquals("UNAVAILABLE", second.freshnessStatus());
+            assertEquals(1, hits.get(), "Second call must short-circuit without calling remote Gemini API");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

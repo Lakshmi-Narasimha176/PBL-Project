@@ -250,12 +250,16 @@ public class FestivalEventService {
     private FestivalEventResponse response(FestivalEvent event, List<com.smartstock.entities.Product> catalog) {
         List<Long> suggestions = event.getProductIds().isEmpty() && event.getSourceName() != null
                 ? FestivalProductMatcher.suggestions(event.getEventName(), catalog) : List.of();
+        List<RecommendedProduct> recommended = FestivalProductMatcher.recommendedProducts(event.getEventName(), catalog)
+                .stream()
+                .map(item -> new RecommendedProduct(item.name(), item.category(), item.reason(), item.inShop()))
+                .toList();
         return new FestivalEventResponse(event.getId(), event.getEventName(), event.getState(), event.getCity(),
                 event.getStartDate(), event.getEndDate(), event.getProductIds().stream().sorted().toList(),
                 event.getSourceName(), event.getSourceName() != null && event.getProductIds().isEmpty(), suggestions,
                 event.getRegionalName(), event.getSourceRevision(), event.getSourceStartDate(), event.getSourceEndDate(),
                 event.getDateStatus(), event.getDateConfidence(), event.isDateTentative(), event.getDateScope(),
-                event.getCalendarDateNotes());
+                event.getCalendarDateNotes(), recommended);
     }
 
     private static void requireOwner(ShopOwnerPrincipal owner) {
@@ -277,17 +281,28 @@ public class FestivalEventService {
 
     public record FestivalEventRequest(String eventName, String state, String city,
             LocalDate startDate, LocalDate endDate, List<Long> productIds) { }
+    public record RecommendedProduct(String name, String category, String reason, boolean inShop) { }
     public record FestivalEventResponse(Long id, String eventName, String state, String city,
             LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
             boolean requiresProductReview, List<Long> suggestedProductIds, String regionalName,
             String sourceRevision, LocalDate sourceStartDate, LocalDate sourceEndDate,
-            String dateStatus, String dateConfidence, boolean dateTentative, String dateScope, String calendarDateNotes) {
+            String dateStatus, String dateConfidence, boolean dateTentative, String dateScope,
+            String calendarDateNotes, List<RecommendedProduct> recommendedProducts) {
+        public FestivalEventResponse(Long id, String eventName, String state, String city,
+                LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
+                boolean requiresProductReview, List<Long> suggestedProductIds, String regionalName,
+                String sourceRevision, LocalDate sourceStartDate, LocalDate sourceEndDate,
+                String dateStatus, String dateConfidence, boolean dateTentative, String dateScope, String calendarDateNotes) {
+            this(id, eventName, state, city, startDate, endDate, productIds, sourceName,
+                    requiresProductReview, suggestedProductIds, regionalName, sourceRevision, sourceStartDate,
+                    sourceEndDate, dateStatus, dateConfidence, dateTentative, dateScope, calendarDateNotes, List.of());
+        }
         public FestivalEventResponse(Long id, String eventName, String state, String city,
                 LocalDate startDate, LocalDate endDate, List<Long> productIds, String sourceName,
                 boolean requiresProductReview, List<Long> suggestedProductIds) {
             this(id, eventName, state, city, startDate, endDate, productIds, sourceName,
                     requiresProductReview, suggestedProductIds, null, null, null, null,
-                    "OWNER_ENTERED", "UNRATED", false, "SHOP_LOCAL", null);
+                    "OWNER_ENTERED", "UNRATED", false, "SHOP_LOCAL", null, List.of());
         }
     }
     public record ProductDemandSignal(Long productId, String productName, BigDecimal normalDailyQuantity,

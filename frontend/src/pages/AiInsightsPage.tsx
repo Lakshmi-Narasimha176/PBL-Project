@@ -225,6 +225,11 @@ export function AiInsightsPage() {
         return <li key={event.id}>
           <strong>{event.eventName}</strong>
           <span>{event.startDate === event.endDate ? event.startDate : `${event.startDate} to ${event.endDate}`}</span>
+          {event.recommendedProducts && event.recommendedProducts.length > 0 && (
+            <small>
+              Recommended: {event.recommendedProducts.map(rec => `${rec.name} (${rec.inShop ? 'In shop' : 'New opportunity'})`).join(', ')}
+            </small>
+          )}
           {suggestedNames.length > 0 && <small>Suggested to buy: {suggestedNames.join(', ')}</small>}
           {linkedNames.length > 0 && <small>Linked products: {linkedNames.join(', ')}</small>}
         </li>;
