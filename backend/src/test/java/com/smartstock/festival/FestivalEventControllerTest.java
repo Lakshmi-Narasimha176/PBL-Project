@@ -70,6 +70,17 @@ class FestivalEventControllerTest {
         verify(service).create(eq(OWNER), any(FestivalEventService.FestivalEventRequest.class));
     }
 
+    @Test
+    void syncDelegatesToTransactionalOwnerMethodWithoutDetachedShopProxy() throws Exception {
+        when(calendar.syncShop(eq(OWNER))).thenReturn(12);
+
+        mockMvc.perform(post("/api/v1/festival-events/sync")
+                        .header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importedCount").value(12));
+        verify(calendar).syncShop(eq(OWNER));
+    }
+
     private String token() {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer("smartstock-api").subject("10")

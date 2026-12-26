@@ -103,6 +103,15 @@ public class FestivalCalendarSyncService {
     }
 
     @Transactional
+    public int syncShop(ShopOwnerPrincipal principal) {
+        if (!enabled || principal == null) return 0;
+        Shop shop = owners.findByIdAndShop_Id(principal.ownerId(), principal.shopId())
+                .map(ShopOwner::getShop)
+                .orElseThrow(() -> new IllegalArgumentException("The authenticated shop could not be loaded."));
+        return syncShop(principal, shop);
+    }
+
+    @Transactional
     public int syncShop(ShopOwnerPrincipal principal, Shop shop) {
         if (!enabled || principal == null || shop == null || shop.getId() == null) return 0;
         String subdivision = subdivisionCode(shop.getState());

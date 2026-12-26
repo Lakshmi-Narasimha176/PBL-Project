@@ -36,8 +36,7 @@ public class FestivalEventController {
 
     @PostMapping("/sync")
     public java.util.Map<String, Integer> syncCalendar(@AuthenticationPrincipal ShopOwnerPrincipal owner) {
-        com.smartstock.entities.Shop shop = calendar.findShop(owner);
-        return java.util.Map.of("importedCount", calendar.syncShop(owner, shop));
+        return java.util.Map.of("importedCount", calendar.syncShop(owner));
     }
 
     @PostMapping

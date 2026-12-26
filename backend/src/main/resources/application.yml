@@ -18,6 +18,7 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
+        dialect: ${HIBERNATE_DIALECT:com.smartstock.config.TiDbCompatibleMySQLDialect}
         jdbc:
           time_zone: UTC
   flyway:
