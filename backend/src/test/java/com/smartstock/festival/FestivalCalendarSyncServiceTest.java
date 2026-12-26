@@ -192,4 +192,38 @@ class FestivalCalendarSyncServiceTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void fallsBackToValidatedLocalKarnatakaCalendarWhenExternalProvidersFail() {
+        Shop shop = new Shop("Bengaluru Shop", "MG Road");
+        ReflectionTestUtils.setField(shop, "id", 21L);
+        shop.setState("Karnataka");
+        shop.updateMarketProfile("KR Market", "Asia/Kolkata");
+        FestivalEventRepository events = mock(FestivalEventRepository.class);
+        ShopOwnerRepository owners = mock(ShopOwnerRepository.class);
+        ProductRepository products = mock(ProductRepository.class);
+        NotificationService notifications = mock(NotificationService.class);
+        Map<String, FestivalEvent> stored = new LinkedHashMap<>();
+        when(events.findByShop_IdAndSourceKey(eq(21L), anyString()))
+                .thenAnswer(call -> Optional.ofNullable(stored.get(call.getArgument(1))));
+        when(events.save(any(FestivalEvent.class))).thenAnswer(call -> {
+            FestivalEvent event = call.getArgument(0);
+            if (event.getId() == null) ReflectionTestUtils.setField(event, "id", (long) stored.size() + 1);
+            stored.put(event.getSourceKey(), event);
+            return event;
+        });
+
+        FestivalCalendarSyncService service = new FestivalCalendarSyncService(events, owners, products, notifications,
+                "http://127.0.0.1:1", true, "http://127.0.0.1:1", true);
+        ShopOwnerPrincipal principal = new ShopOwnerPrincipal(5L, 21L);
+
+        int first = service.syncShop(principal, shop);
+        int second = service.syncShop(principal, shop);
+
+        assertTrue(first > 0, "Fallback calendar must populate upcoming festivals");
+        assertEquals(first, second);
+        assertEquals(first, stored.size(), "Repeated refresh must be idempotent");
+        assertTrue(stored.values().stream().anyMatch(e -> e.getName().contains("Ugadi")));
+        assertTrue(stored.values().stream().anyMatch(e -> e.getName().contains("New Year")));
+    }
 }

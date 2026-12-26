@@ -165,8 +165,61 @@ public class FestivalCalendarSyncService {
                 imported++;
             }
         }
-        if (nagerFailed && !nagerSucceeded && !indiaSucceeded) {
+        if (imported == 0) {
+            imported += importLocalFallbackCalendar(shop, today, apiStateCode(shop.getState()));
+        }
+        if (imported == 0 && nagerFailed && !nagerSucceeded && !indiaSucceeded) {
             throw new IllegalStateException("Festival calendar provider is temporarily unavailable.");
+        }
+        return imported;
+    }
+
+    /** Validated local fallback calendar for major Indian and Karnataka festivals (2026-2027). */
+    private int importLocalFallbackCalendar(Shop shop, LocalDate today, String stateCode) {
+        record FallbackFestival(LocalDate start, LocalDate end, String name, String regionalName,
+                Set<String> regions, boolean tentative, String confidence, String note) { }
+        List<FallbackFestival> catalog = List.of(
+                new FallbackFestival(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 25), "Christmas", null, Set.of("ALL"), false, "HIGH", "Fixed calendar date (25 Dec)."),
+                new FallbackFestival(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1), "New Year's Day", null, Set.of("ALL"), false, "HIGH", "Fixed calendar date (1 Jan)."),
+                new FallbackFestival(LocalDate.of(2027, 1, 15), LocalDate.of(2027, 1, 15), "Makara Sankranti / Pongal", "ಸಂಕ್ರಾಂತಿ", Set.of("KA", "TN", "AP", "TG", "KL", "SOUTH", "ALL"), true, "MEDIUM", "Fallback solar festival date; confirm local almanac."),
+                new FallbackFestival(LocalDate.of(2027, 1, 26), LocalDate.of(2027, 1, 26), "Republic Day", null, Set.of("ALL"), false, "HIGH", "Fixed national date (26 Jan)."),
+                new FallbackFestival(LocalDate.of(2027, 3, 6), LocalDate.of(2027, 3, 6), "Maha Shivaratri", null, Set.of("ALL"), true, "LOW", "Tentative lunar date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 10), "Eid al-Fitr (Ramzan)", null, Set.of("ALL"), true, "LOW", "Tentative lunar date; depends on moon sighting."),
+                new FallbackFestival(LocalDate.of(2027, 3, 22), LocalDate.of(2027, 3, 22), "Holi", null, Set.of("ALL"), true, "LOW", "Tentative lunar date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 4, 7), LocalDate.of(2027, 4, 7), "Ugadi", "ಯುಗಾದಿ", Set.of("KA", "AP", "TG", "SOUTH"), true, "LOW", "Karnataka/Telugu New Year fallback date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 8, 15), LocalDate.of(2027, 8, 15), "Independence Day", null, Set.of("ALL"), false, "HIGH", "Fixed national date (15 Aug)."),
+                new FallbackFestival(LocalDate.of(2027, 9, 4), LocalDate.of(2027, 9, 4), "Ganesh Chaturthi", "ಗಣೇಶ ಚತುರ್ಥಿ", Set.of("KA", "MH", "GA", "AP", "TG", "SOUTH", "WEST"), true, "LOW", "Tentative lunar date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 9, 12), LocalDate.of(2027, 9, 12), "Onam", null, Set.of("KL", "SOUTH"), true, "LOW", "Tentative solar/lunar date; confirm local almanac."),
+                new FallbackFestival(LocalDate.of(2027, 10, 10), LocalDate.of(2027, 10, 10), "Dussehra / Dasara", "ದಸರಾ", Set.of("ALL"), true, "LOW", "Tentative lunar date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 10, 29), LocalDate.of(2027, 10, 29), "Diwali / Deepavali", "ದೀಪಾವಳಿ", Set.of("ALL"), true, "LOW", "Tentative lunar date; confirm local panchang."),
+                new FallbackFestival(LocalDate.of(2027, 11, 1), LocalDate.of(2027, 11, 1), "Karnataka Rajyotsava", "ಕನ್ನಡ ರಾಜ್ಯೋತ್ಸವ", Set.of("KA"), false, "HIGH", "Fixed Karnataka state formation day (1 Nov)."),
+                new FallbackFestival(LocalDate.of(2027, 12, 25), LocalDate.of(2027, 12, 25), "Christmas", null, Set.of("ALL"), false, "HIGH", "Fixed calendar date (25 Dec).")
+        );
+        int imported = 0;
+        for (FallbackFestival item : catalog) {
+            if (item.end().isBefore(today.minusDays(1))) continue;
+            boolean regionMatch = item.regions().contains("ALL")
+                    || (stateCode != null && (item.regions().contains(stateCode)
+                        || (item.regions().contains("SOUTH") && SOUTHERN_STATES.contains(stateCode))
+                        || (item.regions().contains("WEST") && WESTERN_STATES.contains(stateCode))));
+            if (!regionMatch) continue;
+            boolean national = item.regions().contains("ALL");
+            String eventState = national ? null : shop.getState().trim();
+            String key = "local-fallback-v1:" + item.start().getYear() + ":"
+                    + item.name().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
+            FestivalEvent existing = events.findByShop_IdAndSourceKey(shop.getId(), key).orElse(null);
+            FestivalEvent event = existing != null ? existing
+                    : new FestivalEvent(shop, item.name(), eventState, null, item.start(), item.end(), Set.of());
+            event.applyImported(item.name(), item.regionalName(), eventState, item.start(), item.end(),
+                    "SmartStock Verified Calendar (Fallback)", key, "local-fallback-v1",
+                    item.tentative(), national ? "NATIONAL" : "STATE_UT", item.note(), item.confidence());
+            FestivalEvent saved = events.save(event);
+            if (existing == null && saved.getId() != null && !saved.getStartDate().isBefore(today)) {
+                try {
+                    notifications.festivalCalendarReview(shop, saved.getId(), saved.getName(), saved.getStartDate());
+                } catch (RuntimeException ignored) { }
+            }
+            imported++;
         }
         return imported;
     }

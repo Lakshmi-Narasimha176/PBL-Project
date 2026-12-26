@@ -34,6 +34,7 @@ export function FestivalsPage() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [windowDays, setWindowDays] = useState<7 | 365>(365);
   const activeProducts = useMemo(() => products.filter(product => product.active), [products]);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -190,38 +191,54 @@ export function FestivalsPage() {
           onClick={() => { setEditing(undefined); setDraft(blank); }}>Cancel edit</button>}
       </div>
     </form>
-    <section className="panel"><div className="section-heading"><h2>Upcoming festivals (next 7 days)</h2></div>
+    <section className="panel"><div className="section-heading"><h2>Upcoming festivals</h2><div className="form-actions"><button type="button" className={windowDays === 7 ? 'button button-primary' : 'button button-secondary'} onClick={() => setWindowDays(7)}>Next 7 days</button><button type="button" className={windowDays === 365 ? 'button button-primary' : 'button button-secondary'} onClick={() => setWindowDays(365)}>Next 12 months</button></div></div>
       {(() => {
         const start = today();
-        const cutoff = addDays(start, 7);
+        const cutoff = addDays(start, windowDays);
         const upcoming = items
           .filter(item => item.endDate >= start && item.startDate <= cutoff)
           .sort((a, b) => a.startDate.localeCompare(b.startDate));
-        if (upcoming.length === 0) return <p className="empty-state">No festivals in the next 7 days.</p>;
+        if (upcoming.length === 0) return <p className="empty-state">No festivals in the selected window.</p>;
         return <div className="stack-form">{upcoming.map(item => {
           const analysis = analyses[item.id];
+          const daysAway = Math.round((new Date(`${item.startDate}T00:00:00Z`).getTime() - new Date(`${start}T00:00:00Z`).getTime()) / 86400000);
           const linkedNames = item.productIds.map(id => products.find(product => product.id === id)?.name ?? `#${id}`);
           const suggestedNames = (item.suggestedProductIds ?? [])
             .filter(id => !item.productIds.includes(id))
             .map(id => products.find(product => product.id === id)?.name ?? `#${id}`);
+          const recs = item.recommendedProducts ?? [];
+          const inShopRecs = recs.filter(r => r.inShop);
+          const newOppRecs = recs.filter(r => !r.inShop);
           return <article className="panel" key={item.id}>
             <div className="section-heading"><div><h3>{item.eventName}</h3>
-              <p>{item.startDate} – {item.endDate}</p></div>
+              <p>{item.startDate} – {item.endDate} · {daysAway <= 0 ? 'Today' : daysAway === 1 ? 'In 1 day' : `In ${daysAway} days`}{item.state ? ` · ${item.state}` : ' · National'}{item.dateTentative ? ' · Tentative date' : ''}</p></div>
               <div><button type="button" className="text-button" onClick={() => edit(item)}>Edit</button>
                 {' '}<button type="button" className="text-button" onClick={() => void remove(item.id)}>Delete</button></div>
             </div>
-            {item.recommendedProducts && item.recommendedProducts.length > 0 && (
-              <ul>
-                {item.recommendedProducts.map((rec) => (
-                  <li key={rec.name}>
-                    <strong>{rec.name}</strong> ({rec.category}) — {rec.reason}{' '}
-                    <small>[{rec.inShop ? 'In shop' : 'New opportunity'}]</small>
-                  </li>
-                ))}
-              </ul>
+            {recs.length > 0 && (
+              <div className="form-grid">
+                <div>
+                  <h4>Festival consumer purchase opportunities</h4>
+                  <ul>
+                    {newOppRecs.map((rec) => (
+                      <li key={rec.name}><strong>{rec.name}</strong> ({rec.category}) — {rec.reason} <small>[New opportunity]</small></li>
+                    ))}
+                    {newOppRecs.length === 0 && <li><small>All standard festival categories are already in your shop.</small></li>}
+                  </ul>
+                </div>
+                <div>
+                  <h4>My shop inventory matches</h4>
+                  <ul>
+                    {inShopRecs.map((rec) => (
+                      <li key={rec.name}><strong>{rec.name}</strong> ({rec.category}) — {rec.reason} <small>[In shop]</small></li>
+                    ))}
+                    {inShopRecs.length === 0 && <li><small>No matching products currently stocked for this festival.</small></li>}
+                  </ul>
+                </div>
+              </div>
             )}
-            {suggestedNames.length > 0 && <p>Suggested products: {suggestedNames.join(', ')}</p>}
-            {linkedNames.length > 0 && <p>Products: {linkedNames.join(', ')}</p>}
+            {suggestedNames.length > 0 && <p>Matched shop products: {suggestedNames.join(', ')}</p>}
+            {linkedNames.length > 0 && <p>Linked products: {linkedNames.join(', ')}</p>}
             {analysis && analysis.dataSufficiency !== 'INSUFFICIENT_HISTORY' && analysis.products.length > 0 &&
               <div className="table-wrap"><table><thead><tr><th>Product</th><th>Normal/day</th><th>Event/day</th><th>Change</th><th>Signal</th><th>Confidence</th></tr></thead>
                 <tbody>{analysis.products.map(signal => <tr key={signal.productId}>

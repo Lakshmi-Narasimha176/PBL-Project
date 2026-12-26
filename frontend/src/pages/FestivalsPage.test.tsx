@@ -69,7 +69,7 @@ describe('FestivalsPage', () => {
 
     vi.stubGlobal('confirm', () => true);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(screen.getByText('No festivals in the next 7 days.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No festivals in the selected window.')).toBeInTheDocument());
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
   });
 });
